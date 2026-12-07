@@ -13,11 +13,13 @@ import {
   validateLessons,
   validateManifestsAndHooks,
   validateProductionLimits,
+  validateWorkflows,
 } from '../scripts/check-governance.mjs';
 import {
   detectReworkCommits,
   findPromotionCandidates,
   parseLessonsMarkdown,
+  parseReviewedThrough,
 } from '../scripts/lessons-audit.mjs';
 import {
   buildAdhocIssue,
@@ -256,12 +258,38 @@ test('validateLessons validates repository LESSONS.md and rejects malformed entr
     writeFileSync(dir + '/LESSONS.md', '# LESSONS\n\n### 1. Missing metadata\n- **现象**: test\n');
     const res = validateLessons(dir);
     assert.equal(res.ok, false);
+    assert.ok(res.errors.some((e) => e.includes('reviewed-through')));
     assert.ok(res.errors.some((e) => e.includes('Seen')));
     assert.ok(res.errors.some((e) => e.includes('Status')));
     assert.ok(res.errors.some((e) => e.includes('Guard')));
+
+    writeFileSync(
+      dir + '/LESSONS.md',
+      [
+        '# LESSONS',
+        '<!-- reviewed-through: e23bd26ebc55a92af8b2a6cb1c7ae49b0b7d7b10 2026-12-07 -->',
+        '',
+        '### 1. Valid entry',
+        '- **Seen**: 1 (2026-12-07)',
+        '- **Status**: active',
+        '- **Guard**: test_ok',
+      ].join('\n')
+    );
+    const okRes = validateLessons(dir);
+    assert.equal(okRes.ok, true, okRes.errors.join('\n'));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('parseReviewedThrough parses valid cursors and rejects missing or malformed ones', () => {
+  assert.deepEqual(
+    parseReviewedThrough('<!-- reviewed-through: E23BD26EBC55A92AF8B2A6CB1C7AE49B0B7D7B10 2026-12-07 -->'),
+    { sha: 'e23bd26ebc55a92af8b2a6cb1c7ae49b0b7d7b10', date: '2026-12-07' }
+  );
+  assert.equal(parseReviewedThrough('# LESSONS.md\nno cursor'), null);
+  assert.equal(parseReviewedThrough('<!-- reviewed-through: nothex 2026-12-07 -->'), null);
+  assert.equal(parseReviewedThrough('<!-- reviewed-through: abc1234 2026/12/07 -->'), null);
 });
 
 test('validateDiff enforces prod unwrap, webui/script test coverage, backtick closing keywords, and CHANGELOG sync', () => {
@@ -486,4 +514,71 @@ test('lessons-audit parses metadata, finds Seen>=3 active candidates, and flags 
     { sha: '2222222', date: '2026-11-27', subject: 'fix: address review feedback on filter', body: '' },
   ]);
   assert.deepEqual(flagged.map((c) => c.sha), ['2222222']);
+});
+
+test('validateWorkflows validates repo workflows and enforces SHA pinning, main concurrency, and ci-gate', () => {
+  const rootRes = validateWorkflows(ROOT_DIR);
+  assert.equal(rootRes.ok, true, rootRes.errors.join('\n'));
+  assert.ok(rootRes.checkedFiles >= 2);
+
+  const dir = mkdtempSync(join(tmpdir(), 'ab-wf-test-'));
+  try {
+    const wfDir = join(dir, '.github', 'workflows');
+    mkdirSync(wfDir, { recursive: true });
+
+    writeFileSync(
+      join(wfDir, 'bad.yml'),
+      [
+        'name: Bad',
+        'on:',
+        '  push:',
+        '    branches:',
+        '      - main',
+        'concurrency:',
+        '  group: ci',
+        '  cancel-in-progress: true',
+        'jobs:',
+        '  test:',
+        '    runs-on: ubuntu-24.04',
+        '    steps:',
+        '      - uses: actions/checkout@v4',
+        '      - uses: ./local-action',
+        '      - run: |',
+        '          uses: actions/fake@v1',
+        '          cancel-in-progress: true',
+      ].join('\n')
+    );
+
+    const badRes = validateWorkflows(dir);
+    assert.equal(badRes.ok, false);
+    assert.ok(badRes.errors.some((e) => e.includes('40-hex SHA') && e.includes('actions/checkout@v4')));
+    assert.ok(!badRes.errors.some((e) => e.includes('./local-action')));
+    assert.ok(!badRes.errors.some((e) => e.includes('actions/fake@v1')));
+    assert.ok(badRes.errors.some((e) => e.includes('cancel-in-progress: true')));
+    assert.ok(badRes.errors.some((e) => e.includes('ci-gate')));
+
+    writeFileSync(
+      join(wfDir, 'bad.yml'),
+      [
+        'name: TagAndPrOnly',
+        'on:',
+        '  pull_request:',
+        '  push:',
+        '    tags:',
+        '      - "v*"',
+        'concurrency:',
+        '  group: pr',
+        '  cancel-in-progress: true',
+        'jobs:',
+        '  ci-gate:',
+        '    runs-on: ubuntu-24.04',
+        '    steps:',
+        '      - uses: actions/checkout@1044a6dea927916f2c38ba5aeffbc0a847b1221a',
+      ].join('\n')
+    );
+    const okRes = validateWorkflows(dir);
+    assert.equal(okRes.ok, true, okRes.errors.join('\n'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -9,8 +9,9 @@ import {
   validateLessons,
   validateProductionLimits,
 } from './governance/diff-and-lessons.mjs';
+import { validateWorkflows } from './governance/workflows.mjs';
 
-export { validateDiff, validateLessons, validateProductionLimits };
+export { validateDiff, validateLessons, validateProductionLimits, validateWorkflows };
 
 const PLATFORM_PACKAGE_DIRS = [
   'win32-x64',
@@ -291,6 +292,7 @@ function runMain() {
   const docsResult = validateDocs(rootDir);
   const limitsResult = validateProductionLimits(rootDir);
   const lessonsResult = validateLessons(rootDir);
+  const workflowsResult = validateWorkflows(rootDir);
   let diffResult = { ok: true, errors: [] };
 
   if (options.diffBase) {
@@ -318,6 +320,7 @@ function runMain() {
     ...docsResult.errors,
     ...limitsResult.errors,
     ...lessonsResult.errors,
+    ...workflowsResult.errors,
     ...diffResult.errors,
   ];
   const report = {
@@ -326,6 +329,7 @@ function runMain() {
     docsChecked: docsResult.checkedFiles,
     prodFilesChecked: limitsResult.checkedFiles,
     lessonsChecked: lessonsResult.checkedEntries,
+    workflowsChecked: workflowsResult.checkedFiles,
     errors: allErrors,
   };
 
@@ -333,7 +337,7 @@ function runMain() {
     console.log(JSON.stringify(report, null, 2));
   } else if (report.ok) {
     console.log(
-      `Governance OK: version=${report.version}, docsChecked=${report.docsChecked}, prodFilesChecked=${report.prodFilesChecked}, lessonsChecked=${report.lessonsChecked}, errors=0`
+      `Governance OK: version=${report.version}, docsChecked=${report.docsChecked}, prodFilesChecked=${report.prodFilesChecked}, lessonsChecked=${report.lessonsChecked}, workflowsChecked=${report.workflowsChecked}, errors=0`
     );
   } else {
     console.error(`Governance check failed (${allErrors.length} error(s)):`);
