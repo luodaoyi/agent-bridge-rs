@@ -353,6 +353,8 @@
       document.documentElement.dataset.resolvedTheme = theme;
       document.documentElement.dataset.bsTheme = theme;
       document.documentElement.style.colorScheme = theme;
+      const meta = document.querySelector('meta[name="color-scheme"]');
+      if (meta) meta.content = theme;
     }
   });
 })();
