@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.10.0 - 2026-12-07
+
 - Added `WorkerKind::Pi` (`--worker pi`) for `AGY -> Pi` and `Codex -> Pi` delegation in invoke-only mode (`PI_BIN` / `PATH` discovery, `--model` passthrough, session-scoped `-e` extension hook bridge in `hooks/pi/agent-bridge-pi.mjs` without touching local `~/.pi/` configs, and actionable install hints when `pi` is missing).
 
 ## 0.9.5 - 2026-12-07
