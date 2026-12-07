@@ -174,39 +174,49 @@ export function AppShell() {
                 <span data-stream-mode="websocket">{t("stream.pushMode")}</span>
               </div>
 
-              {interactive ? (
+              {(interactive ||
+                unconfirmedInputs > 0 ||
+                (visibleUpdate?.update_available && visibleUpdate?.latest) ||
+                notice) ? (
                 <div
-                  className="alert alert-warning"
-                  role="status"
-                  data-interactive-warning="true"
+                  className="page-floating-stack"
+                  data-floating-stack="true"
                 >
-                  {t("interactive.warning")}
-                </div>
-              ) : null}
-
-              {unconfirmedInputs > 0 ? (
-                <div
-                  className="alert alert-danger"
-                  role="alert"
-                  data-input-indeterminate="true"
-                >
-                  <div className="d-flex align-items-center justify-content-between gap-2">
-                    <span>{t("interactive.indeterminate")}</span>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-outline-danger"
-                      onClick={clearUnconfirmedInputs}
-                      aria-label={t("interactive.dismissAria")}
-                      data-input-indeterminate-dismiss="true"
+                  {interactive ? (
+                    <div
+                      className="alert alert-warning"
+                      role="status"
+                      data-interactive-warning="true"
                     >
-                      {t("interactive.dismiss")}
-                    </button>
-                  </div>
+                      {t("interactive.warning")}
+                    </div>
+                  ) : null}
+
+                  {unconfirmedInputs > 0 ? (
+                    <div
+                      className="alert alert-danger"
+                      role="alert"
+                      data-input-indeterminate="true"
+                    >
+                      <div className="d-flex align-items-center justify-content-between gap-2">
+                        <span>{t("interactive.indeterminate")}</span>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-danger"
+                          onClick={clearUnconfirmedInputs}
+                          aria-label={t("interactive.dismissAria")}
+                          data-input-indeterminate-dismiss="true"
+                        >
+                          {t("interactive.dismiss")}
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <UpdateBanner version={visibleUpdate} onDismiss={dismissUpdate} />
+                  <Notice notice={notice} />
                 </div>
               ) : null}
-
-              <UpdateBanner version={visibleUpdate} onDismiss={dismissUpdate} />
-              <Notice notice={notice} />
 
               <main
                 id="session-board"

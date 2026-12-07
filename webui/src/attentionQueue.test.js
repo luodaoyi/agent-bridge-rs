@@ -74,50 +74,34 @@ describe("groupClass", () => {
 });
 
 describe("orderGroups", () => {
-  test("attention first; same class by semantic time desc, key asc", () => {
+  test("sorts strictly by earliest created_at_ms ascending, key ascending tie-breaker", () => {
     const gs = [
-      ["a", [done({ last_output_at_ms: 100 })]],
-      ["b", [working({ last_output_at_ms: 300 })]],
-      ["c", [done({ last_output_at_ms: 300 })]],
-      ["d", [done({ last_output_at_ms: 300 })]],
-      ["e", [working({ last_output_at_ms: 500 })]],
+      ["a", [done({ created_at_ms: 400, last_output_at_ms: 100 })]],
+      ["b", [working({ created_at_ms: 200, last_output_at_ms: 300 })]],
+      ["c", [done({ created_at_ms: 200, last_output_at_ms: 900 })]],
+      ["d", [done({ created_at_ms: 100, last_output_at_ms: 300 })]],
+      ["e", [working({ created_at_ms: 500, last_output_at_ms: 500 })]],
     ];
-    expect(order(initial(), gs)).toEqual(["e", "b", "c", "d", "a"]);
+    expect(order(initial(), gs)).toEqual(["d", "b", "c", "a", "e"]);
   });
 
-  test("clean-done cycle: semantic advances reorder, updated_at_ms noise does not", () => {
-    const a = { last_output_at_ms: 100, updated_at_ms: 100 };
-    const b = { last_output_at_ms: 200, updated_at_ms: 100 };
-    const gs = (x, y) => [["a", [done(x)]], ["b", [done(y)]]];
-    let s = sync(initial(), gs(a, b));
-    expect(order(s, gs(a, b))).toEqual(["b", "a"]);
-    // updated_at_ms noise on the older group cannot reorder the pinned snapshot
-    s = sync(s, gs({ ...a, updated_at_ms: 999 }, b));
-    expect(order(s, gs({ ...a, updated_at_ms: 999 }, b))).toEqual(["b", "a"]);
-    // created_at_ms / last_output_at_ms / hook_at_ms advances do reorder
-    s = sync(s, gs({ ...a, hook_at_ms: 999 }, b));
-    expect(order(s, gs({ ...a, hook_at_ms: 999 }, b))).toEqual(["a", "b"]);
-    s = sync(s, gs({ ...a, last_output_at_ms: 800 }, b));
-    expect(order(s, gs({ ...a, last_output_at_ms: 800 }, b))).toEqual(["a", "b"]);
-    s = sync(s, gs({ ...a, created_at_ms: 900 }, b));
-    expect(order(s, gs({ ...a, created_at_ms: 900 }, b))).toEqual(["a", "b"]);
-  });
-
-  test("regression #60: concurrent attention groups stay pinned despite alternating last_output_at_ms", () => {
-    const g = (t1, t2) => [
-      ["a", [working({ created_at_ms: 100, last_output_at_ms: t1 })]],
-      ["b", [working({ created_at_ms: 200, last_output_at_ms: t2 })]],
+  test("regression #66: hook_at_ms, last_output_at_ms, updated_at_ms, and class changes never reorder groups", () => {
+    const g = (hookA, hookB, outA, outB, phaseB = "running") => [
+      ["a", [working({ created_at_ms: 100, hook_at_ms: hookA, last_output_at_ms: outA, updated_at_ms: outA })]],
+      ["b", [session({ created_at_ms: 200, phase: phaseB, hook_at_ms: hookB, last_output_at_ms: outB, updated_at_ms: outB })]],
     ];
-    let s = sync(initial(), g(100, 200));
-    expect(order(s, g(100, 200))).toEqual(["b", "a"]);
+    let s = sync(initial(), g(100, 200, 100, 200));
+    expect(order(s, g(100, 200, 100, 200))).toEqual(["a", "b"]);
 
-    // Alternating streaming output timestamps must never cause group reordering.
-    s = sync(s, g(900, 200));
-    expect(order(s, g(900, 200))).toEqual(["b", "a"]);
-    s = sync(s, g(900, 1200));
-    expect(order(s, g(900, 1200))).toEqual(["b", "a"]);
-    s = sync(s, g(5000, 1200));
-    expect(order(s, g(5000, 1200))).toEqual(["b", "a"]);
+    // Alternating hook_at_ms and output bursts must not flip group order.
+    s = sync(s, g(5000, 200, 900, 200));
+    expect(order(s, g(5000, 200, 900, 200))).toEqual(["a", "b"]);
+    s = sync(s, g(5000, 8000, 900, 1200));
+    expect(order(s, g(5000, 8000, 900, 1200))).toEqual(["a", "b"]);
+
+    // Transitioning a group to clean-done keeps its creation-time slot.
+    s = sync(s, g(5000, 9000, 5000, 9000, "idle"));
+    expect(order(s, g(5000, 9000, 5000, 9000, "idle"))).toEqual(["a", "b"]);
   });
 
   test("regression #60: syncGroups preserves exact state reference when metadata/folds are unchanged", () => {

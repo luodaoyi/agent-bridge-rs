@@ -47,14 +47,15 @@ function peak(sessions, withUpdated) {
 const semantic = (sessions) => peak(sessions, false);
 const snapshot = (sessions) => peak(sessions, true);
 
-// Sort key for ATTENTION groups after cycle entry: tracks genuine lifecycle
-// changes (session creation / hook updates) while ignoring high-frequency PTY
-// streaming `last_output_at_ms` churn.
-function stableAttentionTime(sessions) {
-  return sessions.reduce(
-    (max, s) => Math.max(max, ms(s.created_at_ms), ms(s.hook_at_ms)),
-    0,
-  );
+// Group display order is strictly pinned by earliest session creation time so
+// streaming output, hook events, or status transitions never shift cards.
+function groupCreatedTime(sessions) {
+  let earliest = Infinity;
+  for (const s of sessions) {
+    const t = ms(s.created_at_ms);
+    if (t > 0 && t < earliest) earliest = t;
+  }
+  return earliest === Infinity ? 0 : earliest;
 }
 
 function childSetId(sessions) {
@@ -290,30 +291,18 @@ function setAllGroups(state, keys, open) {
   return { ...state, collapsed, manualOpen, manualClosed, deferred };
 }
 
-export function orderGroups(groups, state) {
+export function orderGroups(groups, _state) {
   return groups
-    .map(([key, sessions]) => {
-      const mem = state.groups[key];
-      const klass = groupClass(sessions);
-      const time =
-        klass === GROUP_CLASS.CLEAN_DONE
-          ? mem
-            ? Math.max(mem.completedAtMs ?? 0, semantic(sessions))
-            : snapshot(sessions)
-          : mem
-            ? Math.max(
-                mem.enteredAttentionAtMs ?? 0,
-                stableAttentionTime(sessions),
-              )
-            : semantic(sessions);
-      return { key, sessions, class: klass, time };
-    })
+    .map(([key, sessions]) => ({
+      key,
+      sessions,
+      time: groupCreatedTime(sessions),
+    }))
     .sort(compareGroups)
     .map(({ key, sessions }) => [key, sessions]);
 }
 
 function compareGroups(a, b) {
-  if (a.class !== b.class) return a.class === GROUP_CLASS.ATTENTION ? -1 : 1;
-  if (a.time !== b.time) return b.time - a.time;
+  if (a.time !== b.time) return a.time - b.time;
   return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
 }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Eliminated WebUI terminal layout shifts by fixing the 7-slot metadata CSS Grid, locking header/terminal-chrome heights, moving card lifecycle/waiting notices and page alerts into non-flow floating overlays/badges, and pinning supervisor group and tab ordering strictly by creation time while preserving all fold/expand behaviors (Issue #66).
+
 ## 0.9.4 - 2026-11-27
 
 - Resolved WebUI severe flickering, xterm `DomRenderer` empty `?2026` synchronized-output DOM rebuild storms, WebSocket push/render storms, controlled `<summary>` toggle bounce, and read-only `terminal_resize` commands falsely refreshing supervisor leases (Issue #60, PR #61).
