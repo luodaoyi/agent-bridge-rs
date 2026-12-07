@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 340" width="860" height="340" role="img" aria-label="agent-bridge architecture diagram">
+  <defs>
+    <linearGradient id="archBgLight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F8FAFC" />
+      <stop offset="100%" stop-color="#F1F5F9" />
+    </linearGradient>
+    <linearGradient id="coreStrokeLight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0284C7" />
+      <stop offset="100%" stop-color="#D97706" />
+    </linearGradient>
+    <marker id="arrowCyanLight" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284C7" />
+    </marker>
+    <marker id="arrowAmberLight" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706" />
+    </marker>
+    <marker id="arrowEmeraldLight" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669" />
+    </marker>
+  </defs>
+
+  <rect x="2" y="2" width="856" height="336" rx="18" fill="url(#archBgLight)" stroke="#CBD5E1" stroke-width="1.5" />
+
+  <!-- Column Headers -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="0.06em">
+    <text x="115" y="28" text-anchor="middle" fill="#0369A1">SUPERVISORS (HOSTS)</text>
+    <text x="430" y="28" text-anchor="middle" fill="#4338CA">SINGLE RUST PTY DAEMON</text>
+    <text x="745" y="28" text-anchor="middle" fill="#B45309">PERSISTENT PTY WORKERS</text>
+  </g>
+
+  <!-- Left: Supervisors -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <rect x="28" y="48" width="174" height="72" rx="12" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.5" />
+    <text x="115" y="76" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A">Antigravity (AGY)</text>
+    <text x="115" y="96" text-anchor="middle" font-size="11.5" fill="#475569">Native Plugin · Plan &amp; Review</text>
+    <text x="115" y="111" text-anchor="middle" font-size="10.5" fill="#0284C7">ANTIGRAVITY_CONVERSATION_ID</text>
+
+    <rect x="28" y="138" width="174" height="72" rx="12" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.5" />
+    <text x="115" y="166" text-anchor="middle" font-size="15" font-weight="700" fill="#0F172A">Codex CLI</text>
+    <text x="115" y="186" text-anchor="middle" font-size="11.5" fill="#475569">Skill · Plan &amp; Final Gate</text>
+    <text x="115" y="201" text-anchor="middle" font-size="10.5" fill="#0284C7">CODEX_THREAD_ID</text>
+  </g>
+
+  <!-- Center: Core Runtime -->
+  <rect x="256" y="44" width="348" height="172" rx="16" fill="#FFFFFF" stroke="url(#coreStrokeLight)" stroke-width="2" />
+  <text x="430" y="70" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#0F172A">agent-bridge Runtime</text>
+  <text x="430" y="88" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#4F46E5">agent-bridge-runtime-v1-* (Named Pipe / Unix Socket)</text>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#334155">
+    <rect x="274" y="102" width="150" height="46" rx="8" fill="#F8FAFC" stroke="#CBD5E1" />
+    <text x="349" y="121" text-anchor="middle" font-weight="600" fill="#0F172A">Dual-Channel Hooks</text>
+    <text x="349" y="138" text-anchor="middle" font-size="10.5" fill="#64748B">IPC + Auth HTTP Fallback</text>
+
+    <rect x="436" y="102" width="150" height="46" rx="8" fill="#F8FAFC" stroke="#CBD5E1" />
+    <text x="511" y="121" text-anchor="middle" font-weight="600" fill="#0F172A">Lease &amp; Orphan GC</text>
+    <text x="511" y="138" text-anchor="middle" font-size="10.5" fill="#64748B">120s Lease · 600s Grace</text>
+
+    <rect x="274" y="156" width="312" height="44" rx="8" fill="#F8FAFC" stroke="#CBD5E1" />
+    <text x="430" y="175" text-anchor="middle" font-weight="600" fill="#0F172A">OS Process Isolation &amp; Terminal Engine</text>
+    <text x="430" y="191" text-anchor="middle" font-size="10.5" fill="#64748B">ConPTY + Job Object · WinSta0\Default · --no-daemon · PasteBurst</text>
+  </g>
+
+  <!-- Right: Workers -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <rect x="658" y="44" width="174" height="52" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.5" />
+    <text x="745" y="66" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">Codex CLI</text>
+    <text x="745" y="83" text-anchor="middle" font-size="10.5" fill="#B45309">Non-destructive hooks.json</text>
+
+    <rect x="658" y="106" width="174" height="52" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.5" />
+    <text x="745" y="128" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">Grok Build</text>
+    <text x="745" y="145" text-anchor="middle" font-size="10.5" fill="#B45309">14 Lifecycle Hook Events</text>
+
+    <rect x="658" y="168" width="174" height="52" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.5" />
+    <text x="745" y="190" text-anchor="middle" font-size="14" font-weight="700" fill="#0F172A">Pi Agent</text>
+    <text x="745" y="207" text-anchor="middle" font-size="10.5" fill="#B45309">Invoke-only · Zero ~/.pi/ write</text>
+  </g>
+
+  <!-- Bottom: Human Takeover Surfaces -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <rect x="132" y="252" width="276" height="64" rx="12" fill="#FFFFFF" stroke="#059669" stroke-width="1.5" />
+    <text x="270" y="278" text-anchor="middle" font-size="14" font-weight="700" fill="#047857">Embedded WebUI (127.0.0.1:47654)</text>
+    <text x="270" y="298" text-anchor="middle" font-size="11" fill="#475569">Tabler + xterm.js · WS Live Stream · 15 Locales + RTL</text>
+
+    <rect x="452" y="252" width="276" height="64" rx="12" fill="#FFFFFF" stroke="#059669" stroke-width="1.5" />
+    <text x="590" y="278" text-anchor="middle" font-size="14" font-weight="700" fill="#047857">Native Desktop Terminal &amp; Setup TUI</text>
+    <text x="590" y="298" text-anchor="middle" font-size="11" fill="#475569">eframe / egui Window · Detachable · CJK Fallback</text>
+  </g>
+
+  <!-- Connecting Arrows -->
+  <path d="M 202 84 L 250 106" fill="none" stroke="#0284C7" stroke-width="2" marker-end="url(#arrowCyanLight)" />
+  <path d="M 202 174 L 250 152" fill="none" stroke="#0284C7" stroke-width="2" marker-end="url(#arrowCyanLight)" />
+
+  <path d="M 604 102 L 652 70" fill="none" stroke="#D97706" stroke-width="2" marker-end="url(#arrowAmberLight)" />
+  <path d="M 604 132 L 652 132" fill="none" stroke="#D97706" stroke-width="2" marker-end="url(#arrowAmberLight)" />
+  <path d="M 604 162 L 652 194" fill="none" stroke="#D97706" stroke-width="2" marker-end="url(#arrowAmberLight)" />
+
+  <path d="M 355 216 L 300 248" fill="none" stroke="#059669" stroke-width="2" marker-end="url(#arrowEmeraldLight)" />
+  <path d="M 505 216 L 560 248" fill="none" stroke="#059669" stroke-width="2" marker-end="url(#arrowEmeraldLight)" />
+</svg>

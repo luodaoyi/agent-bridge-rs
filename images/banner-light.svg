@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 96" width="640" height="96" role="img" aria-label="agent-bridge banner">
+  <defs>
+    <linearGradient id="lightTextGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0284C7" />
+      <stop offset="50%" stop-color="#4F46E5" />
+      <stop offset="100%" stop-color="#D97706" />
+    </linearGradient>
+    <linearGradient id="lightCardGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F8FAFC" />
+      <stop offset="100%" stop-color="#EEF2FF" />
+    </linearGradient>
+  </defs>
+
+  <rect x="2" y="2" width="636" height="92" rx="16" fill="url(#lightCardGrad)" stroke="#CBD5E1" stroke-width="1.5" />
+
+  <text x="320" y="39" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="22" font-weight="700" fill="url(#lightTextGrad)">
+    One Local Rust PTY Runtime · Every Agent in Sync
+  </text>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="600" text-anchor="middle">
+    <rect x="44" y="55" width="96" height="24" rx="12" fill="#E0F2FE" stroke="#0284C7" stroke-opacity="0.45" />
+    <text x="92" y="71" fill="#0369A1">Rust Native</text>
+
+    <rect x="152" y="55" width="94" height="24" rx="12" fill="#E0E7FF" stroke="#4F46E5" stroke-opacity="0.45" />
+    <text x="199" y="71" fill="#4338CA">2×3 Matrix</text>
+
+    <rect x="258" y="55" width="96" height="24" rx="12" fill="#D1FAE5" stroke="#059669" stroke-opacity="0.45" />
+    <text x="306" y="71" fill="#047857">Live WebUI</text>
+
+    <rect x="366" y="55" width="112" height="24" rx="12" fill="#FEF3C7" stroke="#D97706" stroke-opacity="0.45" />
+    <text x="422" y="71" fill="#B45309">egui Takeover</text>
+
+    <rect x="490" y="55" width="106" height="24" rx="12" fill="#FCE7F3" stroke="#DB2777" stroke-opacity="0.45" />
+    <text x="543" y="71" fill="#BE185D">15 Locales</text>
+  </g>
+</svg>

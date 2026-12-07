@@ -1,132 +1,256 @@
-# agent-bridge Local Runtime (Codex & Antigravity)
-
-<p>
-  <a href="https://github.com/luodaoyi/agent-bridge-rs/actions/workflows/ci.yml?query=branch%3Amain"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/luodaoyi/agent-bridge-rs/ci.yml?branch=main&label=build&logo=githubactions&logoColor=white" /></a>
-  <a href="https://github.com/luodaoyi/agent-bridge-rs/actions/workflows/release.yml"><img alt="Release Workflow" src="https://img.shields.io/github/actions/workflow/status/luodaoyi/agent-bridge-rs/release.yml?label=release&logo=githubactions&logoColor=white" /></a>
-  <a href="https://github.com/luodaoyi/agent-bridge-rs/releases/latest"><img alt="Latest Release" src="https://img.shields.io/github/v/release/luodaoyi/agent-bridge-rs?display_name=tag&sort=semver" /></a>
-  <a href="https://github.com/luodaoyi/agent-bridge-rs/releases"><img alt="Release Downloads" src="https://img.shields.io/github/downloads/luodaoyi/agent-bridge-rs/total?label=release%20downloads" /></a>
-  <a href="https://github.com/luodaoyi/agent-bridge-rs/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/luodaoyi/agent-bridge-rs?style=flat" /></a>
-  <a href="https://github.com/luodaoyi/agent-bridge-rs/issues"><img alt="Issues" src="https://img.shields.io/github/issues/luodaoyi/agent-bridge-rs" /></a>
-  <a href="https://github.com/luodaoyi/agent-bridge-rs/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/luodaoyi/agent-bridge-rs" /></a>
+<p align="center">
+  <img src="./images/logo.svg" width="112" height="112" alt="agent-bridge logo" />
 </p>
 
-[English](README.md) | [简体中文](README-CN.md)
+<h1 align="center">agent-bridge</h1>
 
-`agent-bridge` is a local, single-runtime PTY bridge supporting a bounded **2×3 supervisor/worker matrix**:
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./images/banner-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./images/banner-light.svg" />
+    <img src="./images/banner-light.svg" width="620" alt="One Local Rust PTY Runtime · Every Agent in Sync" />
+  </picture>
+</p>
 
-- **Codex → Grok**: `codex` plans and reviews while delegating implementation tasks to `grok`.
-- **AGY → Codex**: `Antigravity` plans, verifies diffs/tests, and runs adversarial challenges while `codex` edits and tests inside an isolated worktree.
-- **AGY → Grok**: `Antigravity` plans and challenges while `grok` executes implementation work.
-- **AGY → Pi**: `Antigravity` plans and challenges while `pi` executes implementation work (invoke-only, no local `~/.pi/` config mutation).
-- **Codex → Pi**: `codex` plans and reviews while delegating implementation tasks to `pi`.
+<p align="center">
+  <strong>One native Rust PTY daemon for the bounded 2×3 supervisor/worker matrix.<br />
+  Orchestrate <code>Codex</code>, <code>Grok</code>, and <code>Pi</code> from <code>Antigravity</code> or <code>Codex</code> — with live WebUI &amp; native desktop takeover.</strong>
+</p>
 
-It is completely isolated from legacy `grok-bridge` (`agent-bridge-runtime-v1-*` named-pipe/Unix-socket IPC, `127.0.0.1:47654` loopback WebUI, and `AGENT_BRIDGE_*` environment variables).
+<p align="center">
+  <strong>English</strong> | <a href="README-CN.md">简体中文</a>
+  &nbsp;&nbsp;·&nbsp;&nbsp;
+  <a href="#-30-second-quick-start">Quick Start</a> ·
+  <a href="#%EF%B8%8F-how-agent-bridge-compares-on-github">Comparison</a> ·
+  <a href="#-architecture--23-dispatch-matrix">Architecture</a> ·
+  <a href="#%EF%B8%8F-webui--native-takeover-preview">WebUI</a> ·
+  <a href="#-faq">FAQ</a> ·
+  <a href="https://luodaoyi.github.io/agent-bridge-rs/">Official Website</a>
+</p>
 
-## WebUI Preview
+<p align="center">
+  <a href="https://luodaoyi.github.io/agent-bridge-rs/"><img alt="Website" src="https://img.shields.io/badge/Website-luodaoyi.github.io%2Fagent--bridge--rs-0284c7?logo=googlechrome&logoColor=white" /></a>
+  <a href="https://github.com/luodaoyi/agent-bridge-rs/actions/workflows/ci.yml?query=branch%3Amain"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/luodaoyi/agent-bridge-rs/ci.yml?branch=main&label=build&logo=githubactions&logoColor=white" /></a>
+  <a href="https://github.com/luodaoyi/agent-bridge-rs/actions/workflows/release.yml"><img alt="Release Workflow" src="https://img.shields.io/github/actions/workflow/status/luodaoyi/agent-bridge-rs/release.yml?label=release&logo=githubactions&logoColor=white" /></a>
+  <a href="https://github.com/luodaoyi/agent-bridge-rs/releases/latest"><img alt="Latest Release" src="https://img.shields.io/github/v/release/luodaoyi/agent-bridge-rs?display_name=tag&sort=semver&color=blue" /></a>
+  <a href="https://github.com/luodaoyi/agent-bridge-rs/releases"><img alt="Release Downloads" src="https://img.shields.io/github/downloads/luodaoyi/agent-bridge-rs/total?label=downloads&color=success" /></a>
+  <a href="https://github.com/luodaoyi/agent-bridge-rs/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/luodaoyi/agent-bridge-rs?style=flat" /></a>
+  <a href="https://github.com/luodaoyi/agent-bridge-rs/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/luodaoyi/agent-bridge-rs?color=informational" /></a>
+</p>
 
-The embedded Tabler + xterm.js WebUI (`http://127.0.0.1:47654`) streams live terminal output and session state over WebSocket (`ws://127.0.0.1:47654/api/events`):
+<p align="center">
+  <img alt="Rust 2024" src="https://img.shields.io/badge/Rust-2024%20Single%20Binary-orange?logo=rust&logoColor=white" />
+  <img alt="Platforms" src="https://img.shields.io/badge/Platforms-Win%20%7C%20macOS%20%7C%20Linux%20(x64%2Farm64)-lightgrey" />
+  <img alt="Matrix" src="https://img.shields.io/badge/Matrix-AGY%20%2F%20Codex%20%E2%86%92%20Codex%20%7C%20Grok%20%7C%20Pi-6366f1" />
+  <img alt="WebUI" src="https://img.shields.io/badge/WebUI-xterm.js%20%2B%2015%20Locales%20(RTL)-10b981" />
+  <img alt="GUI" src="https://img.shields.io/badge/Desktop%20GUI-eframe%20%2F%20egui-f59e0b" />
+</p>
 
-- **Hierarchical ownership & tabs**: groups persistent worker processes (`Codex` / `Grok` / `Pi`) under each online supervisor conversation (`AGY` / `Codex`) with compact per-supervisor tabs.
-- **Live terminal & safe takeover**: renders color ANSI output via xterm.js in read-only mode by default, with a top-bar **Keyboard** toggle for interactive input takeover and adjustable terminal height.
-- **Hook & metadata telemetry**: displays session ID, worker PID, working directory, supervisor lease state, latest lifecycle hook (`session_start`, `user_prompt_submit`, `pre_tool_use`, `post_tool_use`, `stop`), and one-click session/group cleanup.
-- **Themes & 15 locales**: supports Auto / Light / Dark color modes and 15 languages (`en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `ru`, `es`, `fr`, `de`, `id`, `th`, `vi`, `ar` with RTL layout, `pt-BR`, and `pt-PT`).
+> [!NOTE]
+> `agent-bridge` is a 100% local-first runtime with zero cloud relays, zero credential extraction, and zero telemetry — invoking only your locally installed official CLIs (`codex`, `grok`, `pi`) over isolated `agent-bridge-runtime-v1-*` IPC and `127.0.0.1:47654` loopback endpoints. See [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md) for boundaries and release history.
 
-### Dark Theme (English)
+---
 
-![agent-bridge WebUI dark theme in English](images/dark-en.jpg)
+## ⚡ 30-Second Quick Start
 
-### Light Theme (English)
+> **Prerequisites**: Install and authenticate at least one worker CLI on your machine (`codex --version`, `grok --version`, or `pi --version`). `agent-bridge` invokes `pi` as-is and never mutates `~/.pi/`.
 
-![agent-bridge WebUI light theme in English](images/light-en.jpg)
+> [!TIP]
+> **Install via CLI in one command:**
+> ```bash
+> pnpm add -g agent-bridge-rs@latest && agent-bridge install && agent-bridge doctor --worker all
+> ```
+> **Or paste this directly into Antigravity / Codex:**
+> ```text
+> Install agent-bridge-rs@latest globally, run `agent-bridge install`, and verify with `agent-bridge doctor --worker all`.
+> ```
 
-## Key Features
+<details>
+<summary>Alternative installation (npm / Cargo source) &amp; what <code>agent-bridge install</code> deploys</summary>
 
-- **Single Local PTY Runtime (`Windows` / `macOS` / `Linux`)**: keeps all subagent PTY sessions alive inside one local daemon (Windows ConPTY + Job Object process-tree containment, `WinSta0\Default` desktop reset, and automatic `--no-daemon` guard for Windows `codex`), without Python servers or cloud relays.
-- **Native Desktop Takeover Terminal**: `agent-bridge terminal --session <id>` opens an `eframe`/`egui` native terminal window (`Consolas` + CJK fallback font chain) where closing the window detaches cleanly without terminating the worker.
-- **Interactive Setup TUI**: running `agent-bridge` interactively with no arguments launches a built-in terminal UI for installation, diagnostics, and server control.
-- **Non-Destructive Dual-Host Install & Hooks**: `agent-bridge install` deploys the Codex Skill, Antigravity (AGY) Native Plugin, Grok hooks, and safely merges into `~/.codex/hooks.json` without overwriting existing hooks (such as `rtk hook codex`).
-- **Resilient Dual-Channel Hook Ingress**: `agent-bridge __hook` prefers local IPC and automatically falls back to an authenticated loopback HTTP endpoint (`POST /api/hooks` guarded by `X-Agent-Bridge-Hook-Token` and owner-only `hook-endpoint.json`), with canonical `cwd`-based lazy session binding.
-- **Lease & Orphan Grace Cleanup**: tracks per-supervisor heartbeats (`120s` default lease, `600s` orphan grace period) and supports `close-client` to clean up every subagent owned by the current host thread or conversation.
-
-## Quick Start
-
-### 1. Prerequisites
-
-Ensure the target worker CLIs (`codex`, `grok`, and/or `pi`) are installed and authenticated on your machine (`agent-bridge` only invokes `pi` and reminds you to install Pi Agent locally if missing, without touching `~/.pi/`):
-
+**Using `npm` or building from source:**
 ```bash
-codex --version
-grok --version
-pi --version
+# npm
+npm install -g @asural/agent-bridge@latest
+
+# or from source (Rust 2024)
+cargo build --release
 ```
 
-### 2. Install & Deploy Host Integrations
-
-Install globally via `pnpm` or `npm` (or build from source), then run `agent-bridge install` and `doctor`:
-
-```bash
-pnpm add -g agent-bridge-rs@latest
-# or npm:
-# npm install -g @asural/agent-bridge@latest
-# or from source:
-# cargo build --release
-
-agent-bridge install
-agent-bridge doctor --worker all
-agent-bridge doctor --worker pi
-```
-
-`agent-bridge install` deploys:
+**What `agent-bridge install` deploys (non-destructive):**
 - **Codex Skill**: `~/.agents/skills/agent-bridge/` (`SKILL.md`, `agents/openai.yaml`, native binary)
 - **Antigravity (AGY) Native Plugin**: `~/.gemini/config/plugins/agent-bridge/` (`plugin.json`, `skills/codex-worker/SKILL.md`, `skills/grok-worker/SKILL.md`, `skills/pi-worker/SKILL.md`, native binary)
 - **Lifecycle Hooks**:
-  - Grok hooks → `~/.grok/hooks/agent-bridge.json` (if legacy `grok-bridge.json` exists, a reminder is printed for manual cleanup)
-  - Codex hooks → non-destructively merged into `~/.codex/hooks.json` (preserving third-party hooks such as `rtk hook codex`)
-  - Pi Agent → uses a session-scoped `-e` extension materialized in `agent-bridge`'s own private runtime directory (never writes to `~/.pi/`)
+  - **Grok**: `~/.grok/hooks/agent-bridge.json` (14 lifecycle events; preserves legacy `grok-bridge.json` with a manual cleanup reminder)
+  - **Codex**: non-destructively merged into `~/.codex/hooks.json` (8 events; preserves existing third-party hooks like `rtk hook codex`)
+  - **Pi Agent**: session-scoped `-e` extension materialized inside `agent-bridge`'s private runtime directory (never writes to `~/.pi/`)
 
-### 3. CLI Usage
+</details>
+
+---
+
+## ⚔️ How `agent-bridge` Compares on GitHub
+
+Compared against open-source **Codex / Antigravity bridges, MCP wrappers, and subagent orchestrators** on GitHub, ordered strictly from **highest ★ to lowest ★** (snapshot: Dec 2026):
+
+| Project | ★ Stars | Stack / Runtime | Routing Scope | Execution Model | Live WebUI / Takeover | Native Desktop GUI | Windows Hardening |
+| --- | :---: | --- | --- | --- | --- | :---: | --- |
+| [`openai/codex-plugin-cc`](https://github.com/openai/codex-plugin-cc) | ~35.8k | JavaScript (Node) | `Claude Code → Codex` only | One-shot / job runner | ❌ | ❌ | Standard Node child |
+| [`SeemSeam/claude_codex_bridge`](https://github.com/SeemSeam/claude_codex_bridge) | ~3.6k | Python | Multi-CLI workspace | `tmux` / CLI panes | ❌ (CLI panes only) | ❌ | Requires `tmux` / WSL |
+| [`raysonmeng/agent-bridge`](https://github.com/raysonmeng/agent-bridge) | ~444 | TypeScript (Node) | `Claude Code ↔ Codex` only | MCP / CLI bridge | ❌ | ❌ | Standard Node child |
+| [`lbc9168/antigravity-codex-worker`](https://github.com/lbc9168/antigravity-codex-worker) | ~194 | PowerShell | `AGY → Codex` only | Scripted `codex exec` | ❌ | ❌ | PowerShell wrapper |
+| [`poliucode/antigravity-codex-mcp`](https://github.com/poliucode/antigravity-codex-mcp) | ~104 | Python | `AGY → Codex` only | MCP Server | MCP App card | ❌ | Python subprocess |
+| [`Lyl101010/antigravity-codex-monitor`](https://github.com/Lyl101010/antigravity-codex-monitor) | ~90 | Python | `AGY → Codex / DSH` | MCP App side panel | MCP App panel | ❌ | Python subprocess |
+| **🔥 [`luodaoyi/agent-bridge-rs`](https://github.com/luodaoyi/agent-bridge-rs) (This Repo)** | **~66** | **Single Rust Binary** | **2×3 Matrix (`AGY/Codex → Codex/Grok/Pi`)** | **Persistent Interactive PTY Daemon** | **✅ Tabler + xterm.js (`15` locales + RTL, 1-click keyboard takeover)** | **✅ `egui` terminal + Setup TUI** | **✅ ConPTY + Job Object + `WinSta0\Default` + `--no-daemon` + `PasteBurst`** |
+| [`agy-codex/antigravity-codex`](https://github.com/agy-codex/antigravity-codex) | ~55 | Shell / PowerShell | `AGY → Codex` only | `codex exec` / `resume` / `fork` | Sidecar card only | ❌ | Shell / PowerShell |
+| [`vacuityv/codex-plugin-antigravity`](https://github.com/vacuityv/codex-plugin-antigravity) | ~38 | JavaScript (Node) | `AGY → Codex` only | Review / task runner | ❌ | ❌ | Standard Node child |
+
+### Why Teams Pick `agent-bridge`
+
+| Pillar | What Others Usually Do | What `agent-bridge` Delivers |
+| --- | --- | --- |
+| **Zero-Dependency Native Runtime** | Require Python venvs, Node daemons, `tmux`, or WSL | **One prebuilt Rust binary** for 6 targets (`win32`/`linux`/`darwin` × `x64`/`arm64`) with embedded WebUI assets (`include_bytes!`) |
+| **True Interactive PTY Persistence** | Spawn one-shot `codex exec` jobs; hard to inspect or steer mid-flight | Keeps **live PTY sessions** alive in one daemon; inspect via WebSocket stream or take over interactively in **WebUI** / **native `egui` window** without killing workers on close |
+| **Dual-Host, Multi-Worker Matrix** | Locked to `AGY → Codex` or `Claude → Codex` only | Supports both **Antigravity** and **Codex** as supervisors dispatching **Codex**, **Grok Build**, and **Pi Agent** |
+| **Battle-Tested Windows Engineering** | Break on `exebox-*` `-1073741502`, `.cmd` shims, `PasteBurst`, or leaked child processes | Solves `WinSta0\Default` desktop reset, `--no-daemon` guard, `.cmd` → `node.exe` unwrapping, `200ms` `PasteBurst` submit split, and Job Object process-tree containment |
+
+---
+
+## 🧩 Architecture & 2×3 Dispatch Matrix
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./images/architecture-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./images/architecture-light.svg" />
+    <img src="./images/architecture-light.svg" width="840" alt="agent-bridge architecture diagram" />
+  </picture>
+</p>
+
+| Route | Supervisor (Plan &amp; Gate) | Worker (Edit &amp; Self-Test) | Isolation &amp; Config Hygiene |
+| --- | --- | --- | --- |
+| **AGY → Codex** | Antigravity plans, audits diffs, and runs adversarial challenges | `codex` edits and tests in an isolated worktree | Non-destructive merge into `~/.codex/hooks.json` |
+| **AGY → Grok** | Antigravity plans and challenges | `grok` executes implementation tasks | 14 lifecycle hooks in `~/.grok/hooks/agent-bridge.json` |
+| **AGY → Pi** | Antigravity plans and challenges | `pi` executes implementation tasks | Invoke-only via private `-e` extension; zero `~/.pi/` writes |
+| **Codex → Grok** | `codex` plans and reviews | `grok` executes implementation tasks | Shared `CODEX_THREAD_ID` lease &amp; `close-client` cleanup |
+| **Codex → Pi** | `codex` plans and reviews | `pi` executes implementation tasks | Invoke-only with optional `--model provider/id[:thinking]` |
+
+---
+
+## 🖥️ WebUI & Native Takeover Preview
+
+The embedded **Tabler + xterm.js** console (`http://127.0.0.1:47654`) streams live ANSI output and hook telemetry over local WebSocket (`ws://127.0.0.1:47654/api/events`), paired with a native `eframe`/`egui` desktop terminal (`agent-bridge terminal --session <id>`) and an interactive Setup TUI (`agent-bridge` with no args).
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <strong>🌙 Dark Theme (English)</strong><br /><br />
+      <img src="images/dark-en.jpg" alt="agent-bridge WebUI dark theme in English" />
+    </td>
+    <td width="50%" align="center">
+      <strong>☀️ Light Theme (English)</strong><br /><br />
+      <img src="images/light-en.jpg" alt="agent-bridge WebUI light theme in English" />
+    </td>
+  </tr>
+</table>
+
+- **Zero-Jitter Supervisor Grouping &amp; Tabs**: Groups persistent workers (`Codex` / `Grok` / `Pi`) under each online supervisor (`AGY` / `Codex`) in deterministic creation order with fixed 7-slot metadata grids so live hook updates never cause layout jumps.
+- **Read-Only Live Stream + 1-Click Takeover**: Streams color ANSI output safely in read-only mode by default; toggle **Keyboard** in the top bar (or launch the native `egui` window) for interactive input. Closing the browser or `egui` window detaches cleanly without terminating the worker.
+- **Full Hook &amp; Lease Telemetry**: Inspect session ID, PID, working directory, supervisor lease state, and live lifecycle hooks (`session_start`, `user_prompt_submit`, `pre_tool_use`, `post_tool_use`, `stop`), plus 1-click session or group cleanup.
+- **Auto / Light / Dark &amp; 15 Locales**: Ships built-in translations for `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `ru`, `es`, `fr`, `de`, `id`, `th`, `vi`, `ar` (with RTL layout), `pt-BR`, and `pt-PT`.
+
+---
+
+## ✨ Core Engineering Highlights
+
+- **Single Local PTY Runtime (`Win` / `macOS` / `Linux`)**: Keeps all subagent PTY sessions alive inside one local daemon (`agent-bridge-runtime-v1-*` named pipe / Unix socket) with zero Python servers or cloud relays.
+- **Windows Sandbox &amp; Terminal Hardening**: Resolves `WinSta0\exebox-*` `STATUS_DLL_INIT_FAILED` (`-1073741502`) via `WinSta0\Default` desktop reset and automatic `--no-daemon` injection, unwraps `.cmd` shims directly to `node.exe`, splits Codex `PasteBurst` paste + `\r` with a `200ms` guard, and enforces Job Object process-tree cleanup.
+- **Native Desktop Terminal + Interactive Setup TUI**: `agent-bridge terminal --session <id>` opens a hardware-accelerated `eframe`/`egui` window (`Consolas` + CJK fallback font chain); running `agent-bridge` with no args opens a built-in TUI for install, diagnostics, and server control.
+- **Non-Destructive Dual-Host Install**: `agent-bridge install` deploys both the Codex Skill and Antigravity Native Plugin, safely merging `~/.codex/hooks.json` without clobbering existing hooks (such as `rtk hook codex`).
+- **Dual-Channel Hook Ingress**: `agent-bridge __hook` prefers local IPC and transparently falls back to an authenticated loopback HTTP endpoint (`POST /api/hooks` guarded by `X-Agent-Bridge-Hook-Token` and owner-only `hook-endpoint.json`), supporting lazy canonical `cwd`-based session binding.
+- **Lease &amp; Orphan Grace Cleanup**: Tracks per-supervisor heartbeats (`120s` default lease, `600s` orphan grace period) and provides `close-client` to tear down every subagent spawned by the current conversation or thread.
+
+---
+
+## 📖 CLI Workflow & Environment Variables
 
 `--worker grok|codex|pi` is required for `create` and creation-mode `terminal`:
 
 ```bash
-# AGY -> Codex (defaults --always-approve to: -s workspace-write -a never)
+# 1. Dispatch a worker (AGY -> Codex defaults --always-approve to -s workspace-write -a never)
 agent-bridge create --worker codex --cwd /path/to/worktree --owner "my-task" --prompt "Objective: ..." --always-approve
+agent-bridge create --worker grok  --cwd /path/to/repo     --owner "my-task" --prompt "Objective: ..." --always-approve
+agent-bridge create --worker pi    --cwd /path/to/repo     --owner "my-task" --prompt "Objective: ..." --always-approve [--model provider/id[:thinking]]
 
-# AGY/Codex -> Grok
-agent-bridge create --worker grok --cwd /path/to/repo --owner "my-task" --prompt "Objective: ..." --always-approve
-
-# AGY/Codex -> Pi (invoke-only, optional --model passthrough)
-agent-bridge create --worker pi --cwd /path/to/repo --owner "my-task" --prompt "Objective: ..." --always-approve [--model provider/id[:thinking]]
-
-# Wait, inspect, challenge/rework, and clean up
+# 2. Wait for idle, inspect incremental output, challenge/rework, and clean up
 agent-bridge wait --session <id> --for tui-idle --timeout-ms 300000
 agent-bridge read --session <id> --cursor 0 --limit 4096 --wait-ms 5000
 agent-bridge send --session <id> --text "Challenge round 1: ..."
 agent-bridge close --session <id>
 agent-bridge close-client   # closes all sessions owned by current CODEX_THREAD_ID / ANTIGRAVITY_CONVERSATION_ID
 
-# WebUI & interactive takeover terminal
+# 3. Open WebUI, native takeover terminal, or diagnostics
 agent-bridge server ui     # http://127.0.0.1:47654
 agent-bridge terminal --session <id>
 agent-bridge doctor --worker all
 agent-bridge doctor --worker pi
 ```
 
-## Environment Variables
+<details>
+<summary>Environment Variables Reference</summary>
 
 | Variable | Purpose |
 | --- | --- |
 | `CODEX_BIN` / `GROK_BIN` / `PI_BIN` | Override worker executable path |
-| `AGENT_BRIDGE_WEB_ADDR` | Loopback WebUI & hook HTTP listen address (default `127.0.0.1:47654`) |
+| `AGENT_BRIDGE_WEB_ADDR` | Loopback WebUI &amp; hook HTTP listen address (default `127.0.0.1:47654`) |
 | `AGENT_BRIDGE_ALLOWED_ROOTS` | Path list restricting accepted `--cwd` roots |
 | `AGENT_BRIDGE_CLIENT_LEASE_SECONDS` | Client heartbeat lease duration (default `120`) |
 | `AGENT_BRIDGE_ORPHAN_GRACE_SECONDS` | Idle orphan cleanup grace period (default `600`) |
 | `AGENT_BRIDGE_CJK_FONT` / `AGENT_BRIDGE_CJK_FONT_INDEX` | Override `egui` CJK fallback font |
 | `AGENT_BRIDGE_DISABLE_UPDATE_CHECK` | Disable GitHub release update check |
 
-## Documentation
+</details>
+
+---
+
+## ❓ FAQ
+
+<details>
+<summary><strong>Q1: Why a persistent Rust PTY daemon instead of one-shot <code>codex exec</code> or an MCP wrapper?</strong></summary>
+
+One-shot `codex exec` wrappers lose interactive TUI state between turns and cannot give you a live terminal to watch or steer. `agent-bridge` keeps workers alive inside a single lightweight Rust PTY daemon so multi-round challenges (`send`), live WebUI streaming, and instant human keyboard takeover all work seamlessly — without Node/Python runtime bloat.
+</details>
+
+<details>
+<summary><strong>Q2: Will <code>agent-bridge install</code> overwrite my existing Codex or Pi configs?</strong></summary>
+
+No. `agent-bridge install` performs a non-destructive merge on `~/.codex/hooks.json` (preserving third-party hooks like `rtk hook codex`), warns instead of deleting legacy `~/.grok/hooks/grok-bridge.json`, and bridges Pi via a session-scoped `-e` extension in its own private runtime directory — never reading or writing `~/.pi/`.
+</details>
+
+<details>
+<summary><strong>Q3: Does closing the WebUI tab or native <code>egui</code> window kill the running worker?</strong></summary>
+
+No. Both the WebUI (`127.0.0.1:47654`) and `agent-bridge terminal --session <id>` are detachable views over the background PTY daemon. Closing them only detaches your view; use `close`, `close-client`, or the WebUI cleanup button when you actually want to terminate workers.
+</details>
+
+<details>
+<summary><strong>Q4: Why does Windows Antigravity fail with <code>-1073741502</code> in other wrappers, and how does <code>agent-bridge</code> avoid it?</strong></summary>
+
+Antigravity's tool shell runs on a restricted `WinSta0\exebox-*` desktop whose DACL blocks `user32.dll` initialization inside Codex's `mxc` sandbox (`STATUS_DLL_INIT_FAILED`). `agent-bridge` automatically resets `lpDesktop` to `WinSta0\Default` when spawning the daemon/worker and injects `--no-daemon` for Codex so it never reuses a stale `exebox-*` `app-server`.
+</details>
+
+<details>
+<summary><strong>Q5: Is there any telemetry, token extraction, or account ban risk?</strong></summary>
+
+Zero telemetry and zero token extraction. `agent-bridge` only invokes your locally authenticated `codex`, `grok`, and `pi` binaries over standard local PTYs and binds strictly to loopback (`127.0.0.1:47654`) and owner-only IPC pipes/sockets.
+</details>
+
+---
+
+## 📚 Documentation
 
 - [AGENTS.md](AGENTS.md) — Authoritative contributor and AI agent guide
 - [docs/subsystems/README.md](docs/subsystems/README.md) — Architecture and subsystem reference sheets
+- [LESSONS.md](LESSONS.md) — Production postmortems and regression guards
 - [CHANGELOG.md](CHANGELOG.md) — Release history
 - [SECURITY.md](SECURITY.md) — Security boundaries and reporting policy
+- [LICENSE](LICENSE) — MIT License

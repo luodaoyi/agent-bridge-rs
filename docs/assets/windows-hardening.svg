@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 260" width="840" height="260" role="img" aria-label="agent-bridge Windows and OS hardening">
+  <defs>
+    <linearGradient id="whBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1120" />
+      <stop offset="100%" stop-color="#172554" />
+    </linearGradient>
+  </defs>
+
+  <rect x="2" y="2" width="836" height="256" rx="16" fill="url(#whBg)" stroke="#334155" stroke-width="1.5" />
+
+  <text x="420" y="34" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#F8FAFC">
+    Battle-Tested Windows &amp; Cross-Platform PTY Hardening
+  </text>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <!-- Card 1 -->
+    <rect x="24" y="54" width="252" height="86" rx="12" fill="#0F172A" stroke="#38BDF8" stroke-opacity="0.6" />
+    <text x="40" y="78" font-size="13" font-weight="700" fill="#7DD3FC">WinSta0\Default + --no-daemon</text>
+    <text x="40" y="99" font-size="11" fill="#CBD5E1">Fixes Antigravity exebox-* -1073741502</text>
+    <text x="40" y="116" font-size="11" fill="#94A3B8">Resets lpDesktop &amp; isolates app-server</text>
+
+    <!-- Card 2 -->
+    <rect x="294" y="54" width="252" height="86" rx="12" fill="#0F172A" stroke="#818CF8" stroke-opacity="0.6" />
+    <text x="310" y="78" font-size="13" font-weight="700" fill="#C7D2FE">.cmd → node.exe Unwrapping</text>
+    <text x="310" y="99" font-size="11" fill="#CBD5E1">Scans PATH (.exe / .cmd / .bat) in order</text>
+    <text x="310" y="116" font-size="11" fill="#94A3B8">Avoids cmd.exe prompt metachar corruption</text>
+
+    <!-- Card 3 -->
+    <rect x="564" y="54" width="252" height="86" rx="12" fill="#0F172A" stroke="#F59E0B" stroke-opacity="0.6" />
+    <text x="580" y="78" font-size="13" font-weight="700" fill="#FDE68A">200ms PasteBurst Submit Guard</text>
+    <text x="580" y="99" font-size="11" fill="#CBD5E1">Flushes bracketed paste, waits 200ms</text>
+    <text x="580" y="116" font-size="11" fill="#94A3B8">Sends isolated \r so Codex never drops it</text>
+
+    <!-- Card 4 -->
+    <rect x="24" y="156" width="386" height="82" rx="12" fill="#0F172A" stroke="#34D399" stroke-opacity="0.6" />
+    <text x="40" y="180" font-size="13" font-weight="700" fill="#6EE7B7">ConPTY + Job Object Process Containment</text>
+    <text x="40" y="201" font-size="11" fill="#CBD5E1">Releases master handle on fast-fail exit for instant EOF</text>
+    <text x="40" y="218" font-size="11" fill="#94A3B8">Kills full descendant tree on close / lease expiry (120s / 600s)</text>
+
+    <!-- Card 5 -->
+    <rect x="430" y="156" width="386" height="82" rx="12" fill="#0F172A" stroke="#F472B6" stroke-opacity="0.6" />
+    <text x="446" y="180" font-size="13" font-weight="700" fill="#FBCFE8">Dual-Channel IPC + Loopback Hook Auth</text>
+    <text x="446" y="201" font-size="11" fill="#CBD5E1">Prefers local pipe/socket, auto-falls back to POST /api/hooks</text>
+    <text x="446" y="218" font-size="11" fill="#94A3B8">Protected by X-Agent-Bridge-Hook-Token &amp; cwd lazy bind</text>
+  </g>
+</svg>

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 96" width="640" height="96" role="img" aria-label="agent-bridge banner">
+  <defs>
+    <linearGradient id="darkTextGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="50%" stop-color="#A5B4FC" />
+      <stop offset="100%" stop-color="#FBBF24" />
+    </linearGradient>
+    <linearGradient id="darkCardGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A" stop-opacity="0.9" />
+      <stop offset="100%" stop-color="#1E293B" stop-opacity="0.9" />
+    </linearGradient>
+  </defs>
+
+  <rect x="2" y="2" width="636" height="92" rx="16" fill="url(#darkCardGrad)" stroke="#334155" stroke-width="1.5" />
+
+  <text x="320" y="39" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="22" font-weight="700" fill="url(#darkTextGrad)">
+    One Local Rust PTY Runtime · Every Agent in Sync
+  </text>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="600" text-anchor="middle">
+    <rect x="44" y="55" width="96" height="24" rx="12" fill="#0EA5E9" fill-opacity="0.14" stroke="#38BDF8" stroke-opacity="0.55" />
+    <text x="92" y="71" fill="#7DD3FC">Rust Native</text>
+
+    <rect x="152" y="55" width="94" height="24" rx="12" fill="#818CF8" fill-opacity="0.14" stroke="#818CF8" stroke-opacity="0.55" />
+    <text x="199" y="71" fill="#C7D2FE">2×3 Matrix</text>
+
+    <rect x="258" y="55" width="96" height="24" rx="12" fill="#10B981" fill-opacity="0.14" stroke="#34D399" stroke-opacity="0.55" />
+    <text x="306" y="71" fill="#6EE7B7">Live WebUI</text>
+
+    <rect x="366" y="55" width="112" height="24" rx="12" fill="#F59E0B" fill-opacity="0.14" stroke="#FBBF24" stroke-opacity="0.55" />
+    <text x="422" y="71" fill="#FDE68A">egui Takeover</text>
+
+    <rect x="490" y="55" width="106" height="24" rx="12" fill="#EC4899" fill-opacity="0.14" stroke="#F472B6" stroke-opacity="0.55" />
+    <text x="543" y="71" fill="#FBCFE8">15 Locales</text>
+  </g>
+</svg>

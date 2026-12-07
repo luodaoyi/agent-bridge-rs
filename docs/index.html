@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>agent-bridge — Local Rust PTY Multi-Agent Runtime</title>
+  <meta name="description" content="One local Rust PTY daemon for Antigravity, Codex, Grok Build, and Pi Agent — with 15-locale live WebUI and native egui desktop terminal." />
+  <meta property="og:title" content="agent-bridge — One Local Rust PTY Runtime · Every Agent in Sync" />
+  <meta property="og:description" content="Orchestrate Codex, Grok, and Pi from Antigravity or Codex with persistent PTY sessions, live WebUI, and native egui takeover." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://luodaoyi.github.io/agent-bridge-rs/" />
+  <link rel="icon" type="image/svg+xml" href="./assets/logo.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top">
+        <img src="./assets/logo.svg" alt="agent-bridge logo" />
+        <span>agent-bridge</span>
+      </a>
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="#features" data-i18n="nav_features">核心优势</a>
+        <a href="#matrix" data-i18n="nav_matrix">调度矩阵</a>
+        <a href="#webui" data-i18n="nav_webui">界面预览</a>
+        <a href="#compare" data-i18n="nav_compare">竞品对比</a>
+        <a href="#install" data-i18n="nav_install">快速安装</a>
+        <a href="#faq" data-i18n="nav_faq">常见问题</a>
+      </nav>
+      <div class="header-actions">
+        <select id="lang-select" class="select-pill" aria-label="Language">
+          <option value="zh-CN">简体中文</option>
+          <option value="en">English</option>
+          <option value="zh-TW">繁體中文</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+        </select>
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle theme">☀️</button>
+        <a class="cta-pill primary" href="https://github.com/luodaoyi/agent-bridge-rs" target="_blank" rel="noopener">GitHub ★</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="hero-badge" data-i18n="hero_badge">Rust 2024 单二进制 · 6 平台预编译 · MIT 开源</div>
+          <h1>
+            <span data-i18n="hero_h1_pre">一个本地 Rust PTY 运行时</span><br />
+            <span class="gradient-text" data-i18n="hero_h1_grad">让所有 AI 编程 Agent 协同作战</span>
+          </h1>
+          <p class="hero-sub" data-i18n="hero_sub">
+            在 Antigravity 或 Codex 中原生调度 Codex、Grok Build 与 Pi Agent。持久化交互式 PTY 守护进程，内置 15 国语言实时 WebUI 与原生 egui 桌面接管终端。
+          </p>
+          <div class="hero-install">
+            <code id="hero-cmd">pnpm add -g agent-bridge-rs@latest && agent-bridge install && agent-bridge doctor --worker all</code>
+            <button class="copy-btn" type="button" data-copy-target="hero-cmd" data-i18n="copy">复制</button>
+          </div>
+          <div class="hero-cta-row">
+            <a class="cta-pill primary" href="#install" data-i18n="cta_start">30 秒安装</a>
+            <a class="cta-pill" href="https://github.com/luodaoyi/agent-bridge-rs" target="_blank" rel="noopener" data-i18n="cta_github">GitHub 仓库</a>
+            <a class="cta-pill" href="https://github.com/luodaoyi/agent-bridge-rs/releases/latest" target="_blank" rel="noopener">Releases</a>
+          </div>
+        </div>
+
+        <div class="hero-terminal" aria-label="CLI workflow preview">
+          <div class="term-bar">
+            <div class="term-dots"><span></span><span></span><span></span></div>
+            <span>agent-bridge-runtime-v1 · 127.0.0.1:47654</span>
+          </div>
+          <pre class="term-body"><code><span class="t-muted"># 1. AGY / Codex dispatches a persistent worker</span>
+<span class="t-cyan">$ agent-bridge create --worker codex --cwd ./wt-auth --always-approve</span>
+<span class="t-green">✓ session=ab_01J9X... pid=48192 pipe=agent-bridge-runtime-v1</span>
+
+<span class="t-muted"># 2. Wait for idle, inspect output, challenge round 1</span>
+<span class="t-cyan">$ agent-bridge wait --session ab_01J9X --for tui-idle</span>
+<span class="t-cyan">$ agent-bridge send --session ab_01J9X --text "Challenge: fix edge case"</span>
+
+<span class="t-muted"># 3. Detachable live WebUI or native egui takeover anytime</span>
+<span class="t-amber">$ agent-bridge terminal --session ab_01J9X</span>
+<span class="t-green">✓ WebUI streaming at http://127.0.0.1:47654 (15 locales + RTL)</span></code></pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-i18n="pillars_title">为什么开发者选择 agent-bridge</h2>
+          <p data-i18n="pillars_sub">拒绝脆弱脚本拼凑与云端中继，用原生系统级工程能力把多 Agent 协同做到稳定可控。</p>
+        </div>
+        <div class="pillars-grid">
+          <article class="card">
+            <div class="card-icon">🦀</div>
+            <h3 data-i18n="p1_t">单机 Rust 零依赖二进制</h3>
+            <p data-i18n="p1_d">无需 Python 虚拟环境、Node 常驻服务或 tmux，单一预编译二进制覆盖 Win / macOS / Linux (x64 &amp; arm64)。</p>
+          </article>
+          <article class="card">
+            <div class="card-icon">⚡</div>
+            <h3 data-i18n="p2_t">真·持久化交互式 PTY</h3>
+            <p data-i18n="p2_d">子代理常驻后台 PTY，支持多轮对抗打回、WebSocket 实时推流与 WebUI / egui 桌面随时人工接管。</p>
+          </article>
+          <article class="card">
+            <div class="card-icon">🔀</div>
+            <h3 data-i18n="p3_t">2×3 双宿主多执行器矩阵</h3>
+            <p data-i18n="p3_d">支持 Antigravity 与 Codex 作为监督者，按需派发 Codex、Grok 与 Pi，且不侵入用户 ~/.pi/ 配置。</p>
+          </article>
+          <article class="card">
+            <div class="card-icon">🛡️</div>
+            <h3 data-i18n="p4_t">Windows 实战级深度加固</h3>
+            <p data-i18n="p4_d">根治 exebox-* -1073741502、.cmd 参数损坏、PasteBurst 吞回车，内置 Job Object 进程树清理。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="matrix" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-i18n="matrix_title">交互式 2×3 调度矩阵</h2>
+          <p data-i18n="matrix_sub">点击左侧任意调度链路，查看对应监督者职责、Hook 隔离策略与标准启动命令。</p>
+        </div>
+        <div class="matrix-wrap">
+          <div id="route-list" class="route-list"></div>
+          <div class="card route-detail">
+            <div>
+              <h3 id="route-title">AGY → Codex</h3>
+              <p id="route-desc"></p>
+            </div>
+            <div id="route-tags" class="route-tags"></div>
+            <pre class="code-block"><code id="route-cmd"></code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-i18n="loop_title">对抗式工程闭环：Plan → PTY → Gate → Challenge</h2>
+          <p data-i18n="loop_sub">主 Agent 掌握规划与独立验收，Worker 在持久化 PTY 中迭代返修，人工随时可接管。</p>
+        </div>
+        <div class="diagram-frame">
+          <img src="./assets/workflow-loop.svg" alt="agent-bridge adversarial closed-loop workflow" />
+        </div>
+      </div>
+    </section>
+
+    <section id="webui" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-i18n="webui_title">WebUI 控制台与原生桌面终端预览</h2>
+          <p data-i18n="webui_sub">内置 Tabler + xterm.js 看板（支持 15 种语言含 RTL）与 eframe/egui 原生桌面终端，关闭视图绝不终止后台 Worker。</p>
+        </div>
+        <div class="preview-controls">
+          <button class="tab-btn active" type="button" data-preview-theme="dark" data-i18n="btn_dark">🌙 深色主题</button>
+          <button class="tab-btn" type="button" data-preview-theme="light" data-i18n="btn_light">☀️ 浅色主题</button>
+        </div>
+        <div class="browser-frame">
+          <div class="browser-bar">
+            <div class="term-dots"><span></span><span></span><span></span></div>
+            <span class="browser-url">http://127.0.0.1:47654</span>
+            <span>Tabler + xterm.js · ws://.../api/events</span>
+          </div>
+          <img id="webui-img" src="./assets/dark.jpg" alt="agent-bridge WebUI live preview" />
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-i18n="hardening_title">Windows 与跨平台核心工程加固</h2>
+          <p data-i18n="hardening_sub">每一项防御都来自真实线上踩坑复盘与自动化回归测试守卫。</p>
+        </div>
+        <div class="diagram-frame">
+          <img src="./assets/windows-hardening.svg" alt="agent-bridge Windows and cross-platform PTY hardening" />
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-i18n="arch_title">系统架构总览</h2>
+          <p data-i18n="arch_sub">本地 Named Pipe / Unix Socket IPC 优先，受限环境自动切换带 Token 校验的回环 HTTP Hook 通道。</p>
+        </div>
+        <div class="diagram-frame">
+          <img id="arch-img" src="./assets/architecture-dark.svg" alt="agent-bridge architecture diagram" />
+        </div>
+      </div>
+    </section>
+
+    <section id="compare" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-i18n="cmp_title">GitHub 同类开源项目横向对比（高星 → 低星）</h2>
+          <p data-i18n="cmp_sub">基于 2026 年 12 月 GitHub 公开数据，客观对比运行形态、调度范围与交互能力。</p>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="th_proj">项目</th>
+                <th data-i18n="th_star">★ Star</th>
+                <th data-i18n="th_stack">技术栈</th>
+                <th data-i18n="th_scope">调度范围</th>
+                <th data-i18n="th_exec">执行模型</th>
+                <th data-i18n="th_ui">实时 UI / 接管</th>
+                <th data-i18n="th_win">Windows 加固</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><a href="https://github.com/openai/codex-plugin-cc" target="_blank" rel="noopener">openai/codex-plugin-cc</a></td>
+                <td>~35.8k</td>
+                <td>JavaScript (Node)</td>
+                <td>Claude Code → Codex</td>
+                <td>One-shot / Job</td>
+                <td>❌</td>
+                <td>Standard Node</td>
+              </tr>
+              <tr>
+                <td><a href="https://github.com/SeemSeam/claude_codex_bridge" target="_blank" rel="noopener">SeemSeam/claude_codex_bridge</a></td>
+                <td>~3.6k</td>
+                <td>Python</td>
+                <td>Multi-CLI workspace</td>
+                <td>tmux / CLI panes</td>
+                <td>❌ (CLI panes)</td>
+                <td>Requires tmux / WSL</td>
+              </tr>
+              <tr>
+                <td><a href="https://github.com/raysonmeng/agent-bridge" target="_blank" rel="noopener">raysonmeng/agent-bridge</a></td>
+                <td>~444</td>
+                <td>TypeScript (Node)</td>
+                <td>Claude Code ↔ Codex</td>
+                <td>MCP / CLI bridge</td>
+                <td>❌</td>
+                <td>Standard Node</td>
+              </tr>
+              <tr>
+                <td><a href="https://github.com/lbc9168/antigravity-codex-worker" target="_blank" rel="noopener">lbc9168/antigravity-codex-worker</a></td>
+                <td>~194</td>
+                <td>PowerShell</td>
+                <td>AGY → Codex</td>
+                <td>Scripted codex exec</td>
+                <td>❌</td>
+                <td>PowerShell wrapper</td>
+              </tr>
+              <tr>
+                <td><a href="https://github.com/poliucode/antigravity-codex-mcp" target="_blank" rel="noopener">poliucode/antigravity-codex-mcp</a></td>
+                <td>~104</td>
+                <td>Python</td>
+                <td>AGY → Codex</td>
+                <td>MCP Server</td>
+                <td>MCP App card</td>
+                <td>Python subprocess</td>
+              </tr>
+              <tr>
+                <td><a href="https://github.com/Lyl101010/antigravity-codex-monitor" target="_blank" rel="noopener">Lyl101010/antigravity-codex-monitor</a></td>
+                <td>~90</td>
+                <td>Python</td>
+                <td>AGY → Codex / DSH</td>
+                <td>MCP App panel</td>
+                <td>MCP App panel</td>
+                <td>Python subprocess</td>
+              </tr>
+              <tr class="highlight-row">
+                <td>🔥 <a href="https://github.com/luodaoyi/agent-bridge-rs" target="_blank" rel="noopener">luodaoyi/agent-bridge-rs</a></td>
+                <td>~66</td>
+                <td>Single Rust Binary</td>
+                <td>2×3 (AGY/Codex → Codex/Grok/Pi)</td>
+                <td>Persistent PTY Daemon</td>
+                <td>✅ WebUI (15 locales) + egui</td>
+                <td>✅ ConPTY + WinSta0\Default + PasteBurst</td>
+              </tr>
+              <tr>
+                <td><a href="https://github.com/agy-codex/antigravity-codex" target="_blank" rel="noopener">agy-codex/antigravity-codex</a></td>
+                <td>~55</td>
+                <td>Shell / PowerShell</td>
+                <td>AGY → Codex</td>
+                <td>codex exec / resume</td>
+                <td>Sidecar card</td>
+                <td>Shell / PowerShell</td>
+              </tr>
+              <tr>
+                <td><a href="https://github.com/vacuityv/codex-plugin-antigravity" target="_blank" rel="noopener">vacuityv/codex-plugin-antigravity</a></td>
+                <td>~38</td>
+                <td>JavaScript (Node)</td>
+                <td>AGY → Codex</td>
+                <td>Task / Review runner</td>
+                <td>❌</td>
+                <td>Standard Node</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="install" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-i18n="install_title">立即开始使用</h2>
+          <p data-i18n="install_sub">支持 pnpm、npm 全局安装、Cargo 源码编译，或直接让你的 AI Agent 自动安装。</p>
+        </div>
+        <div class="install-box">
+          <div class="install-tabs">
+            <button class="tab-btn active" type="button" data-install-tab="pnpm">pnpm</button>
+            <button class="tab-btn" type="button" data-install-tab="npm">npm</button>
+            <button class="tab-btn" type="button" data-install-tab="cargo">Cargo Source</button>
+            <button class="tab-btn" type="button" data-install-tab="prompt" data-i18n="tab_prompt">AI 一句话安装</button>
+          </div>
+          <div class="install-code-wrap">
+            <pre class="code-block"><code id="install-code"></code></pre>
+            <button class="copy-btn" type="button" data-copy-target="install-code" data-i18n="copy">复制</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq" class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2 data-i18n="faq_title">常见问题 (FAQ)</h2>
+        </div>
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary data-i18n="q1">为什么采用持久化 Rust PTY 守护进程，而不是一次性 codex exec 或 MCP？</summary>
+            <p data-i18n="a1">一次性命令每次结束都会丢失交互状态，难以人工插手。agent-bridge 将子代理保持在轻量 Rust PTY 守护进程中，既支持多轮 send 打回，又提供实时 WebUI 与 egui 接管窗口。</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="q2">agent-bridge install 会覆盖我原有的 Codex、Grok 或 Pi 配置吗？</summary>
+            <p data-i18n="a2">不会。Codex 采用无损合并保留原有第三方 Hook（如 rtk hook codex）；Grok 仅提醒旧配置而不擅自删除；Pi 完全走私有运行目录 -e 扩展，零写入 ~/.pi/。</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="q3">关闭浏览器或 egui 接管窗口会杀死后台任务吗？</summary>
+            <p data-i18n="a3">不会。WebUI 与 egui 窗口均为可分离视图，关闭只断开显示；需要终止任务时使用 close、close-client 或 WebUI 一键关闭按钮。</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="q4">如何启用 GitHub Pages 官网或贡献代码？</summary>
+            <p data-i18n="a4">本官网源码位于仓库 docs/ 目录。欢迎查看 AGENTS.md 与 docs/subsystems/README.md 了解完整治理门禁与架构约定。</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span data-i18n="footer_note">MIT 开源协议 · 100% 本地优先 · 零遥测</span>
+      <div class="footer-links">
+        <a href="https://github.com/luodaoyi/agent-bridge-rs" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/luodaoyi/agent-bridge-rs/blob/main/README.md" target="_blank" rel="noopener">README (EN)</a>
+        <a href="https://github.com/luodaoyi/agent-bridge-rs/blob/main/README-CN.md" target="_blank" rel="noopener">README (中文)</a>
+        <a href="https://github.com/luodaoyi/agent-bridge-rs/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
+        <a href="https://github.com/luodaoyi/agent-bridge-rs/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./app.js"></script>
+</body>
+</html>
