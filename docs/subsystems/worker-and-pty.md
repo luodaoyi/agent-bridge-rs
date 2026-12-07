@@ -4,7 +4,7 @@
 
 ## 职责与边界
 
-- [src/worker.rs](../../src/worker.rs)：负责定位可执行文件（`GROK_BIN`/`CODEX_BIN` 覆写与 `PATH` 发现）、剥离父宿主环境变量、拼装 Grok/Codex 命令行参数、探测状态目录可写性、识别 TUI 阻塞界面和窗口标题阶段。
+- [src/worker.rs](../../src/worker.rs)：负责定位可执行文件（`GROK_BIN`/`CODEX_BIN`/`PI_BIN` 覆写与 `PATH` 发现）、剥离父宿主环境变量、拼装 Grok/Codex/Pi 命令行参数、探测状态目录可写性（Pi 采用仅调用模式返回 `None`，不触碰 `~/.pi/`）、识别 TUI 阻塞界面和窗口标题阶段。
 - [src/session.rs](../../src/session.rs)：管理 ConPTY / Unix PTY 会话、有界 VT100 屏幕快照与增量游标流、Hook 事件状态合并、租约超时回收及 Windows Job Object / Unix 进程组级联终止。
 
 ## 关键符号与行为契约
@@ -23,7 +23,10 @@
   - 队列按粘贴体与回车的总字节数一次性准入；完成、写入或 flush 失败、关闭取消时均释放完整预算，停止 writer 时也释放尚未处理的队列项预算。
   - 延迟期间每约 20ms 检查 `shutdown`；关闭会取消后续回车，不记录 writer 错误。
   - 单字节 ASCII 控制输入和所有 `write_raw` 均无后续写入，原始字节不变；Grok 仍在一次写入中发送 `\x1b[200~<input>\x1b[201~\r`。
-- **快速退出与状态收敛**（`mark_exit`、`mark_reader_done`、`finalize_session`、`SessionRegistry::wait`）：
+- **Pi Agent 仅调用模式与会话级 `-e` 扩展桥接**（`ensure_pi_bridge_extension`、`worker_bin_exists_for_launch`、`pi_missing_install_hint`）：
+  - `worker_state_dir(WorkerKind::Pi, _)` 返回 `None`，不读写任何用户本地 `~/.pi/` 配置或环境。
+  - 若本机未安装 `pi` 且未设置有效 `PI_BIN`，`create --worker pi` 与 `doctor --worker pi` 快速失败并提示用户本机安装 Pi Agent。
+  - 启动时将内嵌的 [hooks/pi/agent-bridge-pi.mjs](../../hooks/pi/agent-bridge-pi.mjs) 物化到系统临时运行时目录，并通过 `-e <path>` 按会话注入，将 Pi 原生生命周期事件转发给 `agent-bridge __hook --worker pi`。
   - Windows ConPTY 下子进程自然快速退出时，`mark_exit` 须立即关闭 writer 并释放 `master` 句柄触发 `ClosePseudoConsole`，使 reader 排空剩余输出并到达 EOF；`WaitCondition::TuiIdle` 在 `process_done` 置位后即刻结束等待，避免无意义的 180 秒阻塞。
 - **阻塞与标题启发式**（`blocked_reason`、`phase_from_title`）：
   - 识别 Codex / Grok 的目录信任提示、Hook 审查提示、审批弹窗及标题栏运行/空闲态。

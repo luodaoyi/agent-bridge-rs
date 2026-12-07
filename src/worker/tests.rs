@@ -298,3 +298,54 @@ fn detects_no_daemon_support_from_codex_help_and_injects_flag_for_codex_only() {
         .collect::<Vec<_>>();
     assert!(!grok_argv.contains(&"--no-daemon".to_owned()));
 }
+
+#[test]
+fn builds_pi_command_with_session_extension_and_no_local_state_dir() {
+    assert!(worker_state_dir(WorkerKind::Pi, Path::new("/tmp/repo")).is_none());
+    assert!(
+        pi_missing_install_hint(std::ffi::OsStr::new("pi")).contains("install Pi Agent locally")
+    );
+    assert!(!worker_bin_exists_for_launch(std::ffi::OsStr::new(
+        "/nonexistent/path/to/pi-cli-xyz"
+    )));
+
+    let pi_cmd = build_worker_command_with_options(
+        WorkerKind::Pi,
+        &OsString::from("pi"),
+        Path::new("/tmp/repo"),
+        Some("say hi"),
+        Some("openai/gpt-5:high"),
+        true,
+        None,
+        false,
+        "01234567-89ab-4def-8123-456789abcdef",
+        None,
+        false,
+    );
+    let pi_argv = pi_cmd
+        .get_argv()
+        .iter()
+        .map(|item| item.to_string_lossy().into_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(pi_argv[0], "pi");
+    assert!(pi_argv.windows(2).any(|pair| {
+        pair[0] == "--session-id" && pair[1] == "01234567-89ab-4def-8123-456789abcdef"
+    }));
+    assert!(
+        pi_argv
+            .windows(2)
+            .any(|pair| { pair[0] == "-e" && pair[1].ends_with("agent-bridge-pi.mjs") })
+    );
+    assert!(pi_argv.contains(&"--approve".to_owned()));
+    assert!(
+        pi_argv
+            .windows(2)
+            .any(|pair| pair[0] == "--model" && pair[1] == "openai/gpt-5:high")
+    );
+    assert_eq!(pi_argv.last().map(String::as_str), Some("say hi"));
+    assert_eq!(phase_from_title(WorkerKind::Pi, Some("pi")), None);
+    assert_eq!(
+        phase_from_title(WorkerKind::Pi, Some("⠋ pi")),
+        Some(SessionPhase::Running)
+    );
+}

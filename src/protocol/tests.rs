@@ -624,4 +624,45 @@ mod tests {
         assert_eq!(round_trip.message_type, "sessions");
         assert_eq!(round_trip.terminals.len(), 2);
     }
+
+    #[test]
+    fn pi_worker_round_trips_and_rejects_codex_only_flags() {
+        assert_eq!("pi".parse::<WorkerKind>().unwrap(), WorkerKind::Pi);
+        assert_eq!(WorkerKind::Pi.as_str(), "pi");
+
+        let create = RequestEnvelope {
+            id: "req-pi".to_owned(),
+            client_kind: Some(ClientKind::Agy),
+            client_session_id: None,
+            request: Request::Create {
+                worker: WorkerKind::Pi,
+                cwd: "/tmp/repo".to_owned(),
+                prompt: Some("fix".to_owned()),
+                model: Some("openai/gpt-5:high".to_owned()),
+                owner: None,
+                always_approve: true,
+                sandbox: None,
+                dangerously_bypass: false,
+            },
+        };
+        let encoded = encode_frame(&create).unwrap();
+        assert_eq!(decode_request(&encoded).unwrap(), create);
+
+        let invalid = RequestEnvelope {
+            id: "req-pi-bad".to_owned(),
+            client_kind: Some(ClientKind::Agy),
+            client_session_id: None,
+            request: Request::Create {
+                worker: WorkerKind::Pi,
+                cwd: "/tmp/repo".to_owned(),
+                prompt: None,
+                model: None,
+                owner: None,
+                always_approve: false,
+                sandbox: Some(CodexSandboxMode::WorkspaceWrite),
+                dangerously_bypass: false,
+            },
+        };
+        assert!(decode_request(&encode_frame(&invalid).unwrap()).is_err());
+    }
 }

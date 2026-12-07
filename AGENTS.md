@@ -9,8 +9,10 @@
 - **Codex → Grok**
 - **Antigravity (AGY) → Codex**
 - **Antigravity (AGY) → Grok**
+- **Antigravity (AGY) → Pi**
+- **Codex → Pi**
 
-保持 Magpie/Orca 风格轻量本地守护进程：**不扩展为网络服务、数据库、Git/Worktree 管理器或开放式多 Provider 抽象**。
+保持 Magpie/Orca 风格轻量本地守护进程：**不扩展为网络服务、数据库、Git/Worktree 管理器或开放式多 Provider 抽象**（仅服务上述有界静态枚举矩阵；Pi 仅按会话调用本地 `pi` CLI，不读取或修改用户 `~/.pi/` 配置）。
 
 ## 文档与避坑地图
 

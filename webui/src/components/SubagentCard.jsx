@@ -40,6 +40,7 @@ function RelativeAge({ updatedAtMs, locale }) {
 function workerDisplay(worker) {
   if (worker === "codex") return "Codex";
   if (worker === "grok") return "Grok";
+  if (worker === "pi") return "Pi";
   return null;
 }
 

@@ -6,6 +6,7 @@ use anyhow::Result;
 const SKILL_MD: &str = include_str!("../../SKILL.md");
 const CODEX_WORKER_SKILL_MD: &str = include_str!("../../skills/codex-worker/SKILL.md");
 const GROK_WORKER_SKILL_MD: &str = include_str!("../../skills/grok-worker/SKILL.md");
+const PI_WORKER_SKILL_MD: &str = include_str!("../../skills/pi-worker/SKILL.md");
 const PLUGIN_JSON: &str = include_str!("../../plugin.json");
 const README_MD: &str = include_str!("../../README.md");
 const README_CN_MD: &str = include_str!("../../README-CN.md");
@@ -49,6 +50,7 @@ pub(super) fn extract_agy_plugin_files(plugin_root: &Path) -> Result<()> {
     fs::create_dir_all(plugin_root)?;
     fs::create_dir_all(plugin_root.join("skills/codex-worker"))?;
     fs::create_dir_all(plugin_root.join("skills/grok-worker"))?;
+    fs::create_dir_all(plugin_root.join("skills/pi-worker"))?;
     fs::create_dir_all(plugin_root.join("hooks/unix"))?;
     fs::create_dir_all(plugin_root.join("hooks/windows"))?;
 
@@ -62,6 +64,10 @@ pub(super) fn extract_agy_plugin_files(plugin_root: &Path) -> Result<()> {
     fs::write(
         plugin_root.join("skills/grok-worker/SKILL.md"),
         GROK_WORKER_SKILL_MD,
+    )?;
+    fs::write(
+        plugin_root.join("skills/pi-worker/SKILL.md"),
+        PI_WORKER_SKILL_MD,
     )?;
     fs::write(
         plugin_root.join("hooks/unix/agent-bridge-grok.json"),

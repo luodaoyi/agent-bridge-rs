@@ -166,4 +166,12 @@ describe("SubagentCard fixed layout & floating alerts", () => {
       css.match(/\.subagent-floating-alerts\s*\{[^}]*\}/)?.[0] ?? "";
     expect(floatingAlertsBlock).toContain("position: absolute");
   });
+
+  it("renders Pi worker badge when session.worker is pi", async () => {
+    await renderCard(baseSession({ worker: "pi" }));
+    const badges = [...container.querySelectorAll(".subagent-title-row .badge")].map(
+      (node) => node.textContent,
+    );
+    expect(badges).toContain("Pi");
+  });
 });

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `WorkerKind::Pi` (`--worker pi`) for `AGY -> Pi` and `Codex -> Pi` delegation in invoke-only mode (`PI_BIN` / `PATH` discovery, `--model` passthrough, session-scoped `-e` extension hook bridge in `hooks/pi/agent-bridge-pi.mjs` without touching local `~/.pi/` configs, and actionable install hints when `pi` is missing).
+
 ## 0.9.5 - 2026-12-07
 
 - Eliminated WebUI terminal layout shifts by fixing the 7-slot metadata CSS Grid, locking header/terminal-chrome heights, moving card lifecycle/waiting notices and page alerts into non-flow floating overlays/badges, and pinning supervisor group and tab ordering strictly by creation time while preserving all fold/expand behaviors (Issue #66).

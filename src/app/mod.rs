@@ -36,6 +36,30 @@ struct TerminalOptions {
     dangerously_bypass: bool,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum DoctorTarget {
+    All,
+    Grok,
+    Codex,
+    Pi,
+}
+
+impl std::str::FromStr for DoctorTarget {
+    type Err = anyhow::Error;
+
+    fn from_str(value: &str) -> Result<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "all" => Ok(Self::All),
+            "grok" => Ok(Self::Grok),
+            "codex" => Ok(Self::Codex),
+            "pi" => Ok(Self::Pi),
+            other => bail!(
+                "unsupported doctor worker target: {other}; expected 'all', 'grok', 'codex', or 'pi'"
+            ),
+        }
+    }
+}
+
 enum Action {
     Rpc {
         request: Request,
@@ -47,7 +71,7 @@ enum Action {
         target: HooksTarget,
     },
     ServerUi,
-    Doctor(HooksTarget),
+    Doctor(DoctorTarget),
     Help,
     Version,
     Tui,
@@ -258,6 +282,7 @@ fn probe_worker_version(worker_kind: WorkerKind) -> bool {
     let env_hint = match worker_kind {
         WorkerKind::Grok => "GROK_BIN",
         WorkerKind::Codex => "CODEX_BIN",
+        WorkerKind::Pi => "PI_BIN",
     };
     let mut probe_command = worker::build_probe_command(OsStr::new(&bin));
     match probe_command.arg("--version").output() {
@@ -280,27 +305,47 @@ fn probe_worker_version(worker_kind: WorkerKind) -> bool {
             false
         }
         Err(error) => {
-            eprintln!(
-                "[{}] unavailable ({}): {error}; set {env_hint} if installed elsewhere",
-                worker_kind.as_str(),
-                OsStr::new(&bin).to_string_lossy()
-            );
+            if worker_kind == WorkerKind::Pi {
+                eprintln!(
+                    "[pi] unavailable ({error}): {}",
+                    worker::pi_missing_install_hint(OsStr::new(&bin))
+                );
+            } else {
+                eprintln!(
+                    "[{}] unavailable ({}): {error}; set {env_hint} if installed elsewhere",
+                    worker_kind.as_str(),
+                    OsStr::new(&bin).to_string_lossy()
+                );
+            }
             false
         }
     }
 }
 
-fn doctor(target: HooksTarget) -> Result<i32> {
-    let ok = match target {
-        HooksTarget::Grok => probe_worker_version(WorkerKind::Grok),
-        HooksTarget::Codex => probe_worker_version(WorkerKind::Codex),
-        HooksTarget::All => {
+fn doctor(target: DoctorTarget) -> Result<i32> {
+    let (ok, hooks_target) = match target {
+        DoctorTarget::Grok => (
+            probe_worker_version(WorkerKind::Grok),
+            Some(HooksTarget::Grok),
+        ),
+        DoctorTarget::Codex => (
+            probe_worker_version(WorkerKind::Codex),
+            Some(HooksTarget::Codex),
+        ),
+        DoctorTarget::Pi => {
+            println!("[pi] hooks: session-scoped `-e` extension (local Pi config untouched)");
+            (probe_worker_version(WorkerKind::Pi), None)
+        }
+        DoctorTarget::All => {
             let grok_ok = probe_worker_version(WorkerKind::Grok);
             let codex_ok = probe_worker_version(WorkerKind::Codex);
-            grok_ok || codex_ok
+            let pi_ok = probe_worker_version(WorkerKind::Pi);
+            (grok_ok || codex_ok || pi_ok, Some(HooksTarget::All))
         }
     };
-    if let Ok(hook_status) = hooks::status_target(target) {
+    if let Some(hooks_target) = hooks_target
+        && let Ok(hook_status) = hooks::status_target(hooks_target)
+    {
         write_json(&hook_status)?;
     }
     match transport::call(Request::ServerStatus, false) {
@@ -315,7 +360,7 @@ fn doctor(target: HooksTarget) -> Result<i32> {
 
 fn print_help() {
     println!(
-        "agent-bridge {}\n\nUSAGE:\n  agent-bridge ui                                   # 打开中文 TUI 安装配置界面\n  agent-bridge install [--target all|codex|agy]     # 部署 Codex Skill / AGY Plugin 与 Hooks\n  agent-bridge status install                       # 显示安装状态（JSON）\n  agent-bridge uninstall [--target all|codex|agy]   # 移除 agent-bridge Hooks 配置\n  agent-bridge hooks install|status|uninstall [--worker all|grok|codex]\n  agent-bridge server start|run|status|stop|ui\n  agent-bridge create --worker grok|codex [--cwd <path>] [--prompt <text>] [--model <model>] [--owner <title>] [--always-approve] [--sandbox read-only|workspace-write|danger-full-access] [--dangerously-bypass]\n  agent-bridge list\n  agent-bridge heartbeat\n  agent-bridge close-client                         # 兼容别名: close-codex\n  agent-bridge show --session <handle>\n  agent-bridge read --session <handle> [--cursor <n>] [--limit <bytes>] [--wait-ms <n>]\n  agent-bridge send --session <handle> (--text <text> | --interrupt)\n  agent-bridge write --session <handle> --data-base64 <base64>\n  agent-bridge resize --session <handle> --cols <n> --rows <n>\n  agent-bridge wait --session <handle> --for tui-idle|exit [--timeout-ms <n>]\n  agent-bridge close --session <handle>\n  agent-bridge terminal --session <handle>\n  agent-bridge terminal --worker grok|codex [--cwd <path>] [--prompt <text>] [--model <model>] [--owner <title>] [--always-approve] [--sandbox ...] [--dangerously-bypass]\n  agent-bridge doctor [--worker all|grok|codex]\n\nNPM GLOBAL 安装：\n  pnpm add -g agent-bridge-rs@latest\n  agent-bridge                        # 自动打开 TUI\n\n支持双宿主（Codex / Antigravity）与双执行器（Grok Build / Codex CLI）。`create` 与创建态 `terminal` 必须显式指定 `--worker grok|codex`。RPC 自动识别 CODEX_THREAD_ID / CODEX_SESSION_ID / ANTIGRAVITY_CONVERSATION_ID 租约；`close-client`（别名 `close-codex`）只关闭当前宿主会话派生的子进程。默认 WebUI 端口 127.0.0.1:47654。",
+        "agent-bridge {}\n\nUSAGE:\n  agent-bridge ui                                   # 打开中文 TUI 安装配置界面\n  agent-bridge install [--target all|codex|agy]     # 部署 Codex Skill / AGY Plugin 与 Hooks\n  agent-bridge status install                       # 显示安装状态（JSON）\n  agent-bridge uninstall [--target all|codex|agy]   # 移除 agent-bridge Hooks 配置\n  agent-bridge hooks install|status|uninstall [--worker all|grok|codex]\n  agent-bridge server start|run|status|stop|ui\n  agent-bridge create --worker grok|codex|pi [--cwd <path>] [--prompt <text>] [--model <model>] [--owner <title>] [--always-approve] [--sandbox read-only|workspace-write|danger-full-access] [--dangerously-bypass]\n  agent-bridge list\n  agent-bridge heartbeat\n  agent-bridge close-client                         # 兼容别名: close-codex\n  agent-bridge show --session <handle>\n  agent-bridge read --session <handle> [--cursor <n>] [--limit <bytes>] [--wait-ms <n>]\n  agent-bridge send --session <handle> (--text <text> | --interrupt)\n  agent-bridge write --session <handle> --data-base64 <base64>\n  agent-bridge resize --session <handle> --cols <n> --rows <n>\n  agent-bridge wait --session <handle> --for tui-idle|exit [--timeout-ms <n>]\n  agent-bridge close --session <handle>\n  agent-bridge terminal --session <handle>\n  agent-bridge terminal --worker grok|codex|pi [--cwd <path>] [--prompt <text>] [--model <model>] [--owner <title>] [--always-approve] [--sandbox ...] [--dangerously-bypass]\n  agent-bridge doctor [--worker all|grok|codex|pi]\n\nNPM GLOBAL 安装：\n  pnpm add -g agent-bridge-rs@latest\n  agent-bridge                        # 自动打开 TUI\n\n支持双宿主（Codex / Antigravity）与三执行器（Grok Build / Codex CLI / Pi Agent）。`create` 与创建态 `terminal` 必须显式指定 `--worker grok|codex|pi`。RPC 自动识别 CODEX_THREAD_ID / CODEX_SESSION_ID / ANTIGRAVITY_CONVERSATION_ID 租约；`close-client`（别名 `close-codex`）只关闭当前宿主会话派生的子进程。默认 WebUI 端口 127.0.0.1:47654。",
         env!("CARGO_PKG_VERSION")
     );
 }

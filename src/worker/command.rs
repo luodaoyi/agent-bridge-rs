@@ -29,6 +29,7 @@ pub(crate) fn resolve_worker_bin(worker: WorkerKind) -> OsString {
     let (env_key, stem, fallback) = match worker {
         WorkerKind::Grok => ("GROK_BIN", "grok", default_grok_bin()),
         WorkerKind::Codex => ("CODEX_BIN", "codex", default_codex_bin()),
+        WorkerKind::Pi => ("PI_BIN", "pi", default_pi_bin()),
     };
     if let Some(value) = env::var_os(env_key).filter(|value| !value.is_empty()) {
         return value;
@@ -179,6 +180,66 @@ pub(crate) fn default_codex_bin() -> OsString {
     } else {
         OsString::from("codex")
     }
+}
+
+pub(crate) fn default_pi_bin() -> OsString {
+    if cfg!(windows) {
+        OsString::from("pi.cmd")
+    } else {
+        OsString::from("pi")
+    }
+}
+
+const PI_BRIDGE_EXTENSION: &str = include_str!("../../hooks/pi/agent-bridge-pi.mjs");
+
+pub(crate) fn ensure_pi_bridge_extension() -> Option<PathBuf> {
+    let dir = env::temp_dir().join("agent-bridge-runtime-v1");
+    fs::create_dir_all(&dir).ok()?;
+    let path = dir.join("agent-bridge-pi.mjs");
+    let up_to_date = fs::read_to_string(&path)
+        .map(|existing| existing == PI_BRIDGE_EXTENSION)
+        .unwrap_or(false);
+    if !up_to_date {
+        fs::write(&path, PI_BRIDGE_EXTENSION).ok()?;
+    }
+    Some(path)
+}
+
+pub(crate) fn worker_bin_exists_for_launch(bin: &OsStr) -> bool {
+    let path = Path::new(bin);
+    if path.components().count() > 1 || path.is_absolute() {
+        return path.is_file();
+    }
+    let Some(path_env) = env::var_os("PATH") else {
+        return false;
+    };
+    for dir in env::split_paths(&path_env) {
+        if dir.as_os_str().is_empty() {
+            continue;
+        }
+        let direct = dir.join(path);
+        if direct.is_file() {
+            return true;
+        }
+        #[cfg(windows)]
+        if path.extension().is_none()
+            && let Some(stem) = path.to_str()
+        {
+            for ext in ["exe", "cmd", "bat"] {
+                if dir.join(format!("{stem}.{ext}")).is_file() {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+pub(crate) fn pi_missing_install_hint(bin: &OsStr) -> String {
+    format!(
+        "Pi Agent CLI not found ({}). Please install Pi Agent locally (e.g. `pnpm add -g @mariozechner/pi-coding-agent` or `npm install -g @mariozechner/pi-coding-agent`) and ensure `pi` is on PATH, or set PI_BIN.",
+        bin.to_string_lossy()
+    )
 }
 
 pub(crate) fn strip_parent_host_env(command: &mut CommandBuilder) {
@@ -338,6 +399,29 @@ pub(crate) fn build_worker_command_with_options(
                     command.arg("-a");
                     command.arg("never");
                 }
+            }
+            if let Some(prompt) = prompt {
+                command.arg(prompt);
+            }
+        }
+        WorkerKind::Pi => {
+            command.env("AGENT_BRIDGE_SESSION_ID", provider_session_id);
+            command.env("AGENT_BRIDGE_WORKER", WorkerKind::Pi.as_str());
+            if let Ok(exe) = env::current_exe() {
+                command.env("AGENT_BRIDGE_BIN", exe);
+            }
+            command.arg("--session-id");
+            command.arg(provider_session_id);
+            if let Some(ext_path) = ensure_pi_bridge_extension() {
+                command.arg("-e");
+                command.arg(ext_path);
+            }
+            if always_approve {
+                command.arg("--approve");
+            }
+            if let Some(model) = model {
+                command.arg("--model");
+                command.arg(model);
             }
             if let Some(prompt) = prompt {
                 command.arg(prompt);
