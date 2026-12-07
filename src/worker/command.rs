@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 #[cfg(windows)]
 use std::{
     collections::HashMap,
@@ -7,10 +9,12 @@ use std::{
 use std::{
     env,
     ffi::{OsStr, OsString},
-    fs,
+    fs::{self, OpenOptions},
+    io::Write,
     path::{Path, PathBuf},
 };
 
+use anyhow::{Context, Result, bail};
 use portable_pty::CommandBuilder;
 
 use crate::protocol::{CodexSandboxMode, WorkerKind};
@@ -192,23 +196,130 @@ pub(crate) fn default_pi_bin() -> OsString {
 
 const PI_BRIDGE_EXTENSION: &str = include_str!("../../hooks/pi/agent-bridge-pi.mjs");
 
-pub(crate) fn ensure_pi_bridge_extension() -> Option<PathBuf> {
-    let dir = env::temp_dir().join("agent-bridge-runtime-v1");
-    fs::create_dir_all(&dir).ok()?;
-    let path = dir.join("agent-bridge-pi.mjs");
-    let up_to_date = fs::read_to_string(&path)
-        .map(|existing| existing == PI_BRIDGE_EXTENSION)
-        .unwrap_or(false);
-    if !up_to_date {
-        fs::write(&path, PI_BRIDGE_EXTENSION).ok()?;
+fn pi_bridge_extension_dir() -> Result<PathBuf> {
+    #[cfg(unix)]
+    {
+        crate::transport::runtime_dir()
     }
-    Some(path)
+    #[cfg(windows)]
+    {
+        let home = env::var_os("USERPROFILE")
+            .filter(|value| !value.is_empty())
+            .or_else(|| env::var_os("HOME").filter(|value| !value.is_empty()))
+            .context("USERPROFILE and HOME are not set for Pi extension bridge")?;
+        Ok(PathBuf::from(home).join(".agent-bridge"))
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        bail!("unsupported platform for Pi extension bridge directory")
+    }
+}
+
+pub(crate) fn ensure_pi_bridge_extension() -> Result<PathBuf> {
+    let dir = pi_bridge_extension_dir()?;
+    ensure_pi_bridge_extension_in(&dir)
+}
+
+pub(crate) fn ensure_pi_bridge_extension_in(dir: &Path) -> Result<PathBuf> {
+    if let Ok(meta) = fs::symlink_metadata(dir) {
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            bail!(
+                "refusing to write Pi extension bridge into non-directory or symlink path: {}",
+                dir.display()
+            );
+        }
+    } else {
+        fs::create_dir_all(dir).with_context(|| {
+            format!("failed to create Pi extension directory {}", dir.display())
+        })?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+                .with_context(|| format!("failed to restrict permissions on {}", dir.display()))?;
+        }
+    }
+
+    let target = dir.join("agent-bridge-pi.mjs");
+    match fs::symlink_metadata(&target) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                bail!(
+                    "refusing to overwrite symlink or non-regular Pi extension path: {}",
+                    target.display()
+                );
+            }
+            if fs::read_to_string(&target)
+                .map(|existing| existing == PI_BRIDGE_EXTENSION)
+                .unwrap_or(false)
+            {
+                return Ok(target);
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(error).with_context(|| {
+                format!("failed to inspect Pi extension path {}", target.display())
+            });
+        }
+    }
+
+    let pid = std::process::id();
+    for attempt in 0..16u32 {
+        let tmp_path = dir.join(format!(".agent-bridge-pi.{pid}.{attempt}.tmp"));
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        options.mode(0o600);
+        let mut file = match options.open(&tmp_path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(error).with_context(|| {
+                    format!(
+                        "failed to create temporary Pi extension file {}",
+                        tmp_path.display()
+                    )
+                });
+            }
+        };
+        let write_result = file
+            .write_all(PI_BRIDGE_EXTENSION.as_bytes())
+            .and_then(|_| file.flush());
+        drop(file);
+        if let Err(error) = write_result {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(error).with_context(|| {
+                format!(
+                    "failed to write temporary Pi extension file {}",
+                    tmp_path.display()
+                )
+            });
+        }
+        if let Err(error) = fs::rename(&tmp_path, &target) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(error).with_context(|| {
+                format!("failed to install Pi extension at {}", target.display())
+            });
+        }
+        return Ok(target);
+    }
+    bail!(
+        "failed to allocate unique temporary Pi extension file in {}",
+        dir.display()
+    )
 }
 
 pub(crate) fn worker_bin_exists_for_launch(bin: &OsStr) -> bool {
     let path = Path::new(bin);
     if path.components().count() > 1 || path.is_absolute() {
         return path.is_file();
+    }
+    #[cfg(windows)]
+    if path.extension().is_none()
+        && let Some(stem) = path.to_str()
+    {
+        return find_in_windows_path(stem).is_some();
     }
     let Some(path_env) = env::var_os("PATH") else {
         return false;
@@ -217,19 +328,8 @@ pub(crate) fn worker_bin_exists_for_launch(bin: &OsStr) -> bool {
         if dir.as_os_str().is_empty() {
             continue;
         }
-        let direct = dir.join(path);
-        if direct.is_file() {
+        if dir.join(path).is_file() {
             return true;
-        }
-        #[cfg(windows)]
-        if path.extension().is_none()
-            && let Some(stem) = path.to_str()
-        {
-            for ext in ["exe", "cmd", "bat"] {
-                if dir.join(format!("{stem}.{ext}")).is_file() {
-                    return true;
-                }
-            }
         }
     }
     false
@@ -412,7 +512,7 @@ pub(crate) fn build_worker_command_with_options(
             }
             command.arg("--session-id");
             command.arg(provider_session_id);
-            if let Some(ext_path) = ensure_pi_bridge_extension() {
+            if let Some(ext_path) = state_dir {
                 command.arg("-e");
                 command.arg(ext_path);
             }

@@ -282,6 +282,11 @@ impl SessionHost {
         if worker == WorkerKind::Pi && !crate::worker::worker_bin_exists_for_launch(&bin) {
             bail!("{}", crate::worker::pi_missing_install_hint(&bin));
         }
+        let pi_extension_path = if worker == WorkerKind::Pi {
+            Some(crate::worker::ensure_pi_bridge_extension()?)
+        } else {
+            None
+        };
 
         let mut registry = self
             .registry
@@ -327,6 +332,7 @@ impl SessionHost {
                 client_session_id,
                 client_lease,
                 orphan_policy: self.orphan_policy,
+                pi_extension_path,
             },
             Arc::clone(&self.revision),
         )?;

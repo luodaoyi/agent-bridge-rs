@@ -309,6 +309,7 @@ fn builds_pi_command_with_session_extension_and_no_local_state_dir() {
         "/nonexistent/path/to/pi-cli-xyz"
     )));
 
+    let ext_path = Path::new("/tmp/private/agent-bridge-pi.mjs");
     let pi_cmd = build_worker_command_with_options(
         WorkerKind::Pi,
         &OsString::from("pi"),
@@ -319,7 +320,7 @@ fn builds_pi_command_with_session_extension_and_no_local_state_dir() {
         None,
         false,
         "01234567-89ab-4def-8123-456789abcdef",
-        None,
+        Some(ext_path),
         false,
     );
     let pi_argv = pi_cmd
@@ -334,7 +335,7 @@ fn builds_pi_command_with_session_extension_and_no_local_state_dir() {
     assert!(
         pi_argv
             .windows(2)
-            .any(|pair| { pair[0] == "-e" && pair[1].ends_with("agent-bridge-pi.mjs") })
+            .any(|pair| { pair[0] == "-e" && pair[1] == ext_path.to_string_lossy() })
     );
     assert!(pi_argv.contains(&"--approve".to_owned()));
     assert!(
@@ -348,4 +349,15 @@ fn builds_pi_command_with_session_extension_and_no_local_state_dir() {
         phase_from_title(WorkerKind::Pi, Some("⠋ pi")),
         Some(SessionPhase::Running)
     );
+
+    let temp_root = std::env::temp_dir().join(format!("ab-pi-ext-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temp_root);
+    let written = ensure_pi_bridge_extension_in(&temp_root).unwrap();
+    assert!(written.is_file());
+    let again = ensure_pi_bridge_extension_in(&temp_root).unwrap();
+    assert_eq!(written, again);
+    let blocked_dir = temp_root.join("blocked-file");
+    std::fs::write(&blocked_dir, b"not-a-dir").unwrap();
+    assert!(ensure_pi_bridge_extension_in(&blocked_dir).is_err());
+    let _ = std::fs::remove_dir_all(&temp_root);
 }

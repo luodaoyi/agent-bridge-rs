@@ -593,6 +593,7 @@ fn builds_only_interactive_grok_arguments() {
             lease_ms: 120_000,
             grace_ms: 600_000,
         },
+        pi_extension_path: None,
     };
     let grok_home = PathBuf::from(r"C:\repo\.grok-state");
     let command = worker::build_worker_command(
@@ -651,6 +652,7 @@ fn builds_gated_windows_launcher_before_the_worker_command() {
             lease_ms: 120_000,
             grace_ms: 600_000,
         },
+        pi_extension_path: None,
     };
     let grok_home = PathBuf::from(r"C:\repo\.grok-state");
     let (command, gate, job) =
