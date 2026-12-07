@@ -54,7 +54,9 @@
             在 Antigravity 或 Codex 中原生调度 Codex、Grok Build 与 Pi Agent。持久化交互式 PTY 守护进程，内置 15 国语言实时 WebUI 与原生 egui 桌面接管终端。
           </p>
           <div class="hero-install">
-            <code id="hero-cmd">pnpm add -g agent-bridge-rs@latest && agent-bridge install && agent-bridge doctor --worker all</code>
+            <code id="hero-cmd">pnpm add -g agent-bridge-rs@latest
+agent-bridge install
+agent-bridge doctor --worker all</code>
             <button class="copy-btn" type="button" data-copy-target="hero-cmd" data-i18n="copy">复制</button>
           </div>
           <div class="hero-cta-row">
@@ -67,19 +69,19 @@
         <div class="hero-terminal" aria-label="CLI workflow preview">
           <div class="term-bar">
             <div class="term-dots"><span></span><span></span><span></span></div>
-            <span>agent-bridge-runtime-v1 · 127.0.0.1:47654</span>
+            <span>agent-bridge · 127.0.0.1:47654</span>
           </div>
-          <pre class="term-body"><code><span class="t-muted"># 1. AGY / Codex dispatches a persistent worker</span>
-<span class="t-cyan">$ agent-bridge create --worker codex --cwd ./wt-auth --always-approve</span>
-<span class="t-green">✓ session=ab_01J9X... pid=48192 pipe=agent-bridge-runtime-v1</span>
+          <pre class="term-body"><code><span class="t-muted"># 1. Dispatch a persistent worker</span>
+<span class="t-cyan">$ agent-bridge create --worker codex --cwd ./wt-auth</span>
+<span class="t-green">✓ session=ab_01J9X pid=48192 pipe=runtime-v1</span>
 
-<span class="t-muted"># 2. Wait for idle, inspect output, challenge round 1</span>
+<span class="t-muted"># 2. Wait for idle &amp; send adversarial challenge</span>
 <span class="t-cyan">$ agent-bridge wait --session ab_01J9X --for tui-idle</span>
-<span class="t-cyan">$ agent-bridge send --session ab_01J9X --text "Challenge: fix edge case"</span>
+<span class="t-cyan">$ agent-bridge send --session ab_01J9X --text "Fix edge case"</span>
 
-<span class="t-muted"># 3. Detachable live WebUI or native egui takeover anytime</span>
+<span class="t-muted"># 3. Detachable live WebUI or native egui takeover</span>
 <span class="t-amber">$ agent-bridge terminal --session ab_01J9X</span>
-<span class="t-green">✓ WebUI streaming at http://127.0.0.1:47654 (15 locales + RTL)</span></code></pre>
+<span class="t-green">✓ WebUI live at http://127.0.0.1:47654 (15 locales)</span></code></pre>
         </div>
       </div>
     </section>

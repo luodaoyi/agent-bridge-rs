@@ -67,7 +67,7 @@ pre {
 }
 
 .container {
-  max-width: 1160px;
+  max-width: 1200px;
   margin: 0 auto;
   padding: 0 24px;
 }
@@ -184,9 +184,14 @@ pre {
 
 .hero-grid {
   display: grid;
-  grid-template-columns: 1.15fr 0.85fr;
-  gap: 32px;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  gap: 36px;
   align-items: center;
+}
+
+.hero-grid > *,
+.matrix-wrap > * {
+  min-width: 0;
 }
 
 .hero-badge {
@@ -205,7 +210,7 @@ pre {
 
 .hero h1 {
   margin: 0 0 14px;
-  font-size: clamp(2rem, 3.8vw, 3.05rem);
+  font-size: clamp(1.85rem, 3.0vw, 2.55rem);
   line-height: 1.16;
   letter-spacing: -0.02em;
 }
@@ -226,7 +231,7 @@ pre {
 
 .hero-install {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   background: var(--bg-code);
@@ -238,10 +243,14 @@ pre {
 }
 
 .hero-install code {
-  font-size: 0.86rem;
+  display: block;
+  font-size: 0.84rem;
+  line-height: 1.65;
   color: var(--accent);
-  overflow-x: auto;
-  white-space: nowrap;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: visible;
+  margin: 0;
 }
 
 .copy-btn {
@@ -280,11 +289,13 @@ pre {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 14px;
+  gap: 12px;
+  padding: 10px 16px;
   background: #111827;
   border-bottom: 1px solid rgba(148, 163, 184, 0.14);
   font-size: 0.78rem;
   color: #94a3b8;
+  white-space: nowrap;
 }
 
 .term-dots {
@@ -304,10 +315,12 @@ pre {
 
 .term-body {
   margin: 0;
-  padding: 16px;
-  font-size: 0.8rem;
-  line-height: 1.55;
-  overflow-x: auto;
+  padding: 16px 18px;
+  font-size: 0.78rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: visible;
 }
 
 .t-cyan { color: #38bdf8; }
