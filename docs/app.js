@@ -99,6 +99,9 @@
       webui_sub: "内置 Tabler + xterm.js 看板（支持 15 种语言含 RTL）与 eframe/egui 原生桌面终端，关闭视图绝不终止后台 Worker。",
       btn_dark: "🌙 深色主题",
       btn_light: "☀️ 浅色主题",
+      btn_reset_demo: "↺ 重置演示数据",
+      btn_open_tab: "↗ 新窗口打开",
+      webui_live_hint: "真实 agent-bridge WebUI (React + Tabler + xterm.js)",
       hardening_title: "Windows 与跨平台核心工程加固",
       hardening_sub: "每一项防御都来自真实线上踩坑复盘与自动化回归测试守卫。",
       arch_title: "系统架构总览",
@@ -165,6 +168,9 @@
       webui_sub: "Tabler + xterm.js console (15 locales + RTL) and detachable eframe/egui terminal — closing views never kills running workers.",
       btn_dark: "🌙 Dark Theme",
       btn_light: "☀️ Light Theme",
+      btn_reset_demo: "↺ Reset Demo",
+      btn_open_tab: "↗ Open Fullscreen",
+      webui_live_hint: "Real agent-bridge WebUI (React + Tabler + xterm.js)",
       hardening_title: "OS & Windows Engineering Hardening",
       hardening_sub: "Every safeguard is backed by real-world postmortems and automated regression guards.",
       arch_title: "Architecture Overview",
@@ -231,6 +237,9 @@
       webui_sub: "內建 Tabler + xterm.js 看板（支援 15 種語言含 RTL）與 eframe/egui 原生桌面終端，關閉視圖絕不終止背景 Worker。",
       btn_dark: "🌙 深色主題",
       btn_light: "☀️ 淺色主題",
+      btn_reset_demo: "↺ 重置演示資料",
+      btn_open_tab: "↗ 新視窗開啟",
+      webui_live_hint: "真實 agent-bridge WebUI (React + Tabler + xterm.js)",
       hardening_title: "Windows 與跨平台核心工程加固",
       hardening_sub: "每項防禦皆來自真實踩坑復盤與自動化回歸測試守衛。",
       arch_title: "系統架構總覽",
@@ -297,6 +306,9 @@
       webui_sub: "Tabler + xterm.js（15言語・RTL対応）と eframe/egui 端末。ウィンドウを閉じてもワーカーは継続します。",
       btn_dark: "🌙 ダークテーマ",
       btn_light: "☀️ ライトテーマ",
+      btn_reset_demo: "↺ デモをリセット",
+      btn_open_tab: "↗ 新しいタブで開く",
+      webui_live_hint: "実物 agent-bridge WebUI (React + Tabler + xterm.js)",
       hardening_title: "Windows & クロスプラットフォーム堅牢化",
       hardening_sub: "実運用のトラブルシュートから生まれた回帰テスト付きの安全機構。",
       arch_title: "システムアーキテクチャ",
@@ -363,6 +375,9 @@
       webui_sub: "Tabler + xterm.js(15개 언어 + RTL) 및 eframe/egui 터미널. 창을 닫아도 워커는 종료되지 않습니다.",
       btn_dark: "🌙 다크 테마",
       btn_light: "☀️ 라이트 테마",
+      btn_reset_demo: "↺ 데모 초기화",
+      btn_open_tab: "↗ 새 창으로 열기",
+      webui_live_hint: "실제 agent-bridge WebUI (React + Tabler + xterm.js)",
       hardening_title: "Windows 및 크로스 플랫폼 엔지니어링 강화",
       hardening_sub: "모든 방어 로직은 실제 장애 복기 및 자동화된 회귀 테스트로 보호됩니다.",
       arch_title: "시스템 아키텍처",
@@ -430,13 +445,10 @@
   }
 
   function updateWebuiImage() {
-    const img = document.getElementById("webui-img");
-    if (!img) return;
-    const isCn = currentLang === "zh-CN" || currentLang === "zh-TW";
-    const file = currentPreviewTheme === "dark"
-      ? (isCn ? "dark.jpg" : "dark-en.jpg")
-      : (isCn ? "light.jpg" : "light-en.jpg");
-    img.src = `./assets/${file}`;
+    const frame = document.getElementById("real-webui-frame");
+    if (frame?.contentWindow) {
+      frame.contentWindow.postMessage({ type: "ab-demo-theme", theme: currentPreviewTheme }, "*");
+    }
   }
 
   function renderRouteDetail() {
@@ -568,6 +580,11 @@
         currentInstallTab = btn.dataset.installTab;
         renderInstallTab();
       });
+    });
+
+    document.getElementById("webui-reset-btn")?.addEventListener("click", () => {
+      const frame = document.getElementById("real-webui-frame");
+      frame?.contentWindow?.postMessage({ type: "ab-demo-reset" }, "*");
     });
 
     wireCopyButtons();

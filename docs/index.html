@@ -128,103 +128,85 @@ agent-bridge doctor --worker all</code>
           <div id="route-pills" class="route-pills" role="tablist" aria-label="Dispatch routes"></div>
 
           <div class="graph-wrap">
-            <svg id="matrix-graph" class="matrix-svg" viewBox="0 0 980 340" role="img" aria-label="2x3 Supervisor to Worker relationship graph">
+            <svg id="matrix-graph" class="matrix-svg" viewBox="0 0 980 370" role="img" aria-label="2x3 Supervisor to Worker relationship graph">
               <defs>
-                <linearGradient id="mgAgyGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#38BDF8" />
-                  <stop offset="100%" stop-color="#6366F1" />
-                </linearGradient>
                 <linearGradient id="mgHubGrad" x1="0%" y1="0%" x2="100%" y2="100%">
                   <stop offset="0%" stop-color="#38BDF8" />
                   <stop offset="50%" stop-color="#818CF8" />
                   <stop offset="100%" stop-color="#F59E0B" />
                 </linearGradient>
-                <linearGradient id="mgPiGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#A855F7" />
-                  <stop offset="100%" stop-color="#EC4899" />
-                </linearGradient>
               </defs>
 
               <!-- Column labels -->
-              <text x="144" y="24" text-anchor="middle" class="graph-col-label">SUPERVISORS (HOSTS)</text>
-              <text x="490" y="24" text-anchor="middle" class="graph-col-label">PTY RUNTIME HUB</text>
-              <text x="836" y="24" text-anchor="middle" class="graph-col-label">WORKERS (CLIs)</text>
+              <text x="144" y="26" text-anchor="middle" class="graph-col-label">SUPERVISORS (HOSTS)</text>
+              <text x="490" y="26" text-anchor="middle" class="graph-col-label">PTY RUNTIME HUB</text>
+              <text x="836" y="26" text-anchor="middle" class="graph-col-label">WORKERS (CLIs)</text>
 
               <!-- Edges: Base + Animated Flow -->
-              <path id="edge-sup-agy-base" class="graph-edge" d="M 264 106 C 330 106, 330 170, 390 170" />
-              <path id="edge-sup-agy" class="graph-edge-flow" d="M 264 106 C 330 106, 330 170, 390 170" />
+              <path id="edge-sup-agy-base" class="graph-edge" d="M 264 124 C 330 124, 330 190, 390 190" />
+              <path id="edge-sup-agy" class="graph-edge-flow" d="M 264 124 C 330 124, 330 190, 390 190" />
 
-              <path id="edge-sup-codex-base" class="graph-edge" d="M 264 234 C 330 234, 330 170, 390 170" />
-              <path id="edge-sup-codex" class="graph-edge-flow" d="M 264 234 C 330 234, 330 170, 390 170" />
+              <path id="edge-sup-codex-base" class="graph-edge" d="M 264 256 C 330 256, 330 190, 390 190" />
+              <path id="edge-sup-codex" class="graph-edge-flow" d="M 264 256 C 330 256, 330 190, 390 190" />
 
-              <path id="edge-wrk-codex-base" class="graph-edge" d="M 590 170 C 650 170, 650 64, 716 64" />
-              <path id="edge-wrk-codex" class="graph-edge-flow" d="M 590 170 C 650 170, 650 64, 716 64" />
+              <path id="edge-wrk-codex-base" class="graph-edge" d="M 590 190 C 650 190, 650 86, 716 86" />
+              <path id="edge-wrk-codex" class="graph-edge-flow" d="M 590 190 C 650 190, 650 86, 716 86" />
 
-              <path id="edge-wrk-grok-base" class="graph-edge" d="M 590 170 C 650 170, 650 170, 716 170" />
-              <path id="edge-wrk-grok" class="graph-edge-flow" d="M 590 170 C 650 170, 650 170, 716 170" />
+              <path id="edge-wrk-grok-base" class="graph-edge" d="M 590 190 C 650 190, 650 190, 716 190" />
+              <path id="edge-wrk-grok" class="graph-edge-flow" d="M 590 190 C 650 190, 650 190, 716 190" />
 
-              <path id="edge-wrk-pi-base" class="graph-edge" d="M 590 170 C 650 170, 650 276, 716 276" />
-              <path id="edge-wrk-pi" class="graph-edge-flow" d="M 590 170 C 650 170, 650 276, 716 276" />
+              <path id="edge-wrk-pi-base" class="graph-edge" d="M 590 190 C 650 190, 650 294, 716 294" />
+              <path id="edge-wrk-pi" class="graph-edge-flow" d="M 590 190 C 650 190, 650 294, 716 294" />
 
               <!-- Left: Supervisor Antigravity -->
-              <g class="graph-node" data-node="sup-agy" transform="translate(24, 68)">
+              <g class="graph-node" data-node="sup-agy" transform="translate(24, 86)">
                 <rect width="240" height="76" rx="16" class="node-box" />
-                <rect x="14" y="15" width="46" height="46" rx="12" fill="url(#mgAgyGrad)" />
-                <path d="M 37 25 L 48 48 L 37 42 L 26 48 Z" fill="#FFFFFF" />
-                <circle cx="48" cy="27" r="3" fill="#FDE68A" />
+                <rect x="14" y="15" width="46" height="46" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" />
+                <image href="./assets/icon-antigravity.svg" x="21" y="22" width="32" height="32" />
                 <text x="74" y="34" class="node-title">Antigravity (AGY)</text>
                 <text x="74" y="54" class="node-sub">Gemini · Native Plugin</text>
               </g>
 
               <!-- Left: Supervisor Codex -->
-              <g class="graph-node" data-node="sup-codex" transform="translate(24, 196)">
+              <g class="graph-node" data-node="sup-codex" transform="translate(24, 218)">
                 <rect width="240" height="76" rx="16" class="node-box" />
-                <rect x="14" y="15" width="46" height="46" rx="12" fill="#065F46" stroke="#10B981" stroke-width="1.5" />
-                <g transform="translate(37, 38)" fill="none" stroke="#34D399" stroke-width="2.2" stroke-linecap="round">
-                  <polygon points="0,-12 10,-6 10,6 0,12 -10,6 -10,-6" />
-                  <circle cx="0" cy="0" r="3.5" fill="#6EE7B7" stroke="none" />
-                </g>
+                <rect x="14" y="15" width="46" height="46" rx="12" fill="#10A37F" />
+                <image href="./assets/icon-codex.svg" x="22" y="23" width="30" height="30" />
                 <text x="74" y="34" class="node-title">Codex CLI</text>
                 <text x="74" y="54" class="node-sub">GPT · Skill Host</text>
               </g>
 
               <!-- Center: agent-bridge Hub -->
-              <g class="graph-node hub-node active" data-node="hub" transform="translate(390, 108)">
+              <g class="graph-node hub-node active" data-node="hub" transform="translate(390, 128)">
                 <rect width="200" height="124" rx="20" class="node-box hub-box" />
-                <rect x="77" y="16" width="46" height="46" rx="12" fill="#0F172A" stroke="url(#mgHubGrad)" stroke-width="2" />
-                <path d="M 90 33 L 98 39 L 90 45" fill="none" stroke="#38BDF8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
-                <line x1="101" y1="45" x2="110" y2="45" stroke="#F59E0B" stroke-width="2.5" stroke-linecap="round" />
+                <image href="./assets/logo.svg" x="77" y="16" width="46" height="46" />
                 <text x="100" y="84" text-anchor="middle" class="node-title">agent-bridge</text>
                 <text x="100" y="104" text-anchor="middle" class="node-sub">Rust PTY Daemon</text>
               </g>
 
               <!-- Right: Worker Codex -->
-              <g class="graph-node" data-node="wrk-codex" transform="translate(716, 26)">
+              <g class="graph-node" data-node="wrk-codex" transform="translate(716, 48)">
                 <rect width="240" height="76" rx="16" class="node-box" />
-                <rect x="14" y="15" width="46" height="46" rx="12" fill="#065F46" stroke="#10B981" stroke-width="1.5" />
-                <g transform="translate(37, 38)" fill="none" stroke="#34D399" stroke-width="2.2" stroke-linecap="round">
-                  <polygon points="0,-12 10,-6 10,6 0,12 -10,6 -10,-6" />
-                  <circle cx="0" cy="0" r="3.5" fill="#6EE7B7" stroke="none" />
-                </g>
+                <rect x="14" y="15" width="46" height="46" rx="12" fill="#10A37F" />
+                <image href="./assets/icon-codex.svg" x="22" y="23" width="30" height="30" />
                 <text x="74" y="34" class="node-title">Codex CLI</text>
                 <text x="74" y="54" class="node-sub">Worktree + hooks.json</text>
               </g>
 
               <!-- Right: Worker Grok -->
-              <g class="graph-node" data-node="wrk-grok" transform="translate(716, 132)">
+              <g class="graph-node" data-node="wrk-grok" transform="translate(716, 152)">
                 <rect width="240" height="76" rx="16" class="node-box" />
-                <rect x="14" y="15" width="46" height="46" rx="12" fill="#1E1B18" stroke="#F59E0B" stroke-width="1.5" />
-                <circle cx="37" cy="38" r="11" fill="none" stroke="#FBBF24" stroke-width="2.2" />
-                <line x1="26" y1="49" x2="48" y2="27" stroke="#F59E0B" stroke-width="2.6" stroke-linecap="round" />
+                <rect x="14" y="15" width="46" height="46" rx="12" fill="#0F172A" stroke="#334155" stroke-width="1" />
+                <image href="./assets/icon-grok.svg" x="22" y="23" width="30" height="30" />
                 <text x="74" y="34" class="node-title">Grok Build</text>
                 <text x="74" y="54" class="node-sub">14 Lifecycle Hooks</text>
               </g>
 
               <!-- Right: Worker Pi -->
-              <g class="graph-node" data-node="wrk-pi" transform="translate(716, 238)">
+              <g class="graph-node" data-node="wrk-pi" transform="translate(716, 256)">
                 <rect width="240" height="76" rx="16" class="node-box" />
-                <rect x="14" y="15" width="46" height="46" rx="12" fill="url(#mgPiGrad)" />
-                <text x="37" y="46" text-anchor="middle" font-family="Georgia, serif" font-size="26" font-weight="700" fill="#FFFFFF">π</text>
+                <rect x="14" y="15" width="46" height="46" rx="12" fill="#18181B" stroke="#3F3F46" stroke-width="1" />
+                <image href="./assets/icon-pi.svg" x="23" y="24" width="28" height="28" />
                 <text x="74" y="34" class="node-title">Pi Agent</text>
                 <text x="74" y="54" class="node-sub">Zero ~/.pi/ Mutation</text>
               </g>
@@ -269,14 +251,16 @@ agent-bridge doctor --worker all</code>
         <div class="preview-controls">
           <button class="tab-btn active" type="button" data-preview-theme="dark" data-i18n="btn_dark">🌙 深色主题</button>
           <button class="tab-btn" type="button" data-preview-theme="light" data-i18n="btn_light">☀️ 浅色主题</button>
+          <button class="tab-btn" type="button" id="webui-reset-btn" data-i18n="btn_reset_demo">↺ 重置演示数据</button>
+          <a class="tab-btn" href="./webui/index.html" target="_blank" rel="noopener" data-i18n="btn_open_tab">↗ 新窗口打开</a>
         </div>
         <div class="browser-frame">
           <div class="browser-bar">
             <div class="term-dots"><span></span><span></span><span></span></div>
             <span class="browser-url">http://127.0.0.1:47654</span>
-            <span>Tabler + xterm.js · ws://.../api/events</span>
+            <span data-i18n="webui_live_hint">真实 agent-bridge WebUI (React + Tabler + xterm.js)</span>
           </div>
-          <img id="webui-img" src="./assets/dark.jpg" alt="agent-bridge WebUI live preview" />
+          <iframe id="real-webui-frame" class="real-webui-frame" src="./webui/index.html" title="agent-bridge Live WebUI"></iframe>
         </div>
       </div>
     </section>
