@@ -4,6 +4,9 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseReviewedThrough } from './governance/diff-and-lessons.mjs';
+
+export { parseReviewedThrough };
 
 const REWORK_PATTERNS = [
   /\b(?:fixup|hotfix|revert|followup|follow-up|retry)\b/i,
@@ -72,12 +75,7 @@ export function detectReworkCommits(commits) {
   return flagged;
 }
 
-function readRecentCommits(rootDir, limit) {
-  const raw = execFileSync(
-    'git',
-    ['log', `-n`, String(limit), '--format=%H%x1f%ad%x1f%s%x1f%b%x1e', '--date=short'],
-    { cwd: rootDir, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 }
-  );
+function parseGitCommitRecords(raw) {
   return raw
     .split('\x1e')
     .map((record) => record.trim())
@@ -88,12 +86,39 @@ function readRecentCommits(rootDir, limit) {
     });
 }
 
+function readCommits(rootDir, { limit, reviewedThrough, explicitLimit }) {
+  if (reviewedThrough && !explicitLimit) {
+    try {
+      const raw = execFileSync(
+        'git',
+        ['log', `${reviewedThrough.sha}..HEAD`, '--format=%H%x1f%ad%x1f%s%x1f%b%x1e', '--date=short'],
+        { cwd: rootDir, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }
+      );
+      return { commits: parseGitCommitRecords(raw), scanMode: 'cursor' };
+    } catch {
+      // Shallow clone or unreachable cursor commit falls back to bounded -n scan.
+    }
+  }
+
+  const raw = execFileSync(
+    'git',
+    ['log', '-n', String(limit), '--format=%H%x1f%ad%x1f%s%x1f%b%x1e', '--date=short'],
+    { cwd: rootDir, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 }
+  );
+  return {
+    commits: parseGitCommitRecords(raw),
+    scanMode: reviewedThrough && !explicitLimit ? 'limit-fallback' : 'limit',
+  };
+}
+
 function parseArgs(argv) {
   let limit = 30;
+  let explicitLimit = false;
   let json = false;
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--limit') {
       limit = Math.max(1, Number(argv[++i]) || 30);
+      explicitLimit = true;
     } else if (argv[i] === '--json') {
       json = true;
     } else if (argv[i] === '--help' || argv[i] === '-h') {
@@ -103,18 +128,22 @@ function parseArgs(argv) {
       throw new Error(`Unknown option: ${argv[i]}`);
     }
   }
-  return { limit, json };
+  return { limit, explicitLimit, json };
 }
 
 function runMain() {
-  const { limit, json } = parseArgs(process.argv.slice(2));
+  const { limit, explicitLimit, json } = parseArgs(process.argv.slice(2));
   const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  const lessons = parseLessonsMarkdown(readFileSync(join(rootDir, 'LESSONS.md'), 'utf8'));
+  const lessonsContent = readFileSync(join(rootDir, 'LESSONS.md'), 'utf8');
+  const lessons = parseLessonsMarkdown(lessonsContent);
+  const reviewedThrough = parseReviewedThrough(lessonsContent);
   const promotionCandidates = findPromotionCandidates(lessons);
-  const commits = readRecentCommits(rootDir, limit);
+  const { commits, scanMode } = readCommits(rootDir, { limit, reviewedThrough, explicitLimit });
   const reworkCommits = detectReworkCommits(commits);
 
   const report = {
+    reviewedThrough,
+    scanMode,
     lessonsTotal: lessons.length,
     activeLessons: lessons.filter((l) => l.status === 'active').length,
     promotedLessons: lessons.filter((l) => l.status === 'promoted').length,
@@ -128,8 +157,9 @@ function runMain() {
     return;
   }
 
+  const cursorLabel = reviewedThrough ? `${reviewedThrough.sha.slice(0, 7)} (${reviewedThrough.date})` : 'none';
   console.log(
-    `Lessons Audit: total=${report.lessonsTotal} (active=${report.activeLessons}, promoted=${report.promotedLessons}), promotionCandidates=${promotionCandidates.length}, reworkCommits=${reworkCommits.length}/${report.commitsScanned}`
+    `Lessons Audit: scanMode=${scanMode}, reviewedThrough=${cursorLabel}, total=${report.lessonsTotal} (active=${report.activeLessons}, promoted=${report.promotedLessons}), promotionCandidates=${promotionCandidates.length}, reworkCommits=${reworkCommits.length}/${report.commitsScanned}`
   );
   for (const item of promotionCandidates) {
     console.log(`  [PROMOTE] #${item.number}: ${item.title} (seen=${item.seenCount}, dates=${item.dates.join(', ')})`);

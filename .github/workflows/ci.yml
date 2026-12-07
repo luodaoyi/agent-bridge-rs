@@ -167,6 +167,37 @@ jobs:
           AGENT_BRIDGE_TEST_BINARY: ${{ matrix.binary }}
         run: node test/launcher.test.js
 
+  ci-gate:
+    if: ${{ always() }}
+    needs:
+      - format
+      - validate
+      - webui
+      - build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify all required CI jobs succeeded
+        env:
+          FORMAT_RESULT: ${{ needs.format.result }}
+          VALIDATE_RESULT: ${{ needs.validate.result }}
+          WEBUI_RESULT: ${{ needs.webui.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for pair in \
+            "format:${FORMAT_RESULT}" \
+            "validate:${VALIDATE_RESULT}" \
+            "webui:${WEBUI_RESULT}" \
+            "build:${BUILD_RESULT}"; do
+            job="${pair%%:*}"
+            result="${pair#*:}"
+            if [ "${result}" != "success" ]; then
+              echo "Required job '${job}' did not succeed (result=${result})" >&2
+              exit 1
+            fi
+          done
+
   cleanup:
     if: ${{ success() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     needs: build

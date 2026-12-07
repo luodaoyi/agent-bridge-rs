@@ -97,6 +97,16 @@ export function validateProductionLimits(rootDir, { maxLines = DEFAULT_MAX_PROD_
   return { ok: errors.length === 0, errors, checkedFiles: checked.length };
 }
 
+export function parseReviewedThrough(content) {
+  const match = String(content || '').match(
+    /<!--\s*reviewed-through:\s*([0-9a-f]{7,40})\s+(\d{4}-\d{2}-\d{2})\s*-->/i
+  );
+  if (!match) {
+    return null;
+  }
+  return { sha: match[1].toLowerCase(), date: match[2] };
+}
+
 export function validateLessons(rootDir) {
   const lessonsPath = join(rootDir, 'LESSONS.md');
   if (!existsSync(lessonsPath)) {
@@ -104,13 +114,18 @@ export function validateLessons(rootDir) {
   }
 
   const content = readFileSync(lessonsPath, 'utf8');
+  const errors = [];
+  if (!parseReviewedThrough(content)) {
+    errors.push(
+      'LESSONS.md: missing valid "<!-- reviewed-through: <7-40 hex sha> <YYYY-MM-DD> -->" cursor'
+    );
+  }
   const headingRe = /^###\s+(\d+)\.\s+(.+)$/gm;
   const matches = [...content.matchAll(headingRe)];
   if (matches.length === 0) {
-    return { ok: false, errors: ['LESSONS.md contains no numbered "### <N>. <title>" entries'], checkedEntries: 0 };
+    errors.push('LESSONS.md contains no numbered "### <N>. <title>" entries');
+    return { ok: false, errors, checkedEntries: 0 };
   }
-
-  const errors = [];
   for (let i = 0; i < matches.length; i += 1) {
     const match = matches[i];
     const entryLabel = `LESSONS.md entry #${match[1]} (${match[2].trim()})`;

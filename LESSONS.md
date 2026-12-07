@@ -1,4 +1,5 @@
 # LESSONS.md
+<!-- reviewed-through: e23bd26ebc55a92af8b2a6cb1c7ae49b0b7d7b10 2026-12-07 -->
 
 > 借鉴 `yetone/magpie` 机制：记录每次真实返工、线上踩坑或实测边界及其防错规则。
 > **晋升规则**：同一类教训在实战中累计出现 **3 次**，必须晋升为 [docs/code-standards.md](docs/code-standards.md) 中的硬规则，并补充对应的自动化守卫测试。
