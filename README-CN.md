@@ -12,11 +12,13 @@
 
 [English](README.md) | [简体中文](README-CN.md)
 
-`agent-bridge` 是一个轻量级本地单例 PTY 运行时，服务 **2×2 有界宿主/执行器调度矩阵**：
+`agent-bridge` 是一个轻量级本地单例 PTY 运行时，服务 **2×3 有界宿主/执行器调度矩阵**：
 
 - **Codex → Grok**：Codex 负责规划与终验，Grok 执行具体实现。
 - **AGY → Codex**：Antigravity 负责路线规划与验收门禁，Codex 在指定 Worktree 编写代码与自测，AGY 独立审查 Diff / 跑测试并发起对抗式挑战打回。
 - **AGY → Grok**：Antigravity 负责规划与挑战，Grok 执行实现任务。
+- **AGY → Pi**：Antigravity 负责规划与挑战，Pi Agent 执行实现任务（仅调用模式，不读取或修改本机 `~/.pi/` 配置）。
+- **Codex → Pi**：Codex 负责规划与终验，将具体实现任务委派给 Pi Agent。
 
 运行时与旧版 `grok-bridge` 完全隔离（独立 IPC 标识 `agent-bridge-runtime-v1-*`、默认回环 WebUI `127.0.0.1:47654`、独立环境变量前缀 `AGENT_BRIDGE_*`）。
 
@@ -24,7 +26,7 @@
 
 内置基于 Tabler 与 xterm.js 的控制台（`http://127.0.0.1:47654`），通过本地同源 WebSocket（`ws://127.0.0.1:47654/api/events`）实时推送生命周期与终端输出流：
 
-- **双宿主分组与标签页切换**：按在线监督者会话（`AGY` / `Codex`）归组展示持久化的子代理（`Codex` / `Grok`），多子代理通过 Tab 快速切换并支持整组或单会话一键关闭。
+- **双宿主分组与标签页切换**：按在线监督者会话（`AGY` / `Codex`）归组展示持久化的子代理（`Codex` / `Grok` / `Pi`），多子代理通过 Tab 快速切换并支持整组或单会话一键关闭。
 - **实时终端与安全接管**：默认以只读实时模式通过 xterm.js 还原彩色 ANSI 输出，点击顶栏**键盘输入**开关即可进入交互式接管并调节终端高度；关闭网页不会终止后台运行中的 Worker。
 - **Hook 与元信息遥测**：卡片直接呈现会话 ID、进程 PID、工作目录、监督者在线租约状态及最新 Hook 事件（`session_start`、`user_prompt_submit`、`pre_tool_use`、`post_tool_use`、`stop` 等）。
 - **主题与 15 种语言**：支持自动 / 浅色 / 深色主题与 15 种语言界面（含阿拉伯语 RTL 布局）。
@@ -50,11 +52,12 @@
 
 ### 1. 环境准备
 
-确认本机已安装并登录目标执行器 CLI（`codex` 和/或 `grok`）：
+确认本机已安装并登录目标执行器 CLI（`codex`、`grok` 和/或 `pi`；`agent-bridge` 仅调用本地 `pi`，未安装时提醒用户自行安装，绝不改动 `~/.pi/` 配置）：
 
 ```bash
 codex --version
 grok --version
+pi --version
 ```
 
 ### 2. 安装与双宿主部署
@@ -70,18 +73,20 @@ pnpm add -g agent-bridge-rs@latest
 
 agent-bridge install
 agent-bridge doctor --worker all
+agent-bridge doctor --worker pi
 ```
 
 `agent-bridge install` 会自动部署：
 - **Codex Skill**：`~/.agents/skills/agent-bridge/`（`SKILL.md`、`agents/openai.yaml`、原生二进制）
-- **Antigravity (AGY) 原生插件**：`~/.gemini/config/plugins/agent-bridge/`（`plugin.json`、`skills/codex-worker/SKILL.md`、`skills/grok-worker/SKILL.md`、原生二进制）
+- **Antigravity (AGY) 原生插件**：`~/.gemini/config/plugins/agent-bridge/`（`plugin.json`、`skills/codex-worker/SKILL.md`、`skills/grok-worker/SKILL.md`、`skills/pi-worker/SKILL.md`、原生二进制）
 - **Lifecycle Hooks**：
   - Grok Hooks → `~/.grok/hooks/agent-bridge.json`（若检测到旧版 `grok-bridge.json` 会提示手动删除，不会擅自删除）
   - Codex Hooks → 无损合并进 `~/.codex/hooks.json`（保留已有的 `rtk hook codex` 等第三方 Hook）
+  - Pi Agent → 通过写入 `agent-bridge` 私有运行目录的会话级 `-e` 扩展桥接事件（绝不写入 `~/.pi/`）
 
 ### 3. 常用命令
 
-`create` 和创建态 `terminal` 必须显式指定 `--worker grok|codex`：
+`create` 和创建态 `terminal` 必须显式指定 `--worker grok|codex|pi`：
 
 ```bash
 # AGY 调度 Codex（--always-approve 默认映射为 -s workspace-write -a never）
@@ -89,6 +94,9 @@ agent-bridge create --worker codex --cwd /path/to/worktree --owner "任务标题
 
 # AGY / Codex 调度 Grok
 agent-bridge create --worker grok --cwd /path/to/repo --owner "任务标题" --prompt "Objective: ..." --always-approve
+
+# AGY / Codex 调度 Pi（仅调用模式，支持透传 --model）
+agent-bridge create --worker pi --cwd /path/to/repo --owner "任务标题" --prompt "Objective: ..." --always-approve [--model provider/id[:thinking]]
 
 # 等待空闲、读取输出、对抗式挑战打回、清理
 agent-bridge wait --session <id> --for tui-idle --timeout-ms 300000
@@ -101,13 +109,14 @@ agent-bridge close-client   # 一键关闭当前宿主对话（CODEX_THREAD_ID /
 agent-bridge server ui     # http://127.0.0.1:47654
 agent-bridge terminal --session <id>
 agent-bridge doctor --worker all
+agent-bridge doctor --worker pi
 ```
 
 ## 主要环境变量
 
 | 变量 | 说明 |
 | --- | --- |
-| `CODEX_BIN` / `GROK_BIN` | 覆盖默认执行器可执行文件路径 |
+| `CODEX_BIN` / `GROK_BIN` / `PI_BIN` | 覆盖默认执行器可执行文件路径 |
 | `AGENT_BRIDGE_WEB_ADDR` | WebUI 与 Hook 回环监听地址（默认 `127.0.0.1:47654`） |
 | `AGENT_BRIDGE_ALLOWED_ROOTS` | 限制允许的 `--cwd` 根目录列表 |
 | `AGENT_BRIDGE_CLIENT_LEASE_SECONDS` | 宿主租约超时秒数（默认 `120`） |

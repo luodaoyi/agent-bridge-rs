@@ -12,11 +12,13 @@
 
 [English](README.md) | [简体中文](README-CN.md)
 
-`agent-bridge` is a local, single-runtime PTY bridge supporting a bounded **2×2 supervisor/worker matrix**:
+`agent-bridge` is a local, single-runtime PTY bridge supporting a bounded **2×3 supervisor/worker matrix**:
 
 - **Codex → Grok**: `codex` plans and reviews while delegating implementation tasks to `grok`.
 - **AGY → Codex**: `Antigravity` plans, verifies diffs/tests, and runs adversarial challenges while `codex` edits and tests inside an isolated worktree.
 - **AGY → Grok**: `Antigravity` plans and challenges while `grok` executes implementation work.
+- **AGY → Pi**: `Antigravity` plans and challenges while `pi` executes implementation work (invoke-only, no local `~/.pi/` config mutation).
+- **Codex → Pi**: `codex` plans and reviews while delegating implementation tasks to `pi`.
 
 It is completely isolated from legacy `grok-bridge` (`agent-bridge-runtime-v1-*` named-pipe/Unix-socket IPC, `127.0.0.1:47654` loopback WebUI, and `AGENT_BRIDGE_*` environment variables).
 
@@ -24,7 +26,7 @@ It is completely isolated from legacy `grok-bridge` (`agent-bridge-runtime-v1-*`
 
 The embedded Tabler + xterm.js WebUI (`http://127.0.0.1:47654`) streams live terminal output and session state over WebSocket (`ws://127.0.0.1:47654/api/events`):
 
-- **Hierarchical ownership & tabs**: groups persistent worker processes (`Codex` / `Grok`) under each online supervisor conversation (`AGY` / `Codex`) with compact per-supervisor tabs.
+- **Hierarchical ownership & tabs**: groups persistent worker processes (`Codex` / `Grok` / `Pi`) under each online supervisor conversation (`AGY` / `Codex`) with compact per-supervisor tabs.
 - **Live terminal & safe takeover**: renders color ANSI output via xterm.js in read-only mode by default, with a top-bar **Keyboard** toggle for interactive input takeover and adjustable terminal height.
 - **Hook & metadata telemetry**: displays session ID, worker PID, working directory, supervisor lease state, latest lifecycle hook (`session_start`, `user_prompt_submit`, `pre_tool_use`, `post_tool_use`, `stop`), and one-click session/group cleanup.
 - **Themes & 15 locales**: supports Auto / Light / Dark color modes and 15 languages (`en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `ru`, `es`, `fr`, `de`, `id`, `th`, `vi`, `ar` with RTL layout, `pt-BR`, and `pt-PT`).
@@ -50,11 +52,12 @@ The embedded Tabler + xterm.js WebUI (`http://127.0.0.1:47654`) streams live ter
 
 ### 1. Prerequisites
 
-Ensure the target worker CLIs (`codex` and/or `grok`) are installed and authenticated on your machine:
+Ensure the target worker CLIs (`codex`, `grok`, and/or `pi`) are installed and authenticated on your machine (`agent-bridge` only invokes `pi` and reminds you to install Pi Agent locally if missing, without touching `~/.pi/`):
 
 ```bash
 codex --version
 grok --version
+pi --version
 ```
 
 ### 2. Install & Deploy Host Integrations
@@ -70,18 +73,20 @@ pnpm add -g agent-bridge-rs@latest
 
 agent-bridge install
 agent-bridge doctor --worker all
+agent-bridge doctor --worker pi
 ```
 
 `agent-bridge install` deploys:
 - **Codex Skill**: `~/.agents/skills/agent-bridge/` (`SKILL.md`, `agents/openai.yaml`, native binary)
-- **Antigravity (AGY) Native Plugin**: `~/.gemini/config/plugins/agent-bridge/` (`plugin.json`, `skills/codex-worker/SKILL.md`, `skills/grok-worker/SKILL.md`, native binary)
+- **Antigravity (AGY) Native Plugin**: `~/.gemini/config/plugins/agent-bridge/` (`plugin.json`, `skills/codex-worker/SKILL.md`, `skills/grok-worker/SKILL.md`, `skills/pi-worker/SKILL.md`, native binary)
 - **Lifecycle Hooks**:
   - Grok hooks → `~/.grok/hooks/agent-bridge.json` (if legacy `grok-bridge.json` exists, a reminder is printed for manual cleanup)
   - Codex hooks → non-destructively merged into `~/.codex/hooks.json` (preserving third-party hooks such as `rtk hook codex`)
+  - Pi Agent → uses a session-scoped `-e` extension materialized in `agent-bridge`'s own private runtime directory (never writes to `~/.pi/`)
 
 ### 3. CLI Usage
 
-`--worker grok|codex` is required for `create` and creation-mode `terminal`:
+`--worker grok|codex|pi` is required for `create` and creation-mode `terminal`:
 
 ```bash
 # AGY -> Codex (defaults --always-approve to: -s workspace-write -a never)
@@ -89,6 +94,9 @@ agent-bridge create --worker codex --cwd /path/to/worktree --owner "my-task" --p
 
 # AGY/Codex -> Grok
 agent-bridge create --worker grok --cwd /path/to/repo --owner "my-task" --prompt "Objective: ..." --always-approve
+
+# AGY/Codex -> Pi (invoke-only, optional --model passthrough)
+agent-bridge create --worker pi --cwd /path/to/repo --owner "my-task" --prompt "Objective: ..." --always-approve [--model provider/id[:thinking]]
 
 # Wait, inspect, challenge/rework, and clean up
 agent-bridge wait --session <id> --for tui-idle --timeout-ms 300000
@@ -101,13 +109,14 @@ agent-bridge close-client   # closes all sessions owned by current CODEX_THREAD_
 agent-bridge server ui     # http://127.0.0.1:47654
 agent-bridge terminal --session <id>
 agent-bridge doctor --worker all
+agent-bridge doctor --worker pi
 ```
 
 ## Environment Variables
 
 | Variable | Purpose |
 | --- | --- |
-| `CODEX_BIN` / `GROK_BIN` | Override worker executable path |
+| `CODEX_BIN` / `GROK_BIN` / `PI_BIN` | Override worker executable path |
 | `AGENT_BRIDGE_WEB_ADDR` | Loopback WebUI & hook HTTP listen address (default `127.0.0.1:47654`) |
 | `AGENT_BRIDGE_ALLOWED_ROOTS` | Path list restricting accepted `--cwd` roots |
 | `AGENT_BRIDGE_CLIENT_LEASE_SECONDS` | Client heartbeat lease duration (default `120`) |
