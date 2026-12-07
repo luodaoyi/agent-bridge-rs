@@ -3414,3 +3414,35 @@ fn state_without_screen_omits_screen_while_preserving_metadata() {
         Some(full.last_cursor)
     );
 }
+
+#[test]
+fn plan_web_events_orders_sessions_deterministically_by_created_at_and_session_id() {
+    let host = SessionHost::new(OrphanPolicy {
+        lease_ms: 120_000,
+        grace_ms: 600_000,
+    });
+    for name in ["gbt-c", "gbt-a", "gbt-b"] {
+        let s = test_session(SessionPhase::Running);
+        {
+            let mut inner = s.inner.lock().unwrap();
+            inner.session = name.to_owned();
+            inner.created_at_ms = 1_000;
+        }
+        host.registry
+            .lock()
+            .unwrap()
+            .sessions
+            .insert(name.to_owned(), Arc::new(s));
+    }
+
+    let frames = host
+        .plan_web_events(&HashMap::new(), true, 1024 * 1024)
+        .unwrap();
+    let ordered_ids: Vec<&str> = frames[0]
+        .message
+        .sessions
+        .iter()
+        .map(|s| s.session.as_str())
+        .collect();
+    assert_eq!(ordered_ids, vec!["gbt-a", "gbt-b", "gbt-c"]);
+}

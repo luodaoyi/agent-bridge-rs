@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bot, ChevronRight, CircleStop } from "lucide-react";
+import { AlertTriangle, Bot, ChevronRight, CircleStop } from "lucide-react";
 import { useI18n } from "../i18n/index.js";
 import { useNow } from "../hooks/useNow.js";
 import {
@@ -61,6 +61,10 @@ export function SubagentCard({
   const needsClock = hint.kind === "orphaned" && hint.deadlineMs != null;
   const now = useNow(needsClock);
   const riskSummary = lifecycleCollapsedSummary(session, t, locale, now);
+  const hasLifecycleHint = hint.kind !== "none";
+  const hasWaitingReason = Boolean(session.waiting_reason);
+  const hasFloatingAlerts = hasLifecycleHint || hasWaitingReason;
+  const [alertsOpen, setAlertsOpen] = useState(true);
 
   return (
     <details
@@ -114,6 +118,31 @@ export function SubagentCard({
             </p>
           ) : null}
         </div>
+        {hasFloatingAlerts ? (
+          <button
+            type="button"
+            className={`badge subagent-alert-trigger ${riskStates ? "badge-cleanup" : "badge-waiting"}`}
+            data-alert-badge="true"
+            aria-expanded={alertsOpen}
+            title={
+              session.waiting_reason
+                ? t("session.waitingNote", { reason: session.waiting_reason })
+                : riskSummary || clientStateLabel(session.client_state, t)
+            }
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              setAlertsOpen((prev) => !prev);
+            }}
+          >
+            <AlertTriangle aria-hidden="true" size={12} />
+            <span>
+              {hasLifecycleHint
+                ? clientStateLabel(session.client_state, t)
+                : t("activity.waiting")}
+            </span>
+          </button>
+        ) : null}
         <button
           className={`${dangerButton} subagent-close`}
           type="button"
@@ -131,7 +160,19 @@ export function SubagentCard({
       </summary>
       {/* Always keep body mounted so xterm survives collapse without losing stream. */}
       <div className="subagent-body">
-        <SessionLifecycleHint session={session} now={now} />
+        {hasFloatingAlerts && alertsOpen ? (
+          <div
+            className="subagent-floating-alerts"
+            data-floating-alerts="true"
+          >
+            <SessionLifecycleHint session={session} now={now} />
+            {hasWaitingReason ? (
+              <p className="alert alert-warning waiting-note" data-waiting-overlay="true">
+                {t("session.waitingNote", { reason: session.waiting_reason })}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         <div className="meta-grid">
           <MetaField label={t("session.meta.id")} title={session.session}>
             {session.session}
@@ -147,27 +188,26 @@ export function SubagentCard({
           <MetaField label={t("session.meta.client")}>
             {clientStateLabel(session.client_state, t)}
           </MetaField>
-          {session.hook_event ? (
-            <MetaField label={t("session.meta.hook")}>
-              {session.hook_event}
-            </MetaField>
-          ) : null}
-          {session.tool_name ? (
-            <MetaField label={t("session.meta.tool")} title={session.tool_name}>
-              {session.tool_name}
-            </MetaField>
-          ) : null}
-          <MetaField label={t("session.meta.cwd")} title={session.cwd} wide>
-            {session.cwd}
+          <MetaField
+            label={t("session.meta.hook")}
+            title={session.hook_event || undefined}
+          >
+            {session.hook_event || "-"}
+          </MetaField>
+          <MetaField
+            label={t("session.meta.tool")}
+            title={session.tool_name || undefined}
+          >
+            {session.tool_name || "-"}
+          </MetaField>
+          <MetaField
+            label={t("session.meta.cwd")}
+            title={session.cwd || undefined}
+            wide
+          >
+            {session.cwd || "-"}
           </MetaField>
         </div>
-        {session.waiting_reason ? (
-          <p className="alert alert-warning waiting-note">
-            {t("session.waitingNote", { reason: session.waiting_reason })}
-          </p>
-        ) : (
-          <div className="terminal-spacer" />
-        )}
         <Terminal
           id={session.session}
           heightKey={heightKey}

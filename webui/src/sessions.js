@@ -47,6 +47,22 @@ export function groupSessions(sessions, locale = "en") {
     if (!grouped.has(key)) grouped.set(key, []);
     grouped.get(key).push(session);
   }
+  for (const group of grouped.values()) {
+    group.sort((left, right) => {
+      const leftCreated =
+        typeof left.created_at_ms === "number" && Number.isFinite(left.created_at_ms)
+          ? left.created_at_ms
+          : 0;
+      const rightCreated =
+        typeof right.created_at_ms === "number" && Number.isFinite(right.created_at_ms)
+          ? right.created_at_ms
+          : 0;
+      if (leftCreated !== rightCreated) return leftCreated - rightCreated;
+      const a = String(left.session ?? "");
+      const b = String(right.session ?? "");
+      return a < b ? -1 : a > b ? 1 : 0;
+    });
+  }
   return [...grouped.entries()].sort(([, left], [, right]) =>
     String(left[0]?.owner ?? "").localeCompare(
       String(right[0]?.owner ?? ""),

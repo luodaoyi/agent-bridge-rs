@@ -76,3 +76,10 @@
 - **Seen**: 1 (2026-11-27)
 - **Status**: active
 - **Guard**: `webui/src/utils/terminalFilter.test.js`
+
+### 10. WebUI 元数据动态增删换行、Hook 触发分组重排与文档流告警导致终端跳动（Issue #66）
+- **现象**：工具调用触发 `pre_tool_use`/`post_tool_use` 时 `tool_name` 反复出现与清空，`.meta-grid`（`flex-wrap: wrap`）在 1 行与 2 行间来回折行；多个监督者分组因 `hook_at_ms` 与状态切换不断换位；终端上方条件插入 `waiting_reason`、`SessionLifecycleHint` 与页面告警横幅，导致终端位置持续上下跳动。
+- **规则**：分组与组内会话严格按 `(created_at_ms, key/session)` 升序固定，保留手动/自动折叠逻辑但禁止运行中换位；元数据区固定渲染全量 7 槽位（空值占位 `-`）并使用固定轨道 CSS Grid；标题栏与终端顶栏定高且单行省略；瞬态状态与告警统一改为非文档流浮层/徽章。
+- **Seen**: 1 (2026-12-07)
+- **Status**: active
+- **Guard**: `webui/src/components/SubagentCard.test.jsx`, `webui/src/attentionQueue.test.js`, `session::tests::plan_web_events_orders_sessions_deterministically_by_created_at_and_session_id`

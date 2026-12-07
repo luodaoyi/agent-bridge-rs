@@ -15,7 +15,11 @@ impl SessionHost {
             .values()
             .map(|session| Ok((Arc::clone(session), session.state_without_screen()?)))
             .collect::<Result<Vec<_>>>()?;
-        items.sort_by_key(|(_, state)| state.created_at_ms);
+        items.sort_by(|(_, left), (_, right)| {
+            left.created_at_ms
+                .cmp(&right.created_at_ms)
+                .then_with(|| left.session.cmp(&right.session))
+        });
         Ok(items)
     }
 
