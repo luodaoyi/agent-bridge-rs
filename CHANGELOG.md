@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.5 - 2026-12-07
+
 - Eliminated WebUI terminal layout shifts by fixing the 7-slot metadata CSS Grid, locking header/terminal-chrome heights, moving card lifecycle/waiting notices and page alerts into non-flow floating overlays/badges, and pinning supervisor group and tab ordering strictly by creation time while preserving all fold/expand behaviors (Issue #66).
 
 ## 0.9.4 - 2026-11-27
