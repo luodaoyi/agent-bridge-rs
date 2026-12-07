@@ -303,10 +303,12 @@ impl Session {
         host_revision: Arc<HostRevision>,
     ) -> Result<Arc<Self>> {
         let state_dir = if config.worker == WorkerKind::Pi {
-            Some(match config.pi_extension_path.clone() {
-                Some(path) => path,
-                None => worker::ensure_pi_bridge_extension()?,
-            })
+            Some(
+                config
+                    .pi_extension_path
+                    .clone()
+                    .context("Pi worker requires a materialized extension path")?,
+            )
         } else {
             ensure_worker_state_dir_writable(config.worker, &config.cwd, provider_session_id)?
         };

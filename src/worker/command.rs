@@ -228,6 +228,16 @@ pub(crate) fn ensure_pi_bridge_extension_in(dir: &Path) -> Result<PathBuf> {
                 dir.display()
             );
         }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if meta.permissions().mode() & 0o077 != 0 {
+                bail!(
+                    "refusing to write Pi extension bridge into group/world-accessible directory: {}",
+                    dir.display()
+                );
+            }
+        }
     } else {
         fs::create_dir_all(dir).with_context(|| {
             format!("failed to create Pi extension directory {}", dir.display())
