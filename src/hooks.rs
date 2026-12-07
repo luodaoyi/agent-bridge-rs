@@ -140,6 +140,7 @@ fn events_for(worker: WorkerKind) -> &'static [HookSpec] {
     match worker {
         WorkerKind::Grok => &GROK_HOOK_EVENTS,
         WorkerKind::Codex => &CODEX_HOOK_EVENTS,
+        WorkerKind::Pi => &[],
     }
 }
 
@@ -153,7 +154,7 @@ pub(crate) fn run_ingress_fail_open(worker: WorkerKind) {
 
     let env_name = match worker {
         WorkerKind::Grok => GROK_PROVIDER_SESSION_ENV_NAME,
-        WorkerKind::Codex => CODEX_PROVIDER_SESSION_ENV_NAME,
+        WorkerKind::Codex | WorkerKind::Pi => CODEX_PROVIDER_SESSION_ENV_NAME,
     };
     let provider_session_id = env::var(env_name).ok();
     let Some((provider_session_id, event)) =
@@ -470,6 +471,9 @@ pub(crate) fn hook_file_path(worker: WorkerKind) -> Result<PathBuf> {
             env::var_os("HOME"),
             env::var_os("USERPROFILE"),
         ),
+        WorkerKind::Pi => {
+            bail!("Pi Agent uses session-scoped `-e` extensions and does not install global hooks")
+        }
     }
 }
 

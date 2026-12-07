@@ -257,3 +257,49 @@ fn parses_server_run_foreground_command() {
     ));
     assert!(parse_args(vec!["server".into(), "run".into(), "--extra".into()]).is_err());
 }
+
+#[test]
+fn parses_pi_worker_create_doctor_and_internal_hook() {
+    let create = parse_args(vec![
+        "create".into(),
+        "--worker".into(),
+        "pi".into(),
+        "--model".into(),
+        "anthropic/claude-sonnet:high".into(),
+        "--always-approve".into(),
+    ])
+    .unwrap();
+    assert!(matches!(
+        create,
+        Action::Rpc {
+            request: Request::Create {
+                worker: WorkerKind::Pi,
+                model: Some(model),
+                always_approve: true,
+                ..
+            },
+            ..
+        } if model == "anthropic/claude-sonnet:high"
+    ));
+
+    assert!(
+        parse_args(vec![
+            "create".into(),
+            "--worker".into(),
+            "pi".into(),
+            "--sandbox".into(),
+            "workspace-write".into(),
+        ])
+        .is_err()
+    );
+
+    assert!(matches!(
+        parse_args(vec!["doctor".into(), "--worker".into(), "pi".into()]).unwrap(),
+        Action::Doctor(DoctorTarget::Pi)
+    ));
+
+    assert!(matches!(
+        parse_args(vec!["__hook".into(), "--worker".into(), "pi".into()]).unwrap(),
+        Action::InternalHook(WorkerKind::Pi)
+    ));
+}

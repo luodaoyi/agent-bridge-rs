@@ -43,10 +43,11 @@ Reuse the same session for questions, evidence, corrections, and retries on that
    - Run `<bridge> server status` before `list`, `create`, `show`, `read`, `send`, `write`, `resize`, `wait`, `close`, `heartbeat`, `close-client`, `terminal`, or `server ui`.
    - If `server status` reports stopped, run `<bridge> server start` from a writable user context and require a successful `server status` before continuing.
    - Run `<bridge> doctor --worker grok` only when worker availability is uncertain.
-3. Create one focused session per delegated task. **`--worker` is required** (`--worker grok` when delegating from Codex). Flatten `--prompt` to one line (replace CR/LF with spaces).
+3. Create one focused session per delegated task. **`--worker` is required** (`--worker grok` or `--worker pi` when delegating from Codex). Flatten `--prompt` to one line (replace CR/LF with spaces).
 
 ```text
 <bridge> create --worker grok --cwd <absolute-repository-path> --owner "<short-conversation-title>" --prompt "<single-line-delegation-contract>" [--always-approve] [--model <model>]
+<bridge> create --worker pi --cwd <absolute-repository-path> --owner "<short-conversation-title>" --prompt "<single-line-delegation-contract>" [--always-approve] [--model <provider/id[:thinking]>]
 ```
 
 4. Wait for idle and read output:
@@ -67,5 +68,6 @@ Reuse the same session for questions, evidence, corrections, and retries on that
 
 ## Command Rules
 
-- Required `--worker grok|codex` on `create` and creation-mode `terminal`.
-- `AGENT_BRIDGE_ALLOWED_ROOTS`, `AGENT_BRIDGE_CLIENT_LEASE_SECONDS`, `AGENT_BRIDGE_ORPHAN_GRACE_SECONDS`, `AGENT_BRIDGE_WEB_ADDR` govern policy; `GROK_BIN` / `CODEX_BIN` override worker binaries.
+- Required `--worker grok|codex|pi` on `create` and creation-mode `terminal`.
+- `AGENT_BRIDGE_ALLOWED_ROOTS`, `AGENT_BRIDGE_CLIENT_LEASE_SECONDS`, `AGENT_BRIDGE_ORPHAN_GRACE_SECONDS`, `AGENT_BRIDGE_WEB_ADDR` govern policy; `GROK_BIN` / `CODEX_BIN` / `PI_BIN` override worker binaries.
+- `--worker pi` is invoke-only (never touches `~/.pi/` configs) and reminds the user to install Pi Agent locally if `pi` is missing.

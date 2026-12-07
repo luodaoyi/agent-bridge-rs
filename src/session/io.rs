@@ -114,7 +114,7 @@ impl Session {
             data.extend_from_slice(b"\x1b[201~");
             match worker {
                 WorkerKind::Codex => (data, Some((CODEX_PASTE_SUBMIT_DELAY, b"\r".to_vec()))),
-                WorkerKind::Grok => {
+                WorkerKind::Grok | WorkerKind::Pi => {
                     data.push(b'\r');
                     (data, None)
                 }

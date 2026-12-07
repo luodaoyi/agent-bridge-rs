@@ -61,6 +61,11 @@ pub(in crate::session) fn build_windows_launcher_command(
             launcher.env("AGENT_BRIDGE_SESSION_ID", provider_session_id);
             launcher.env("AGENT_BRIDGE_WORKER", WorkerKind::Codex.as_str());
         }
+        WorkerKind::Pi => {
+            launcher.env("AGENT_BRIDGE_SESSION_ID", provider_session_id);
+            launcher.env("AGENT_BRIDGE_WORKER", WorkerKind::Pi.as_str());
+            launcher.env("AGENT_BRIDGE_BIN", launcher.get_argv()[0].clone());
+        }
     }
     launcher.arg("__windows-job-child");
     launcher.arg(&gate.event_name);

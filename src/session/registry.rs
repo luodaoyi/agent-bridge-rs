@@ -275,9 +275,18 @@ impl SessionHost {
         ensure_allowed_root(&cwd)?;
         validate_prompt(prompt.as_deref())?;
         validate_model(model.as_deref())?;
-        if worker == WorkerKind::Grok && (sandbox.is_some() || dangerously_bypass) {
+        if worker != WorkerKind::Codex && (sandbox.is_some() || dangerously_bypass) {
             bail!("--sandbox and --dangerously-bypass are only supported when --worker codex");
         }
+        let bin = resolve_worker_bin(worker);
+        if worker == WorkerKind::Pi && !crate::worker::worker_bin_exists_for_launch(&bin) {
+            bail!("{}", crate::worker::pi_missing_install_hint(&bin));
+        }
+        let pi_extension_path = if worker == WorkerKind::Pi {
+            Some(crate::worker::ensure_pi_bridge_extension()?)
+        } else {
+            None
+        };
 
         let mut registry = self
             .registry
@@ -311,7 +320,7 @@ impl SessionHost {
             &provider_session_id,
             LaunchConfig {
                 worker,
-                bin: resolve_worker_bin(worker),
+                bin,
                 cwd,
                 prompt,
                 model,
@@ -323,6 +332,7 @@ impl SessionHost {
                 client_session_id,
                 client_lease,
                 orphan_policy: self.orphan_policy,
+                pi_extension_path,
             },
             Arc::clone(&self.revision),
         )?;

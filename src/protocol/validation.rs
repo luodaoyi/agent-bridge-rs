@@ -116,7 +116,7 @@ fn validate_request(request: &Request) -> Result<()> {
             if let Some(owner) = owner.as_deref() {
                 validate_owner(owner)?;
             }
-            if *worker == WorkerKind::Grok && (sandbox.is_some() || *dangerously_bypass) {
+            if *worker != WorkerKind::Codex && (sandbox.is_some() || *dangerously_bypass) {
                 bail!("--sandbox and --dangerously-bypass are only supported when --worker codex");
             }
             Ok(())

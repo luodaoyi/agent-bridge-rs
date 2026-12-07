@@ -50,6 +50,13 @@ pub(crate) fn blocked_reason(worker: WorkerKind, screen: &str) -> Option<&'stati
                 None
             }
         }
+        WorkerKind::Pi => {
+            if screen.contains("Trust project") || screen.contains("trust project-local") {
+                Some("pi-trust-prompt")
+            } else {
+                None
+            }
+        }
     }
 }
 
@@ -59,6 +66,11 @@ pub(crate) fn phase_from_title(worker: WorkerKind, title: Option<&str>) -> Optio
     let suffix = match worker {
         WorkerKind::Grok => "grok",
         WorkerKind::Codex => "codex",
+        WorkerKind::Pi => {
+            // Pi sets initial ConPTY title to "pi" before extensions/prompt start;
+            // rely on the session-scoped `-e` hook (`agent_settled` -> Stop) for idle.
+            return title_has_braille_spinner(title).then_some(SessionPhase::Running);
+        }
     };
     let hyphen_suffix = format!(" - {suffix}");
     if title_has_braille_spinner(title)

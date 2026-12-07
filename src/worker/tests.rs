@@ -298,3 +298,66 @@ fn detects_no_daemon_support_from_codex_help_and_injects_flag_for_codex_only() {
         .collect::<Vec<_>>();
     assert!(!grok_argv.contains(&"--no-daemon".to_owned()));
 }
+
+#[test]
+fn builds_pi_command_with_session_extension_and_no_local_state_dir() {
+    assert!(worker_state_dir(WorkerKind::Pi, Path::new("/tmp/repo")).is_none());
+    assert!(
+        pi_missing_install_hint(std::ffi::OsStr::new("pi")).contains("install Pi Agent locally")
+    );
+    assert!(!worker_bin_exists_for_launch(std::ffi::OsStr::new(
+        "/nonexistent/path/to/pi-cli-xyz"
+    )));
+
+    let ext_path = Path::new("/tmp/private/agent-bridge-pi.mjs");
+    let pi_cmd = build_worker_command_with_options(
+        WorkerKind::Pi,
+        &OsString::from("pi"),
+        Path::new("/tmp/repo"),
+        Some("say hi"),
+        Some("openai/gpt-5:high"),
+        true,
+        None,
+        false,
+        "01234567-89ab-4def-8123-456789abcdef",
+        Some(ext_path),
+        false,
+    );
+    let pi_argv = pi_cmd
+        .get_argv()
+        .iter()
+        .map(|item| item.to_string_lossy().into_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(pi_argv[0], "pi");
+    assert!(pi_argv.windows(2).any(|pair| {
+        pair[0] == "--session-id" && pair[1] == "01234567-89ab-4def-8123-456789abcdef"
+    }));
+    assert!(
+        pi_argv
+            .windows(2)
+            .any(|pair| { pair[0] == "-e" && pair[1] == ext_path.to_string_lossy() })
+    );
+    assert!(pi_argv.contains(&"--approve".to_owned()));
+    assert!(
+        pi_argv
+            .windows(2)
+            .any(|pair| pair[0] == "--model" && pair[1] == "openai/gpt-5:high")
+    );
+    assert_eq!(pi_argv.last().map(String::as_str), Some("say hi"));
+    assert_eq!(phase_from_title(WorkerKind::Pi, Some("pi")), None);
+    assert_eq!(
+        phase_from_title(WorkerKind::Pi, Some("⠋ pi")),
+        Some(SessionPhase::Running)
+    );
+
+    let temp_root = std::env::temp_dir().join(format!("ab-pi-ext-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temp_root);
+    let written = ensure_pi_bridge_extension_in(&temp_root).unwrap();
+    assert!(written.is_file());
+    let again = ensure_pi_bridge_extension_in(&temp_root).unwrap();
+    assert_eq!(written, again);
+    let blocked_dir = temp_root.join("blocked-file");
+    std::fs::write(&blocked_dir, b"not-a-dir").unwrap();
+    assert!(ensure_pi_bridge_extension_in(&blocked_dir).is_err());
+    let _ = std::fs::remove_dir_all(&temp_root);
+}

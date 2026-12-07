@@ -13,7 +13,7 @@ use crate::{
     protocol::{CodexSandboxMode, Request, WaitCondition, WorkerKind},
 };
 
-use super::{Action, HooksAction, TerminalOptions};
+use super::{Action, DoctorTarget, HooksAction, TerminalOptions};
 
 pub(super) fn parse_args(arguments: Vec<OsString>) -> Result<Action> {
     let Some(command) = arguments.first().and_then(|value| value.to_str()) else {
@@ -137,7 +137,7 @@ fn parse_doctor(arguments: &[OsString]) -> Result<Action> {
     let options = parse_options(arguments, &["--worker"])?;
     let target = match options.get("--worker") {
         Some(value) => value.parse()?,
-        None => HooksTarget::All,
+        None => DoctorTarget::All,
     };
     Ok(Action::Doctor(target))
 }
@@ -195,7 +195,7 @@ fn parse_create(arguments: &[OsString]) -> Result<Action> {
         .map(|value| value.parse::<CodexSandboxMode>())
         .transpose()?;
     let dangerously_bypass = options.contains_key("--dangerously-bypass");
-    if worker == WorkerKind::Grok && (sandbox.is_some() || dangerously_bypass) {
+    if worker != WorkerKind::Codex && (sandbox.is_some() || dangerously_bypass) {
         bail!("--sandbox and --dangerously-bypass are only supported when --worker codex");
     }
     let cwd = match options.get("--cwd") {
@@ -262,7 +262,9 @@ fn parse_terminal(arguments: &[OsString]) -> Result<Action> {
         .map(|value| value.parse::<CodexSandboxMode>())
         .transpose()?;
     let dangerously_bypass = options.contains_key("--dangerously-bypass");
-    if worker == Some(WorkerKind::Grok) && (sandbox.is_some() || dangerously_bypass) {
+    if matches!(worker, Some(worker) if worker != WorkerKind::Codex)
+        && (sandbox.is_some() || dangerously_bypass)
+    {
         bail!("--sandbox and --dangerously-bypass are only supported when --worker codex");
     }
     Ok(Action::Terminal(TerminalOptions {

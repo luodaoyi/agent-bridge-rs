@@ -116,6 +116,7 @@ struct LaunchConfig {
     client_session_id: Option<String>,
     client_lease: Option<Arc<AtomicU64>>,
     orphan_policy: OrphanPolicy,
+    pi_extension_path: Option<PathBuf>,
 }
 
 /// One item handed to the writer thread. `budget` is the number of admission
@@ -301,8 +302,16 @@ impl Session {
         config: LaunchConfig,
         host_revision: Arc<HostRevision>,
     ) -> Result<Arc<Self>> {
-        let state_dir =
-            ensure_worker_state_dir_writable(config.worker, &config.cwd, provider_session_id)?;
+        let state_dir = if config.worker == WorkerKind::Pi {
+            Some(
+                config
+                    .pi_extension_path
+                    .clone()
+                    .context("Pi worker requires a materialized extension path")?,
+            )
+        } else {
+            ensure_worker_state_dir_writable(config.worker, &config.cwd, provider_session_id)?
+        };
         let pty_system = native_pty_system();
         let pair = pty_system
             .openpty(PtySize {

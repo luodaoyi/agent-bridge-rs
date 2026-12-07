@@ -40,6 +40,7 @@ pub(crate) enum WorkerKind {
     #[default]
     Grok,
     Codex,
+    Pi,
 }
 
 impl WorkerKind {
@@ -47,6 +48,7 @@ impl WorkerKind {
         match self {
             Self::Grok => "grok",
             Self::Codex => "codex",
+            Self::Pi => "pi",
         }
     }
 }
@@ -64,7 +66,8 @@ impl FromStr for WorkerKind {
         match value.trim().to_ascii_lowercase().as_str() {
             "grok" => Ok(Self::Grok),
             "codex" => Ok(Self::Codex),
-            other => bail!("unsupported worker: {other}; expected 'grok' or 'codex'"),
+            "pi" => Ok(Self::Pi),
+            other => bail!("unsupported worker: {other}; expected 'grok', 'codex', or 'pi'"),
         }
     }
 }
