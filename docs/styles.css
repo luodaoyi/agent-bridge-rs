@@ -389,55 +389,156 @@ pre {
   color: var(--text-muted);
 }
 
-/* Interactive 2x3 Matrix */
-.matrix-wrap {
-  display: grid;
-  grid-template-columns: 1fr 1.25fr;
-  gap: 20px;
-  align-items: stretch;
-}
-
-.route-list {
+/* Interactive 2x3 Relationship Graph */
+.matrix-diagram-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 22px;
+  box-shadow: var(--shadow);
   display: flex;
   flex-direction: column;
+  gap: 20px;
+}
+
+.route-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 10px;
 }
 
-.route-btn {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  text-align: left;
-  padding: 14px 16px;
-  border-radius: 12px;
+.route-pill {
   border: 1px solid var(--border);
-  background: var(--bg-card);
-  color: var(--text);
+  background: var(--bg-elev);
+  color: var(--text-soft);
+  border-radius: 999px;
+  padding: 8px 16px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
-  transition: border-color 0.2s, background 0.2s;
+  transition: border-color 0.2s, background 0.2s, color 0.2s, transform 0.15s;
 }
 
-.route-btn strong {
-  font-size: 0.96rem;
-}
-
-.route-btn span {
-  font-size: 0.78rem;
-  color: var(--text-muted);
-}
-
-.route-btn.active,
-.route-btn:hover {
+.route-pill:hover {
   border-color: var(--border-strong);
-  background: color-mix(in srgb, var(--accent) 10%, var(--bg-card));
+  transform: translateY(-1px);
 }
 
-.route-detail {
+.route-pill.active {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.graph-wrap {
+  background: var(--bg-code);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px;
+  overflow-x: auto;
+}
+
+.matrix-svg {
+  width: 100%;
+  min-width: 720px;
+  height: auto;
+  display: block;
+}
+
+.graph-col-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  fill: var(--text-muted);
+}
+
+.graph-edge {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.graph-edge-flow {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-dasharray: 9 7;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.graph-edge-flow.active {
+  opacity: 1;
+  animation: edgeFlow 1.2s linear infinite;
+}
+
+@keyframes edgeFlow {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+
+.graph-node {
+  cursor: pointer;
+}
+
+.node-box {
+  fill: var(--bg-card);
+  stroke: var(--border);
+  stroke-width: 1.5;
+  transition: stroke 0.2s, filter 0.2s;
+}
+
+.hub-box {
+  stroke: var(--border-strong);
+}
+
+.graph-node:hover .node-box,
+.graph-node.active .node-box {
+  stroke: var(--accent);
+  stroke-width: 2.2;
+  filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.28));
+}
+
+.node-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  fill: var(--text);
+}
+
+.node-sub {
+  font-size: 11.5px;
+  fill: var(--text-muted);
+}
+
+.route-detail-bar {
   display: flex;
   flex-direction: column;
+  gap: 14px;
+  padding-top: 4px;
+}
+
+.route-detail-top {
+  display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 16px;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.route-detail-top h3 {
+  margin: 0 0 6px;
+  font-size: 1.08rem;
+}
+
+.route-detail-top p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.92rem;
 }
 
 .route-tags {
@@ -458,12 +559,14 @@ pre {
 
 .code-block {
   margin: 0;
-  padding: 14px 16px;
+  padding: 14px 86px 14px 16px;
   border-radius: 12px;
   background: var(--bg-code);
   border: 1px solid var(--border);
   font-size: 0.83rem;
-  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: visible;
   color: var(--accent);
 }
 

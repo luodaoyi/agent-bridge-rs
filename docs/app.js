@@ -3,6 +3,8 @@
     {
       id: "agy-codex",
       label: "AGY → Codex",
+      supNode: "sup-agy",
+      wrkNode: "wrk-codex",
       badge: "Worktree + Adversarial Review",
       tags: ["Supervisor: Antigravity", "Worker: Codex CLI", "Non-destructive hooks.json"],
       cmd: `agent-bridge create --worker codex --cwd /path/to/worktree --owner "task-1" --prompt "Objective: ..." --always-approve`,
@@ -11,6 +13,8 @@
     {
       id: "agy-grok",
       label: "AGY → Grok",
+      supNode: "sup-agy",
+      wrkNode: "wrk-grok",
       badge: "14 Lifecycle Hooks",
       tags: ["Supervisor: Antigravity", "Worker: Grok Build", "~/.grok/hooks/agent-bridge.json"],
       cmd: `agent-bridge create --worker grok --cwd /path/to/repo --owner "task-2" --prompt "Objective: ..." --always-approve`,
@@ -19,6 +23,8 @@
     {
       id: "agy-pi",
       label: "AGY → Pi",
+      supNode: "sup-agy",
+      wrkNode: "wrk-pi",
       badge: "Zero ~/.pi/ Mutation",
       tags: ["Supervisor: Antigravity", "Worker: Pi Agent", "Private -e extension"],
       cmd: `agent-bridge create --worker pi --cwd /path/to/repo --owner "task-3" --prompt "Objective: ..." --always-approve`,
@@ -27,6 +33,8 @@
     {
       id: "codex-grok",
       label: "Codex → Grok",
+      supNode: "sup-codex",
+      wrkNode: "wrk-grok",
       badge: "CODEX_THREAD_ID Lease",
       tags: ["Supervisor: Codex CLI", "Worker: Grok Build", "close-client cleanup"],
       cmd: `agent-bridge create --worker grok --cwd /path/to/repo --owner "task-4" --prompt "Objective: ..." --always-approve`,
@@ -35,6 +43,8 @@
     {
       id: "codex-pi",
       label: "Codex → Pi",
+      supNode: "sup-codex",
+      wrkNode: "wrk-pi",
       badge: "--model Passthrough",
       tags: ["Supervisor: Codex CLI", "Worker: Pi Agent", "Invoke-only"],
       cmd: `agent-bridge create --worker pi --cwd /path/to/repo --owner "task-5" --prompt "Objective: ..." --always-approve --model provider/id`,
@@ -77,7 +87,7 @@
       p4_t: "Windows 实战级深度加固",
       p4_d: "根治 exebox-* -1073741502、.cmd 参数损坏、PasteBurst 吞回车，内置 Job Object 进程树清理。",
       matrix_title: "交互式 2×3 调度矩阵",
-      matrix_sub: "点击左侧任意调度链路，查看对应监督者职责、Hook 隔离策略与标准启动命令。",
+      matrix_sub: "点击任意产品节点或调度链路，直观查看监督者、PTY 核心与执行器之间的连接关系。",
       route_agy_codex: "Antigravity 负责路线规划、Diff 审计与对抗式挑战打回；Codex 在隔离 Worktree 中编码并自测，无损合并 ~/.codex/hooks.json。",
       route_agy_grok: "Antigravity 负责方案规划与验收门禁，Grok Build 通过 14 类生命周期 Hook 实时回报执行进度。",
       route_agy_pi: "Antigravity 调度 Pi Agent 执行编码任务，通过私有目录 -e 扩展桥接事件，绝不读取或修改 ~/.pi/。",
@@ -143,7 +153,7 @@
       p4_t: "Battle-Tested Windows Hardening",
       p4_d: "Solves exebox-* -1073741502, .cmd metachar bugs, 200ms PasteBurst submit splits, and Job Object cleanup.",
       matrix_title: "Interactive 2×3 Dispatch Matrix",
-      matrix_sub: "Select any route to inspect its supervisor contract, hook hygiene, and launch command.",
+      matrix_sub: "Click any product node or route pill to inspect the supervisor, PTY runtime, and worker connection.",
       route_agy_codex: "Antigravity plans, audits git diffs, and sends adversarial challenges; Codex edits & tests in an isolated worktree with non-destructive ~/.codex/hooks.json merge.",
       route_agy_grok: "Antigravity plans and gates work while Grok Build reports live progress across 14 lifecycle hook events.",
       route_agy_pi: "Antigravity dispatches Pi Agent via a private -e extension in agent-bridge's runtime dir — zero reads or writes to ~/.pi/.",
@@ -209,7 +219,7 @@
       p4_t: "Windows 實戰級深度加固",
       p4_d: "根治 exebox-* -1073741502、.cmd 參數損壞、PasteBurst 吞回車與 Job Object 進程樹清理。",
       matrix_title: "互動式 2×3 調度矩陣",
-      matrix_sub: "點擊左側任一調度鏈路，檢視監督者職責、Hook 隔離策略與標準啟動命令。",
+      matrix_sub: "點擊任一產品節點或調度鏈路，直觀檢視監督者、PTY 核心與執行器之間的連線關係。",
       route_agy_codex: "Antigravity 負責路線規劃、Diff 審計與對抗式挑戰；Codex 在隔離 Worktree 中編碼並自測，無損合併 ~/.codex/hooks.json。",
       route_agy_grok: "Antigravity 負責方案規劃與驗收門禁，Grok Build 透過 14 類生命週期 Hook 即時回報進度。",
       route_agy_pi: "Antigravity 調度 Pi Agent 執行任務，透過私有目錄 -e 擴展橋接事件，絕不讀寫 ~/.pi/。",
@@ -275,7 +285,7 @@
       p4_t: "Windows 徹底強化",
       p4_d: "exebox-* -1073741502、.cmd 引数破損、PasteBurst 問題を解決し Job Object で確実に回収。",
       matrix_title: "インタラクティブ 2×3 ディスパッチ・マトリクス",
-      matrix_sub: "各ルートを選択して、監督役の役割・フック分離・起動コマンドを確認できます。",
+      matrix_sub: "製品ノードやルートをクリックして、監督役・PTY ハブ・ワーカー間の接続を確認できます。",
       route_agy_codex: "Antigravity が設計と差分レビューを担当し、Codex が隔離ワークツリーで実装・テストを実行します。",
       route_agy_grok: "Antigravity が計画とゲートを担い、Grok Build が 14 種類のフックで進捗を通知します。",
       route_agy_pi: "Antigravity から Pi Agent を呼び出し、~/.pi/ には一切触れず専用 -e 拡張で連携します。",
@@ -341,7 +351,7 @@
       p4_t: "Windows 실전 하드닝",
       p4_d: "exebox-* -1073741502, .cmd 인자 깨짐, PasteBurst 문제를 해결하고 Job Object로 프로세스 트리를 정리합니다.",
       matrix_title: "인터랙티브 2×3 디스패치 매트릭스",
-      matrix_sub: "각 경로를 클릭하여 감독자 역할, 훅 격리 전략 및 실행 명령을 확인하세요.",
+      matrix_sub: "제품 노드나 경로를 클릭하여 감독자, PTY 허브, 워커 간의 연결 관계를 확인하세요.",
       route_agy_codex: "Antigravity가 설계와 Diff 검증을 맡고, Codex가 격리된 워크트리에서 구현 및 테스트를 수행합니다.",
       route_agy_grok: "Antigravity가 계획과 게이트를 담당하고 Grok Build가 14개 라이프사이클 훅으로 진행 상황을 보고합니다.",
       route_agy_pi: "Antigravity가 ~/.pi/ 수정 없이 전용 -e 확장으로 Pi Agent를 호출합니다.",
@@ -432,8 +442,18 @@
   function renderRouteDetail() {
     const route = ROUTES.find((r) => r.id === currentRouteId) || ROUTES[0];
     const dict = I18N[currentLang];
-    document.querySelectorAll(".route-btn").forEach((btn) => {
+    document.querySelectorAll(".route-pill").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.route === route.id);
+    });
+    document.querySelectorAll("#matrix-graph .graph-node").forEach((node) => {
+      const id = node.getAttribute("data-node");
+      node.classList.toggle("active", id === "hub" || id === route.supNode || id === route.wrkNode);
+    });
+    document.querySelectorAll("#matrix-graph .graph-edge-flow").forEach((edge) => {
+      edge.classList.toggle(
+        "active",
+        edge.id === `edge-${route.supNode}` || edge.id === `edge-${route.wrkNode}`
+      );
     });
     const titleEl = document.getElementById("route-title");
     const descEl = document.getElementById("route-desc");
@@ -493,18 +513,40 @@
   }
 
   document.addEventListener("DOMContentLoaded", () => {
-    const routeList = document.getElementById("route-list");
-    if (routeList) {
-      routeList.innerHTML = ROUTES.map(
-        (r) => `<button type="button" class="route-btn" data-route="${r.id}"><strong>${r.label}</strong><span>${r.badge}</span></button>`
+    const routePills = document.getElementById("route-pills");
+    if (routePills) {
+      routePills.innerHTML = ROUTES.map(
+        (r) => `<button type="button" class="route-pill" data-route="${r.id}">${r.label}</button>`
       ).join("");
-      routeList.addEventListener("click", (e) => {
-        const btn = e.target.closest(".route-btn");
+      routePills.addEventListener("click", (e) => {
+        const btn = e.target.closest(".route-pill");
         if (!btn) return;
         currentRouteId = btn.dataset.route;
         renderRouteDetail();
       });
     }
+
+    document.getElementById("matrix-graph")?.addEventListener("click", (e) => {
+      const nodeEl = e.target.closest("[data-node]");
+      if (!nodeEl) return;
+      const nodeId = nodeEl.getAttribute("data-node");
+      const current = ROUTES.find((r) => r.id === currentRouteId) || ROUTES[0];
+      if (nodeId === "sup-agy" || nodeId === "sup-codex") {
+        const match = ROUTES.find((r) => r.supNode === nodeId && r.wrkNode === current.wrkNode)
+          || ROUTES.find((r) => r.supNode === nodeId);
+        if (match) {
+          currentRouteId = match.id;
+          renderRouteDetail();
+        }
+      } else if (nodeId.startsWith("wrk-")) {
+        const match = ROUTES.find((r) => r.supNode === current.supNode && r.wrkNode === nodeId)
+          || ROUTES.find((r) => r.wrkNode === nodeId);
+        if (match) {
+          currentRouteId = match.id;
+          renderRouteDetail();
+        }
+      }
+    });
 
     document.getElementById("lang-select")?.addEventListener("change", (e) => applyLang(e.target.value));
     document.getElementById("theme-toggle")?.addEventListener("click", () => {
