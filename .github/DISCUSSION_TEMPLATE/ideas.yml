@@ -1,0 +1,28 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        💡 **Share an Idea (English or 简体中文)**
+        `agent-bridge-rs` focuses on being a lightweight, local-first PTY runtime for the bounded 2×3 matrix (`AGY / Codex → Codex / Grok / Pi`) — without becoming a cloud service, database, or Git worktree manager. Ideas for UX, WebUI, TUI, hooks, diagnostics, and workflows are very welcome!
+
+        💡 **提出新想法或建议（支持中文或英文）**
+        `agent-bridge-rs` 定位为轻量的本地优先 PTY 运行时（服务有界 2×3 调度矩阵，不扩展为云端服务、数据库或 Git/Worktree 管理器）。非常欢迎关于交互体验、WebUI、桌面端、Hooks、诊断与工作流的建议！
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case / 痛点与使用场景
+      description: What workflow friction or missing capability are you running into? (中文 / English)
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Idea / 建议方案
+      description: How would you like it to work?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or References / 备选方案或参考 (Optional)
+      description: Any workarounds, screenshots, or related tools for reference.

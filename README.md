@@ -25,6 +25,7 @@
   <a href="#-architecture--23-dispatch-matrix">Architecture</a> ·
   <a href="#%EF%B8%8F-webui--native-takeover-preview">WebUI</a> ·
   <a href="#-faq">FAQ</a> ·
+  <a href="https://github.com/luodaoyi/agent-bridge-rs/discussions">Discussions</a> ·
   <a href="https://luodaoyi.github.io/agent-bridge-rs/">Official Website</a>
 </p>
 
@@ -35,6 +36,7 @@
   <a href="https://github.com/luodaoyi/agent-bridge-rs/releases/latest"><img alt="Latest Release" src="https://img.shields.io/github/v/release/luodaoyi/agent-bridge-rs?display_name=tag&sort=semver&color=blue" /></a>
   <a href="https://github.com/luodaoyi/agent-bridge-rs/releases"><img alt="Release Downloads" src="https://img.shields.io/github/downloads/luodaoyi/agent-bridge-rs/total?label=downloads&color=success" /></a>
   <a href="https://github.com/luodaoyi/agent-bridge-rs/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/luodaoyi/agent-bridge-rs?style=flat" /></a>
+  <a href="https://github.com/luodaoyi/agent-bridge-rs/discussions"><img alt="Discussions" src="https://img.shields.io/github/discussions/luodaoyi/agent-bridge-rs?label=discussions&color=8b5cf6" /></a>
   <a href="https://github.com/luodaoyi/agent-bridge-rs/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/luodaoyi/agent-bridge-rs?color=informational" /></a>
 </p>
 

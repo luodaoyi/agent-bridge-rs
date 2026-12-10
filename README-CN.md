@@ -25,6 +25,7 @@
   <a href="#-系统架构与-23-调度矩阵">系统架构</a> ·
   <a href="#%EF%B8%8F-webui-与原生终端预览">界面预览</a> ·
   <a href="#-常见问题-faq">常见问题</a> ·
+  <a href="https://github.com/luodaoyi/agent-bridge-rs/discussions">社区论坛</a> ·
   <a href="https://luodaoyi.github.io/agent-bridge-rs/">官方网站</a>
 </p>
 
@@ -35,6 +36,7 @@
   <a href="https://github.com/luodaoyi/agent-bridge-rs/releases/latest"><img alt="Latest Release" src="https://img.shields.io/github/v/release/luodaoyi/agent-bridge-rs?display_name=tag&sort=semver&color=blue" /></a>
   <a href="https://github.com/luodaoyi/agent-bridge-rs/releases"><img alt="Release Downloads" src="https://img.shields.io/github/downloads/luodaoyi/agent-bridge-rs/total?label=downloads&color=success" /></a>
   <a href="https://github.com/luodaoyi/agent-bridge-rs/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/luodaoyi/agent-bridge-rs?style=flat" /></a>
+  <a href="https://github.com/luodaoyi/agent-bridge-rs/discussions"><img alt="社区论坛" src="https://img.shields.io/github/discussions/luodaoyi/agent-bridge-rs?label=%E7%A4%BE%E5%8C%BA%E8%AE%BA%E5%9D%9B&color=8b5cf6" /></a>
   <a href="https://github.com/luodaoyi/agent-bridge-rs/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/luodaoyi/agent-bridge-rs?color=informational" /></a>
 </p>
 

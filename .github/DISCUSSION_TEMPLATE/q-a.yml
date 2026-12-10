@@ -1,0 +1,54 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        💬 **Ask in English or 简体中文!**
+        Both languages are welcome here. Before posting, please check the pinned **Getting Started & Troubleshooting Guide**, and remember to remove any API keys or tokens from logs.
+
+        💬 **支持中文或英文提问！**
+        欢迎直接使用简体中文或 English 发帖。提问前建议先看一眼置顶的《新手上手与常见排查指南》，发帖前请注意脱敏（不要粘贴 API Key 或 Token）。
+  - type: dropdown
+    id: os
+    attributes:
+      label: OS & Architecture / 操作系统与架构
+      options:
+        - Windows (x64 / arm64)
+        - macOS (Apple Silicon / Intel)
+        - Linux (x64 / arm64)
+        - Other / 其他
+    validations:
+      required: true
+  - type: dropdown
+    id: route
+    attributes:
+      label: Supervisor → Worker Route / 调度路由
+      options:
+        - AGY → Codex
+        - AGY → Grok
+        - AGY → Pi
+        - Codex → Grok
+        - Codex → Pi
+        - WebUI / Native Terminal / Install
+        - Other / 其他
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: agent-bridge Version / 版本
+      description: Run `agent-bridge --version` to check.
+      placeholder: e.g. agent-bridge 0.x.y
+  - type: textarea
+    id: question
+    attributes:
+      label: Question / 问题描述
+      description: Describe what you tried, what you expected, and what happened instead. (中文 / English)
+      placeholder: What happened? / 遇到了什么问题？你期望的行为是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`agent-bridge doctor --worker all` Output / 诊断输出 (Optional)"
+      description: Paste sanitized `agent-bridge doctor --worker all` output or relevant logs if available.
+      render: shell

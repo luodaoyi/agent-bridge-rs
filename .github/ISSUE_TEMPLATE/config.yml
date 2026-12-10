@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
+  - name: 💬 Q&A & Usage Help / 问答与使用求助
+    url: https://github.com/luodaoyi/agent-bridge-rs/discussions/categories/q-a
+    about: Ask usage, install, or troubleshooting questions in English or 简体中文. / 安装、使用与排查求助请到论坛 Q&A 区。
+  - name: 💡 Ideas & Community Discussions / 想法建议与社区论坛
+    url: https://github.com/luodaoyi/agent-bridge-rs/discussions
+    about: Share ideas, workflows, and feedback with the community. / 早期想法、工作流展示与综合讨论请前往 Discussions。
   - name: Security Vulnerability Report
     url: https://github.com/luodaoyi/agent-bridge-rs/security/advisories/new
     about: Please report security issues privately instead of opening a public issue.

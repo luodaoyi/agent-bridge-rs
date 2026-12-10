@@ -1,0 +1,16 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        💬 **General Discussion (English or 简体中文)**
+        Chat about anything related to `agent-bridge-rs` and multi-agent CLI workflows — in English or 简体中文.
+
+        💬 **综合讨论区（支持中文或英文）**
+        欢迎用简体中文或 English 畅聊任何与 `agent-bridge-rs` 及多 Agent CLI 协作相关的话题。
+  - type: textarea
+    id: topic
+    attributes:
+      label: Topic / 讨论内容
+      description: What's on your mind? / 想聊点什么？
+    validations:
+      required: true

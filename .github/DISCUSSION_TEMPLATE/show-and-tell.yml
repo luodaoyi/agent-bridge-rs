@@ -1,0 +1,32 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        🙌 **Show and Tell (English or 简体中文)**
+        Share how you use `agent-bridge-rs` in real projects — multi-agent workflows, prompt patterns, WebUI/egui takeover tips, or screenshots!
+
+        🙌 **玩法与配置展示（支持中文或英文）**
+        欢迎晒出你在实际项目中的用法：多 Agent 协作流、提示词模板、WebUI/桌面端接管技巧或运行截图！
+  - type: dropdown
+    id: route
+    attributes:
+      label: Supervisor → Worker Route / 调度路由
+      options:
+        - AGY → Codex
+        - AGY → Grok
+        - AGY → Pi
+        - Codex → Grok
+        - Codex → Pi
+        - Multiple / 多种组合
+  - type: textarea
+    id: showcase
+    attributes:
+      label: What did you build or set up? / 分享你的玩法或配置
+      description: Tell the community about your setup, workflow, or results. (中文 / English)
+    validations:
+      required: true
+  - type: textarea
+    id: links
+    attributes:
+      label: Tips, Links, or Screenshots / 心得、链接或截图 (Optional)
+      description: Drop any helpful snippets, repos, or drag-and-drop screenshots here.
