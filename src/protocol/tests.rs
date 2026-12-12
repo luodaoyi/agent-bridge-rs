@@ -528,6 +528,7 @@ mod tests {
                 cols: 120,
                 screen_ansi_base64: BASE64.encode(b"screen"),
                 last_cursor: 12,
+                progress_revision: 0,
                 last_output_at_ms: Some(15),
                 created_at_ms: 20,
                 updated_at_ms: 10,
@@ -549,6 +550,9 @@ mod tests {
                 condition: WaitCondition::TuiIdle,
                 satisfied: true,
                 timed_out: true,
+                stalled: false,
+                progress_revision: 0,
+                runtime_restarted: None,
                 phase: SessionPhase::Idle,
                 exit_code: None,
                 blocked_reason: None,
@@ -584,6 +588,7 @@ mod tests {
             cols: 120,
             screen_ansi_base64: BASE64.encode(b"ansi"),
             last_cursor: 7,
+            progress_revision: 0,
             last_output_at_ms: None,
             created_at_ms: 1,
             updated_at_ms: 1,
@@ -669,5 +674,81 @@ mod tests {
             },
         };
         assert!(decode_request(&encode_frame(&invalid).unwrap()).is_err());
+    }
+
+    #[test]
+    fn wait_result_round_trips_stall_and_restart_fields_with_forward_compat() {
+        let envelope = ResponseEnvelope::success(
+            "r-wait",
+            ResponseResult::Wait(WaitResult {
+                session: "gbt-1".to_owned(),
+                condition: WaitCondition::TuiIdle,
+                satisfied: false,
+                timed_out: true,
+                stalled: true,
+                progress_revision: 42,
+                runtime_restarted: Some(true),
+                phase: SessionPhase::Running,
+                exit_code: None,
+                blocked_reason: None,
+            }),
+        );
+        let encoded = encode_frame(&envelope).unwrap();
+        assert_eq!(decode_response(&encoded).unwrap(), envelope);
+
+        let with_extra = serde_json::json!({
+            "id": "r-wait-extra",
+            "ok": true,
+            "result": {
+                "type": "wait",
+                "value": {
+                    "session": "gbt-1",
+                    "condition": "exit",
+                    "satisfied": false,
+                    "timed_out": true,
+                    "stalled": true,
+                    "progress_revision": 7,
+                    "runtime_restarted": true,
+                    "phase": "running",
+                    "future_field": "ignored"
+                }
+            }
+        });
+        let parsed: ResponseEnvelope = serde_json::from_value(with_extra).unwrap();
+        assert!(matches!(
+            parsed.result,
+            Some(ResponseResult::Wait(WaitResult {
+                stalled: true,
+                progress_revision: 7,
+                runtime_restarted: Some(true),
+                ..
+            }))
+        ));
+
+        let legacy_wait = serde_json::json!({
+            "id": "r-wait-legacy",
+            "ok": true,
+            "result": {
+                "type": "wait",
+                "value": {
+                    "session": "gbt-1",
+                    "condition": "tui_idle",
+                    "satisfied": true,
+                    "timed_out": false,
+                    "phase": "idle",
+                    "exit_code": null
+                }
+            }
+        });
+        let parsed_legacy: ResponseEnvelope = serde_json::from_value(legacy_wait).unwrap();
+        assert!(matches!(
+            parsed_legacy.result,
+            Some(ResponseResult::Wait(WaitResult {
+                stalled: false,
+                progress_revision: 0,
+                runtime_restarted: None,
+                ..
+            }))
+        ));
     }
 }

@@ -1,4 +1,5 @@
 mod parse;
+mod wait;
 
 #[cfg(test)]
 mod tests;
@@ -19,7 +20,8 @@ use crate::{
     hooks::{self, HooksTarget},
     install::{self, InstallTarget},
     protocol::{
-        CodexSandboxMode, Request, ResponseEnvelope, ResponseResult, ServerInfo, WorkerKind,
+        CodexSandboxMode, Request, ResponseEnvelope, ResponseResult, ServerInfo, WaitCondition,
+        WorkerKind,
     },
     server, terminal_gui, transport, tui, worker,
 };
@@ -62,10 +64,22 @@ impl std::str::FromStr for DoctorTarget {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum WaitTimeoutPolicy {
+    StallMs(u64),
+    WallMs(u64),
+    NoTimeout,
+}
+
 enum Action {
     Rpc {
         request: Request,
         auto_start: bool,
+    },
+    Wait {
+        session: String,
+        condition: WaitCondition,
+        policy: WaitTimeoutPolicy,
     },
     Terminal(TerminalOptions),
     Hooks {
@@ -114,6 +128,15 @@ fn run() -> Result<i32> {
                 Request::Create { .. } => create_session(request)?,
                 _ => transport::call(request, auto_start)?,
             };
+            write_json(&response)?;
+            Ok(if response.ok { 0 } else { 1 })
+        }
+        Action::Wait {
+            session,
+            condition,
+            policy,
+        } => {
+            let response = wait::execute_wait(&session, condition, policy)?;
             write_json(&response)?;
             Ok(if response.ok { 0 } else { 1 })
         }
@@ -408,7 +431,7 @@ fn doctor(target: DoctorTarget) -> Result<i32> {
 
 fn print_help() {
     println!(
-        "agent-bridge {}\n\nUSAGE:\n  agent-bridge ui                                   # 打开中文 TUI 安装配置界面\n  agent-bridge install [--target all|codex|agy]     # 部署 Codex Skill / AGY Plugin 与 Hooks\n  agent-bridge status install                       # 显示安装状态（JSON）\n  agent-bridge uninstall [--target all|codex|agy]   # 移除 agent-bridge Hooks 配置\n  agent-bridge hooks install|status|uninstall [--worker all|grok|codex]\n  agent-bridge server start|run|status|restart|stop|ui\n  agent-bridge create --worker grok|codex|pi [--cwd <path>] [--prompt <text>] [--model <model>] [--owner <title>] [--always-approve] [--sandbox read-only|workspace-write|danger-full-access] [--dangerously-bypass]\n  agent-bridge list\n  agent-bridge heartbeat\n  agent-bridge close-client                         # 兼容别名: close-codex\n  agent-bridge show --session <handle>\n  agent-bridge read --session <handle> [--cursor <n>] [--limit <bytes>] [--wait-ms <n>]\n  agent-bridge send --session <handle> (--text <text> | --interrupt)\n  agent-bridge write --session <handle> --data-base64 <base64>\n  agent-bridge resize --session <handle> --cols <n> --rows <n>\n  agent-bridge wait --session <handle> --for tui-idle|exit [--timeout-ms <n>]\n  agent-bridge close --session <handle>\n  agent-bridge terminal --session <handle>\n  agent-bridge terminal --worker grok|codex|pi [--cwd <path>] [--prompt <text>] [--model <model>] [--owner <title>] [--always-approve] [--sandbox ...] [--dangerously-bypass]\n  agent-bridge doctor [--worker all|grok|codex|pi]\n\nNPM GLOBAL 安装：\n  pnpm add -g agent-bridge-rs@latest\n  agent-bridge                        # 自动打开 TUI\n\n支持双宿主（Codex / Antigravity）与三执行器（Grok Build / Codex CLI / Pi Agent）。`create` 与创建态 `terminal` 必须显式指定 `--worker grok|codex|pi`。RPC 自动识别 CODEX_THREAD_ID / CODEX_SESSION_ID / ANTIGRAVITY_CONVERSATION_ID 租约；`close-client`（别名 `close-codex`）只关闭当前宿主会话派生的子进程。默认 WebUI 端口 127.0.0.1:47654。",
+        "agent-bridge {}\n\nUSAGE:\n  agent-bridge ui                                   # 打开中文 TUI 安装配置界面\n  agent-bridge install [--target all|codex|agy]     # 部署 Codex Skill / AGY Plugin 与 Hooks\n  agent-bridge status install                       # 显示安装状态（JSON）\n  agent-bridge uninstall [--target all|codex|agy]   # 移除 agent-bridge Hooks 配置\n  agent-bridge hooks install|status|uninstall [--worker all|grok|codex]\n  agent-bridge server start|run|status|restart|stop|ui\n  agent-bridge create --worker grok|codex|pi [--cwd <path>] [--prompt <text>] [--model <model>] [--owner <title>] [--always-approve] [--sandbox read-only|workspace-write|danger-full-access] [--dangerously-bypass]\n  agent-bridge list\n  agent-bridge heartbeat\n  agent-bridge close-client                         # 兼容别名: close-codex\n  agent-bridge show --session <handle>\n  agent-bridge read --session <handle> [--cursor <n>] [--limit <bytes>] [--wait-ms <n>]\n  agent-bridge send --session <handle> (--text <text> | --interrupt)\n  agent-bridge write --session <handle> --data-base64 <base64>\n  agent-bridge resize --session <handle> --cols <n> --rows <n>\n  agent-bridge wait --session <handle> --for tui-idle|exit [--stall-timeout-ms <n> | --timeout-ms <n> | --no-timeout]\n  agent-bridge close --session <handle>\n  agent-bridge terminal --session <handle>\n  agent-bridge terminal --worker grok|codex|pi [--cwd <path>] [--prompt <text>] [--model <model>] [--owner <title>] [--always-approve] [--sandbox ...] [--dangerously-bypass]\n  agent-bridge doctor [--worker all|grok|codex|pi]\n\nNPM GLOBAL 安装：\n  pnpm add -g agent-bridge-rs@latest\n  agent-bridge                        # 自动打开 TUI\n\n支持双宿主（Codex / Antigravity）与三执行器（Grok Build / Codex CLI / Pi Agent）。`create` 与创建态 `terminal` 必须显式指定 `--worker grok|codex|pi`。RPC 自动识别 CODEX_THREAD_ID / CODEX_SESSION_ID / ANTIGRAVITY_CONVERSATION_ID 租约；`close-client`（别名 `close-codex`）只关闭当前宿主会话派生的子进程。默认 WebUI 端口 127.0.0.1:47654。",
         env!("CARGO_PKG_VERSION")
     );
 }

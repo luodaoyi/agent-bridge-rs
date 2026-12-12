@@ -194,7 +194,11 @@ impl Session {
             Ok(()) => {
                 let now = now_millis();
                 if starts_turn {
+                    let prev_rev = inner.progress_revision;
                     set_phase(&mut inner, SessionPhase::Running, now);
+                    if inner.progress_revision == prev_rev {
+                        inner.progress_revision = inner.progress_revision.saturating_add(1);
+                    }
                     inner.hook.activity = HookActivity::Working;
                     inner.hook.tool_name = None;
                     inner.hook.waiting_reason = None;
@@ -283,6 +287,9 @@ impl Session {
             self.shutdown.load(Ordering::Acquire),
         );
         set_phase(&mut inner, phase, now);
+        if !data.is_empty() {
+            inner.progress_revision = inner.progress_revision.saturating_add(1);
+        }
         inner.last_output_at_ms = Some(now);
         inner.updated_at_ms = now;
         inner.chunks.push_back(OutputChunk { start, data });

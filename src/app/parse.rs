@@ -13,7 +13,10 @@ use crate::{
     protocol::{CodexSandboxMode, Request, WaitCondition, WorkerKind},
 };
 
-use super::{Action, DoctorTarget, HooksAction, TerminalOptions};
+use super::{
+    Action, DoctorTarget, HooksAction, TerminalOptions, WaitTimeoutPolicy,
+    wait::DEFAULT_STALL_TIMEOUT_MS,
+};
 
 pub(super) fn parse_args(arguments: Vec<OsString>) -> Result<Action> {
     let Some(command) = arguments.first().and_then(|value| value.to_str()) else {
@@ -351,20 +354,48 @@ fn parse_resize(arguments: &[OsString]) -> Result<Action> {
 }
 
 fn parse_wait(arguments: &[OsString]) -> Result<Action> {
-    let options = parse_options(arguments, &["--session", "--for", "--timeout-ms"])?;
+    let options = parse_options(
+        arguments,
+        &[
+            "--session",
+            "--for",
+            "--stall-timeout-ms",
+            "--timeout-ms",
+            "--no-timeout",
+        ],
+    )?;
     let condition = match required(&options, "--for")? {
         "tui-idle" => WaitCondition::TuiIdle,
         "exit" => WaitCondition::Exit,
         value => bail!("unsupported wait condition: {value}"),
     };
-    rpc(
-        Request::Wait {
-            session: required(&options, "--session")?.to_owned(),
-            for_condition: condition,
-            timeout_ms: parse_number(&options, "--timeout-ms")?,
-        },
-        true,
-    )
+    let has_no_timeout = options.contains_key("--no-timeout");
+    let stall_ms = parse_number::<u64>(&options, "--stall-timeout-ms")?;
+    let wall_ms = parse_number::<u64>(&options, "--timeout-ms")?;
+    let mode_count = usize::from(has_no_timeout)
+        + usize::from(stall_ms.is_some())
+        + usize::from(wall_ms.is_some());
+    if mode_count > 1 {
+        bail!("--stall-timeout-ms, --timeout-ms, and --no-timeout are mutually exclusive");
+    }
+    if stall_ms == Some(0) {
+        bail!("--stall-timeout-ms must be at least 1");
+    }
+    if wall_ms == Some(0) {
+        bail!("--timeout-ms must be at least 1");
+    }
+    let policy = if has_no_timeout {
+        WaitTimeoutPolicy::NoTimeout
+    } else if let Some(ms) = wall_ms {
+        WaitTimeoutPolicy::WallMs(ms)
+    } else {
+        WaitTimeoutPolicy::StallMs(stall_ms.unwrap_or(DEFAULT_STALL_TIMEOUT_MS))
+    };
+    Ok(Action::Wait {
+        session: required(&options, "--session")?.to_owned(),
+        condition,
+        policy,
+    })
 }
 
 fn rpc(request: Request, auto_start: bool) -> Result<Action> {
@@ -389,7 +420,7 @@ fn parse_options(arguments: &[OsString], allowed: &[&str]) -> Result<BTreeMap<St
         }
         if matches!(
             name,
-            "--always-approve" | "--dangerously-bypass" | "--interrupt"
+            "--always-approve" | "--dangerously-bypass" | "--interrupt" | "--no-timeout"
         ) {
             options.insert(name.to_owned(), String::new());
             index += 1;

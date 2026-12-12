@@ -53,13 +53,11 @@ fn parses_wait_and_interrupt_commands() {
     .unwrap();
     assert!(matches!(
         action,
-        Action::Rpc {
-            request: Request::Wait {
-                for_condition: WaitCondition::TuiIdle,
-                ..
-            },
-            ..
-        }
+        Action::Wait {
+            session,
+            condition: WaitCondition::TuiIdle,
+            policy: WaitTimeoutPolicy::StallMs(wait::DEFAULT_STALL_TIMEOUT_MS),
+        } if session == "gbt-1"
     ));
 
     let action = parse_args(vec![
@@ -327,5 +325,612 @@ fn parses_pi_worker_create_doctor_and_internal_hook() {
     assert!(matches!(
         parse_args(vec!["__hook".into(), "--worker".into(), "pi".into()]).unwrap(),
         Action::InternalHook(WorkerKind::Pi)
+    ));
+}
+
+#[test]
+fn parse_wait_supports_stall_wall_no_timeout_and_rejects_invalid_combinations() {
+    assert!(matches!(
+        parse_args(vec![
+            "wait".into(),
+            "--session".into(),
+            "gbt-1".into(),
+            "--for".into(),
+            "exit".into(),
+            "--stall-timeout-ms".into(),
+            "45000".into(),
+        ])
+        .unwrap(),
+        Action::Wait {
+            condition: WaitCondition::Exit,
+            policy: WaitTimeoutPolicy::StallMs(45_000),
+            ..
+        }
+    ));
+
+    assert!(matches!(
+        parse_args(vec![
+            "wait".into(),
+            "--session".into(),
+            "gbt-1".into(),
+            "--for".into(),
+            "tui-idle".into(),
+            "--timeout-ms".into(),
+            "15000".into(),
+        ])
+        .unwrap(),
+        Action::Wait {
+            condition: WaitCondition::TuiIdle,
+            policy: WaitTimeoutPolicy::WallMs(15_000),
+            ..
+        }
+    ));
+
+    assert!(matches!(
+        parse_args(vec![
+            "wait".into(),
+            "--session".into(),
+            "gbt-1".into(),
+            "--for".into(),
+            "tui-idle".into(),
+            "--no-timeout".into(),
+        ])
+        .unwrap(),
+        Action::Wait {
+            condition: WaitCondition::TuiIdle,
+            policy: WaitTimeoutPolicy::NoTimeout,
+            ..
+        }
+    ));
+
+    assert!(
+        parse_args(vec![
+            "wait".into(),
+            "--session".into(),
+            "gbt-1".into(),
+            "--for".into(),
+            "tui-idle".into(),
+            "--stall-timeout-ms".into(),
+            "0".into(),
+        ])
+        .is_err()
+    );
+    assert!(
+        parse_args(vec![
+            "wait".into(),
+            "--session".into(),
+            "gbt-1".into(),
+            "--for".into(),
+            "tui-idle".into(),
+            "--timeout-ms".into(),
+            "0".into(),
+        ])
+        .is_err()
+    );
+    assert!(
+        parse_args(vec![
+            "wait".into(),
+            "--session".into(),
+            "gbt-1".into(),
+            "--for".into(),
+            "tui-idle".into(),
+            "--no-timeout".into(),
+            "--stall-timeout-ms".into(),
+            "1000".into(),
+        ])
+        .is_err()
+    );
+    assert!(
+        parse_args(vec![
+            "wait".into(),
+            "--session".into(),
+            "gbt-1".into(),
+            "--for".into(),
+            "tui-idle".into(),
+            "--timeout-ms".into(),
+            "1000".into(),
+            "--stall-timeout-ms".into(),
+            "1000".into(),
+        ])
+        .is_err()
+    );
+}
+
+fn mock_server_info(instance_id: &str, process_id: u32, started_at_ms: u64) -> ServerInfo {
+    ServerInfo {
+        version: "0.10.0".to_owned(),
+        instance_id: instance_id.to_owned(),
+        executable_path: None,
+        installed_version: None,
+        upgrade_available: false,
+        process_id,
+        started_at_ms,
+        active_sessions: 1,
+        web_url: None,
+        stopping: false,
+        hook_diagnostics: None,
+    }
+}
+
+fn mock_session_state(progress_revision: u64) -> crate::protocol::SessionState {
+    crate::protocol::SessionState {
+        session: "gbt-1".to_owned(),
+        worker: WorkerKind::Codex,
+        client_kind: None,
+        owner: None,
+        client_session_id: None,
+        client_state: crate::protocol::ClientLeaseState::Connected,
+        client_lease_ms: Some(600_000),
+        orphan_grace_ms: Some(1_800_000),
+        client_last_seen_at_ms: Some(1),
+        orphaned_at_ms: None,
+        auto_close_at_ms: None,
+        phase: crate::protocol::SessionPhase::Running,
+        title: None,
+        cwd: "/tmp".to_owned(),
+        model: None,
+        always_approve: false,
+        sandbox: None,
+        dangerously_bypass: false,
+        process_id: None,
+        screen: None,
+        rows: 36,
+        cols: 120,
+        screen_ansi_base64: String::new(),
+        last_cursor: 0,
+        progress_revision,
+        last_output_at_ms: None,
+        created_at_ms: 1,
+        updated_at_ms: 1,
+        exit_code: None,
+        error: None,
+        activity: crate::protocol::HookActivity::Working,
+        hook_event: None,
+        hook_at_ms: None,
+        tool_name: None,
+        waiting_reason: None,
+    }
+}
+
+#[test]
+fn execute_wait_fires_stall_timeout_when_progress_revision_does_not_advance() {
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+
+    let base = Instant::now();
+    let clock = Cell::new(base);
+    let slices = Cell::new(0_usize);
+
+    let resp = wait::execute_wait_with(
+        "gbt-1",
+        WaitCondition::TuiIdle,
+        WaitTimeoutPolicy::StallMs(60_000),
+        |req, _auto| match req {
+            Request::ServerStatus => Ok(ResponseEnvelope::success(
+                "s",
+                ResponseResult::ServerInfo(mock_server_info("inst-1", 10, 100)),
+            )),
+            Request::Show { .. } => Ok(ResponseEnvelope::success(
+                "sh",
+                ResponseResult::Session(Box::new(mock_session_state(5))),
+            )),
+            Request::Wait { timeout_ms, .. } => {
+                assert_eq!(timeout_ms, Some(30_000));
+                slices.set(slices.get() + 1);
+                clock.set(clock.get() + Duration::from_millis(30_000));
+                Ok(ResponseEnvelope::success(
+                    "w",
+                    ResponseResult::Wait(crate::protocol::WaitResult {
+                        session: "gbt-1".to_owned(),
+                        condition: WaitCondition::TuiIdle,
+                        satisfied: false,
+                        timed_out: true,
+                        stalled: false,
+                        progress_revision: 5,
+                        runtime_restarted: None,
+                        phase: crate::protocol::SessionPhase::Running,
+                        exit_code: None,
+                        blocked_reason: None,
+                    }),
+                ))
+            }
+            other => panic!("unexpected request: {other:?}"),
+        },
+        || clock.get(),
+    )
+    .unwrap();
+
+    assert_eq!(slices.get(), 2);
+    assert!(matches!(
+        resp.result,
+        Some(ResponseResult::Wait(crate::protocol::WaitResult {
+            satisfied: false,
+            timed_out: true,
+            stalled: true,
+            progress_revision: 5,
+            ..
+        }))
+    ));
+}
+
+#[test]
+fn execute_wait_resets_stall_clock_when_progress_revision_advances() {
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+
+    let base = Instant::now();
+    let clock = Cell::new(base);
+    let slices = Cell::new(0_usize);
+
+    let resp = wait::execute_wait_with(
+        "gbt-1",
+        WaitCondition::TuiIdle,
+        WaitTimeoutPolicy::StallMs(50_000),
+        |req, _auto| match req {
+            Request::ServerStatus => Ok(ResponseEnvelope::success(
+                "s",
+                ResponseResult::ServerInfo(mock_server_info("inst-1", 10, 100)),
+            )),
+            Request::Show { .. } => Ok(ResponseEnvelope::success(
+                "sh",
+                ResponseResult::Session(Box::new(mock_session_state(1))),
+            )),
+            Request::Wait { .. } => {
+                let n = slices.get() + 1;
+                slices.set(n);
+                clock.set(clock.get() + Duration::from_millis(30_000));
+                if n <= 2 {
+                    Ok(ResponseEnvelope::success(
+                        "w",
+                        ResponseResult::Wait(crate::protocol::WaitResult {
+                            session: "gbt-1".to_owned(),
+                            condition: WaitCondition::TuiIdle,
+                            satisfied: false,
+                            timed_out: true,
+                            stalled: false,
+                            progress_revision: 1 + n as u64,
+                            runtime_restarted: None,
+                            phase: crate::protocol::SessionPhase::Running,
+                            exit_code: None,
+                            blocked_reason: None,
+                        }),
+                    ))
+                } else {
+                    Ok(ResponseEnvelope::success(
+                        "w",
+                        ResponseResult::Wait(crate::protocol::WaitResult {
+                            session: "gbt-1".to_owned(),
+                            condition: WaitCondition::TuiIdle,
+                            satisfied: true,
+                            timed_out: false,
+                            stalled: false,
+                            progress_revision: 4,
+                            runtime_restarted: None,
+                            phase: crate::protocol::SessionPhase::Idle,
+                            exit_code: None,
+                            blocked_reason: None,
+                        }),
+                    ))
+                }
+            }
+            other => panic!("unexpected request: {other:?}"),
+        },
+        || clock.get(),
+    )
+    .unwrap();
+
+    assert_eq!(slices.get(), 3);
+    assert!(matches!(
+        resp.result,
+        Some(ResponseResult::Wait(crate::protocol::WaitResult {
+            satisfied: true,
+            timed_out: false,
+            stalled: false,
+            progress_revision: 4,
+            ..
+        }))
+    ));
+}
+
+#[test]
+fn execute_wait_no_timeout_continues_beyond_default_stall_limit() {
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+
+    let base = Instant::now();
+    let clock = Cell::new(base);
+    let slices = Cell::new(0_usize);
+
+    let resp = wait::execute_wait_with(
+        "gbt-1",
+        WaitCondition::Exit,
+        WaitTimeoutPolicy::NoTimeout,
+        |req, _auto| match req {
+            Request::ServerStatus => Ok(ResponseEnvelope::success(
+                "s",
+                ResponseResult::ServerInfo(mock_server_info("inst-1", 10, 100)),
+            )),
+            Request::Show { .. } => Ok(ResponseEnvelope::success(
+                "sh",
+                ResponseResult::Session(Box::new(mock_session_state(1))),
+            )),
+            Request::Wait { timeout_ms, .. } => {
+                assert_eq!(timeout_ms, Some(30_000));
+                let n = slices.get() + 1;
+                slices.set(n);
+                clock.set(clock.get() + Duration::from_millis(30_000));
+                let done = n == 12;
+                Ok(ResponseEnvelope::success(
+                    "w",
+                    ResponseResult::Wait(crate::protocol::WaitResult {
+                        session: "gbt-1".to_owned(),
+                        condition: WaitCondition::Exit,
+                        satisfied: done,
+                        timed_out: !done,
+                        stalled: false,
+                        progress_revision: 1,
+                        runtime_restarted: None,
+                        phase: if done {
+                            crate::protocol::SessionPhase::Exited
+                        } else {
+                            crate::protocol::SessionPhase::Running
+                        },
+                        exit_code: if done { Some(0) } else { None },
+                        blocked_reason: None,
+                    }),
+                ))
+            }
+            other => panic!("unexpected request: {other:?}"),
+        },
+        || clock.get(),
+    )
+    .unwrap();
+
+    assert_eq!(slices.get(), 12);
+    assert!(matches!(
+        resp.result,
+        Some(ResponseResult::Wait(crate::protocol::WaitResult {
+            satisfied: true,
+            exit_code: Some(0),
+            ..
+        }))
+    ));
+}
+
+#[test]
+fn execute_wait_reports_runtime_restarted_when_runtime_changes_mid_wait() {
+    use std::cell::Cell;
+    use std::time::Instant;
+
+    let status_calls = Cell::new(0_usize);
+    let resp = wait::execute_wait_with(
+        "gbt-1",
+        WaitCondition::TuiIdle,
+        WaitTimeoutPolicy::NoTimeout,
+        |req, _auto| match req {
+            Request::ServerStatus => {
+                let n = status_calls.get() + 1;
+                status_calls.set(n);
+                let id = if n == 1 { "inst-old" } else { "inst-new" };
+                Ok(ResponseEnvelope::success(
+                    "s",
+                    ResponseResult::ServerInfo(mock_server_info(id, 10 + n as u32, 100)),
+                ))
+            }
+            Request::Show { .. } => Ok(ResponseEnvelope::success(
+                "sh",
+                ResponseResult::Session(Box::new(mock_session_state(9))),
+            )),
+            Request::Wait { .. } => bail!("broken pipe during runtime restart"),
+            other => panic!("unexpected request: {other:?}"),
+        },
+        Instant::now,
+    )
+    .unwrap();
+
+    assert!(matches!(
+        resp.result,
+        Some(ResponseResult::Wait(crate::protocol::WaitResult {
+            satisfied: false,
+            timed_out: false,
+            stalled: false,
+            progress_revision: 9,
+            runtime_restarted: Some(true),
+            ..
+        }))
+    ));
+}
+
+#[test]
+fn execute_wait_reports_runtime_restarted_when_wait_fails_on_new_runtime_instance() {
+    use std::cell::Cell;
+    use std::time::Instant;
+
+    let status_calls = Cell::new(0_usize);
+    let resp = wait::execute_wait_with(
+        "gbt-1",
+        WaitCondition::TuiIdle,
+        WaitTimeoutPolicy::NoTimeout,
+        |req, _auto| match req {
+            Request::ServerStatus => {
+                let n = status_calls.get() + 1;
+                status_calls.set(n);
+                let id = if n == 1 { "inst-old" } else { "inst-new" };
+                Ok(ResponseEnvelope::success(
+                    "s",
+                    ResponseResult::ServerInfo(mock_server_info(id, 10 + n as u32, 100)),
+                ))
+            }
+            Request::Show { .. } => Ok(ResponseEnvelope::success(
+                "sh",
+                ResponseResult::Session(Box::new(mock_session_state(11))),
+            )),
+            Request::Wait { .. } => Ok(ResponseEnvelope::failure(
+                "w",
+                "request_failed",
+                "session not found: gbt-1",
+            )),
+            other => panic!("unexpected request: {other:?}"),
+        },
+        Instant::now,
+    )
+    .unwrap();
+
+    assert!(resp.ok);
+    assert!(matches!(
+        resp.result,
+        Some(ResponseResult::Wait(crate::protocol::WaitResult {
+            satisfied: false,
+            timed_out: false,
+            stalled: false,
+            progress_revision: 11,
+            runtime_restarted: Some(true),
+            ..
+        }))
+    ));
+}
+
+#[test]
+fn execute_wait_fires_wall_timeout_even_when_progress_revision_advances() {
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+
+    let base = Instant::now();
+    let clock = Cell::new(base);
+    let slices = Cell::new(0_usize);
+
+    let resp = wait::execute_wait_with(
+        "gbt-1",
+        WaitCondition::TuiIdle,
+        WaitTimeoutPolicy::WallMs(50_000),
+        |req, _auto| match req {
+            Request::ServerStatus => Ok(ResponseEnvelope::success(
+                "s",
+                ResponseResult::ServerInfo(mock_server_info("inst-1", 10, 100)),
+            )),
+            Request::Show { .. } => Ok(ResponseEnvelope::success(
+                "sh",
+                ResponseResult::Session(Box::new(mock_session_state(1))),
+            )),
+            Request::Wait { .. } => {
+                let n = slices.get() + 1;
+                slices.set(n);
+                clock.set(clock.get() + Duration::from_millis(30_000));
+                Ok(ResponseEnvelope::success(
+                    "w",
+                    ResponseResult::Wait(crate::protocol::WaitResult {
+                        session: "gbt-1".to_owned(),
+                        condition: WaitCondition::TuiIdle,
+                        satisfied: false,
+                        timed_out: true,
+                        stalled: false,
+                        progress_revision: 1 + n as u64,
+                        runtime_restarted: None,
+                        phase: crate::protocol::SessionPhase::Running,
+                        exit_code: None,
+                        blocked_reason: None,
+                    }),
+                ))
+            }
+            other => panic!("unexpected request: {other:?}"),
+        },
+        || clock.get(),
+    )
+    .unwrap();
+
+    assert_eq!(slices.get(), 2);
+    assert!(matches!(
+        resp.result,
+        Some(ResponseResult::Wait(crate::protocol::WaitResult {
+            satisfied: false,
+            timed_out: true,
+            stalled: false,
+            progress_revision: 3,
+            runtime_restarted: None,
+            ..
+        }))
+    ));
+}
+
+#[test]
+fn execute_wait_propagates_error_when_runtime_dies_without_restarting() {
+    use std::time::Instant;
+
+    let err = wait::execute_wait_with(
+        "gbt-1",
+        WaitCondition::TuiIdle,
+        WaitTimeoutPolicy::NoTimeout,
+        |req, _auto| match req {
+            Request::ServerStatus if _auto => Ok(ResponseEnvelope::success(
+                "s",
+                ResponseResult::ServerInfo(mock_server_info("inst-1", 10, 100)),
+            )),
+            Request::ServerStatus => bail!("connection refused"),
+            Request::Show { .. } => Ok(ResponseEnvelope::success(
+                "sh",
+                ResponseResult::Session(Box::new(mock_session_state(4))),
+            )),
+            Request::Wait { .. } => bail!("broken pipe"),
+            other => panic!("unexpected request: {other:?}"),
+        },
+        Instant::now,
+    )
+    .unwrap_err();
+
+    assert!(err.to_string().contains("broken pipe"));
+}
+
+#[test]
+fn execute_wait_returns_immediately_on_non_timeout_early_server_result() {
+    use std::cell::Cell;
+    use std::time::Instant;
+
+    let slices = Cell::new(0_usize);
+    let resp = wait::execute_wait_with(
+        "gbt-1",
+        WaitCondition::TuiIdle,
+        WaitTimeoutPolicy::NoTimeout,
+        |req, _auto| match req {
+            Request::ServerStatus => Ok(ResponseEnvelope::success(
+                "s",
+                ResponseResult::ServerInfo(mock_server_info("inst-1", 10, 100)),
+            )),
+            Request::Show { .. } => Ok(ResponseEnvelope::success(
+                "sh",
+                ResponseResult::Session(Box::new(mock_session_state(2))),
+            )),
+            Request::Wait { .. } => {
+                slices.set(slices.get() + 1);
+                Ok(ResponseEnvelope::success(
+                    "w",
+                    ResponseResult::Wait(crate::protocol::WaitResult {
+                        session: "gbt-1".to_owned(),
+                        condition: WaitCondition::TuiIdle,
+                        satisfied: false,
+                        timed_out: false,
+                        stalled: false,
+                        progress_revision: 2,
+                        runtime_restarted: None,
+                        phase: crate::protocol::SessionPhase::Stopped,
+                        exit_code: None,
+                        blocked_reason: None,
+                    }),
+                ))
+            }
+            other => panic!("unexpected request: {other:?}"),
+        },
+        Instant::now,
+    )
+    .unwrap();
+
+    assert_eq!(slices.get(), 1);
+    assert!(matches!(
+        resp.result,
+        Some(ResponseResult::Wait(crate::protocol::WaitResult {
+            satisfied: false,
+            timed_out: false,
+            phase: crate::protocol::SessionPhase::Stopped,
+            ..
+        }))
     ));
 }

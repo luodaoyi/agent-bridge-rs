@@ -4,6 +4,7 @@ pub(super) fn set_phase(inner: &mut SessionInner, phase: SessionPhase, now: u64)
     if inner.phase != phase {
         inner.phase = phase;
         inner.phase_changed_at_ms = now;
+        inner.progress_revision = inner.progress_revision.saturating_add(1);
     }
 }
 

@@ -262,6 +262,7 @@ fn test_session_with_revision(phase: SessionPhase, host_revision: Arc<HostRevisi
             chunks: VecDeque::new(),
             transcript_bytes: 0,
             next_cursor: 0,
+            progress_revision: 0,
             last_output_at_ms: None,
             process_done: terminal,
             reader_done: terminal,
@@ -3453,4 +3454,36 @@ fn plan_web_events_orders_sessions_deterministically_by_created_at_and_session_i
         .map(|s| s.session.as_str())
         .collect();
     assert_eq!(ordered_ids, vec!["gbt-a", "gbt-b", "gbt-c"]);
+}
+
+#[test]
+fn progress_revision_advances_on_output_phase_change_and_hook_events() {
+    let session = test_session(SessionPhase::Running);
+    assert_eq!(session.state().unwrap().progress_revision, 0);
+
+    session.append_output(Vec::new());
+    assert_eq!(session.state().unwrap().progress_revision, 0);
+
+    session.append_output(b"hello".to_vec());
+    assert_eq!(session.state().unwrap().progress_revision, 1);
+
+    {
+        let mut inner = session.inner.lock().unwrap();
+        state::set_phase(&mut inner, SessionPhase::Idle, 10);
+        assert_eq!(inner.progress_revision, 2);
+        state::set_phase(&mut inner, SessionPhase::Idle, 11);
+        assert_eq!(inner.progress_revision, 2);
+    }
+
+    session
+        .apply_hook_event(HookEvent {
+            kind: HookEventKind::PreToolUse,
+            cwd: None,
+            tool_name: Some("Bash".to_owned()),
+            message: None,
+            notification_type: None,
+            level: None,
+        })
+        .unwrap();
+    assert_eq!(session.state().unwrap().progress_revision, 4);
 }
