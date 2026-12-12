@@ -5,7 +5,7 @@
 ## 职责与边界
 
 - [src/hooks.rs](../../src/hooks.rs)：管理 Grok（14 事件、`AGENT_BRIDGE_HOOK_PROTOCOL="5"`）与 Codex（8 事件）的 Hook 注册、状态巡检、安全卸载及 `__hook` 标准输入事件解析转发。
-- [src/install.rs](../../src/install.rs)：根据目标（`all` / `codex` / `agy`）将单份全局二进制部署到 `AGENT_BRIDGE_HOME/bin/`（默认 `~/.agent-bridge/bin/`），分发轻量化 Codex Skill（`~/.agents/skills/agent-bridge/`）、Antigravity 原生插件（`~/.gemini/config/plugins/agent-bridge/`）及双 Worker Hooks，并执行字节级幂等更新比较（同时清理旧版宿主目录内的二进制副本）。
+- [src/install.rs](../../src/install.rs)：根据目标（`all` / `codex` / `agy`）将单份全局二进制部署到 `AGENT_BRIDGE_HOME/bin/`（默认 `~/.agent-bridge/bin/`），分发轻量化 Codex Skill（`~/.agents/skills/agent-bridge/`）、Antigravity 原生插件（`~/.gemini/config/plugins/agent-bridge/`）及双 Worker Hooks，并执行字节级幂等更新比较（若检测到旧版宿主目录内的二进制副本，仅在 `status install` 中报告而不擅自删除）。
 
 ## 核心不变量
 

@@ -26,7 +26,7 @@
    agent-bridge install
    ```
 
-   `agent-bridge install` writes the new binary to `~/.agent-bridge/bin/`, updates `~/.agents/skills/agent-bridge/` and `~/.gemini/config/plugins/agent-bridge/` without leaving stale host-local binaries behind, and merges hooks without touching your existing third-party hooks (such as `rtk hook codex`).
+   `agent-bridge install` writes the new binary to `~/.agent-bridge/bin/`, updates `~/.agents/skills/agent-bridge/` and `~/.gemini/config/plugins/agent-bridge/`, and merges hooks without touching your existing third-party hooks (such as `rtk hook codex`). Existing host-local legacy binaries (if any) are preserved rather than auto-deleted and are reported by `agent-bridge status install`.
 
 3. **Upgrade the persistent Runtime safely**:
    - If **no workers are running**, the next CLI call (or `agent-bridge server start`) automatically brings up the new Runtime version.
@@ -45,4 +45,4 @@
 
 ## Cleaning Up Old Host-Local Binaries
 
-`agent-bridge install` stops deploying binaries into `~/.agents/skills/agent-bridge/bin/` and `~/.gemini/config/plugins/agent-bridge/bin/` and removes legacy host-local binary copies during install. If you previously pinned a `<skill-dir>/bin/<platform>/agent-bridge` path in any custom agent prompt or script, replace it with `agent-bridge` directly.
+`agent-bridge install` stops deploying new binaries into `~/.agents/skills/agent-bridge/bin/` and `~/.gemini/config/plugins/agent-bridge/bin/`, while preserving any pre-existing host-local executables and listing them in `agent-bridge status install` (`legacy_binaries`). Once any custom scripts or pinned callers have switched to `agent-bridge` (or `~/.agent-bridge/bin/`), you can delete those legacy `bin/` subdirectories manually.

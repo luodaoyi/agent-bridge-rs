@@ -69,9 +69,9 @@ Use `--target codex` or `--target agy` if you only want to deploy one host.
 ## 4. Clean Uninstall
 
 ```bash
-agent-bridge uninstall          # removes both Codex and AGY hooks/guards/manifests
+agent-bridge uninstall          # removes managed hooks for both Codex and AGY
 agent-bridge uninstall --target codex
 agent-bridge uninstall --target agy
 ```
 
-`agent-bridge uninstall` removes only `agent-bridge`-managed hooks and host manifests and preserves unrelated user hooks (such as `rtk hook codex`).
+`agent-bridge uninstall` removes only `agent-bridge`-managed hook entries and preserves unrelated user hooks (such as `rtk hook codex`). If you also want to remove the installed host skill/plugin directories and global binary, delete `~/.agents/skills/agent-bridge/`, `~/.gemini/config/plugins/agent-bridge/`, and `~/.agent-bridge/` manually.
