@@ -209,6 +209,9 @@ fn denies_attached_shell_payloads_and_escaped_wrappers() {
         "find . -exec codex exec hi +",
         "find . -name '*.txt' -exec echo {} \\; -execdir codex exec hi \\;",
         "echo $(echo ')' ; codex exec hi)",
+        "$(echo codex) exec hi",
+        "`echo codex` exec hi",
+        "exec -a foo codex exec hi",
     ] {
         assert!(
             matches!(analyze_command(cmd, 0), GuardDecision::Deny(_)),

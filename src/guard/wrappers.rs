@@ -9,10 +9,17 @@ pub(super) struct WrapperSpec {
 pub(super) const WRAPPER_SPECS: &[WrapperSpec] = &[
     WrapperSpec {
         names: &[
-            "nohup", "command", "exec", "if", "then", "elif", "else", "fi", "do", "done", "while",
-            "until", "setsid", "busybox",
+            "nohup", "command", "if", "then", "elif", "else", "fi", "do", "done", "while", "until",
+            "setsid", "busybox",
         ],
         value_flags: &[],
+        command_flags: &[],
+        positional_skips: 0,
+        skip_unless: &[],
+    },
+    WrapperSpec {
+        names: &["exec"],
+        value_flags: &["-a"],
         command_flags: &[],
         positional_skips: 0,
         skip_unless: &[],

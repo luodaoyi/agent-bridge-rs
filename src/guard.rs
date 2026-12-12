@@ -226,6 +226,9 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
             index += redir_skip;
             continue;
         }
+        if token.starts_with("$(") || token.starts_with('`') {
+            return GuardDecision::Deny(DENY_REASON.to_owned());
+        }
         let cmd = resolved_command_name(token);
         if let Some(spec) = wrappers::find_wrapper_spec(&cmd) {
             if let Some(decision) = check_wrapper_command_flags(&tokens[index + 1..], spec, depth) {
