@@ -63,6 +63,8 @@ fn blocks_direct_codex_invocations_across_wrappers_and_paths() {
         "timeout -s KILL 5 codex exec hi",
         "eval 'codex exec hi'",
         "env -S 'codex exec hi'",
+        "env -S'codex exec hi'",
+        "env --split-string 'codex exec hi'",
         "& \"C:\\tools\\codex.exe\" exec hi",
         "echo $(codex exec hi)",
         "echo \"it's $(codex exec hi)\"",

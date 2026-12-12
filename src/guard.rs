@@ -283,14 +283,17 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
                     index += 1;
                     break;
                 }
-                if let Some(split_cmd) = arg.strip_prefix("--split-string=") {
+                if let Some(split_cmd) = arg
+                    .strip_prefix("--split-string=")
+                    .or_else(|| arg.strip_prefix("-S").filter(|s| !s.is_empty()))
+                {
                     if let GuardDecision::Deny(reason) = analyze_command(split_cmd, depth + 1) {
                         return GuardDecision::Deny(reason);
                     }
                     index += 1;
                     continue;
                 }
-                if arg == "-S" {
+                if arg == "-S" || arg == "--split-string" {
                     if let Some(split_cmd) = tokens.get(index + 1)
                         && let GuardDecision::Deny(reason) = analyze_command(split_cmd, depth + 1)
                     {
