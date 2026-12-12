@@ -104,10 +104,6 @@ pub(super) struct SessionRegistry {
 }
 
 impl SessionRegistry {
-    fn idle_for_upgrade(&self) -> bool {
-        self.accepting && self.sessions.is_empty()
-    }
-
     fn remove_session(&mut self, handle: &str, session: &Arc<Session>) -> bool {
         if !self
             .sessions
@@ -405,20 +401,12 @@ impl SessionHost {
         self.get(handle)?.wait(condition, timeout_ms)
     }
 
-    pub(crate) fn is_idle_for_upgrade(&self) -> Result<bool> {
-        let registry = self
-            .registry
-            .lock()
-            .map_err(|_| anyhow::anyhow!("session registry lock was poisoned"))?;
-        Ok(registry.idle_for_upgrade())
-    }
-
     pub(crate) fn stop_accepting(&self, if_idle: bool) -> Result<bool> {
         let mut registry = self
             .registry
             .lock()
             .map_err(|_| anyhow::anyhow!("session registry lock was poisoned"))?;
-        if !registry.accepting || (if_idle && !registry.idle_for_upgrade()) {
+        if !registry.accepting || (if_idle && !registry.sessions.is_empty()) {
             return Ok(false);
         }
         registry.accepting = false;

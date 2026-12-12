@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Prefer the installed global Runtime on demand, report its instance and installed version through `server status` and `GET /api/server`, and request an upgrade on `server start` or `create` only when the CLI is newer and the session registry is empty. Explicit `server restart` and same-origin WebUI restarts close existing sessions. Windows reports when the host denies job breakaway (Issue #78).
+- Prefer the installed global Runtime on demand and report its instance and installed version through `server status` and `GET /api/server`. `server start` and `create` upgrade an idle runtime when the installed binary is newer. They compare the CLI version only if the installed version is unavailable. Explicit `server restart` and same-origin WebUI restarts close existing sessions. Windows reports when the host denies job breakaway (Issue #78).
 
 - Unified single global binary installation under `~/.agent-bridge/bin/` (and versioned staged copies under `~/.agent-bridge/versions/`) via `AGENT_BRIDGE_HOME`, kept `~/.agents/skills/agent-bridge/` and `~/.gemini/config/plugins/agent-bridge/` as thin host integrations without binary copies, pointed Grok and Codex hooks to the single global binary, reported legacy host-local binaries in `status install`, and preserved stdin forwarding in `bin/cli.js` for `__hook` and `__guard` (Issue #75).
 

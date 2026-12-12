@@ -371,7 +371,6 @@ pub(crate) struct HookDiagnostics {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct ServerInfo {
     pub(crate) version: String,
     #[serde(default)]

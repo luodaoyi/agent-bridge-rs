@@ -18,7 +18,9 @@ use serde::Serialize;
 use crate::{
     hooks::{self, HooksTarget},
     install::{self, InstallTarget},
-    protocol::{CodexSandboxMode, Request, ResponseEnvelope, ResponseResult, WorkerKind},
+    protocol::{
+        CodexSandboxMode, Request, ResponseEnvelope, ResponseResult, ServerInfo, WorkerKind,
+    },
     server, terminal_gui, transport, tui, worker,
 };
 
@@ -188,13 +190,21 @@ fn run() -> Result<i32> {
     }
 }
 
+fn should_upgrade_runtime(info: &ServerInfo) -> bool {
+    if info.installed_version.is_some() {
+        info.upgrade_available
+    } else {
+        crate::version_check::newer_runtime_version(env!("CARGO_PKG_VERSION"), &info.version)
+    }
+}
+
 fn start_runtime() -> Result<ResponseEnvelope> {
     let status = transport::call(Request::ServerStatus, true)?;
     let Some(ResponseResult::ServerInfo(info)) = &status.result else {
         ensure_success(&status)?;
         bail!("runtime returned an unexpected status response");
     };
-    if !crate::version_check::newer_runtime_version(env!("CARGO_PKG_VERSION"), &info.version) {
+    if !should_upgrade_runtime(info) {
         return Ok(status);
     }
     let restart = transport::call(Request::ServerRestart { if_idle: true }, false);

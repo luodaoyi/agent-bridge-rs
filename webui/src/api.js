@@ -148,7 +148,11 @@ export async function getServerInfo({ timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
       cache: "no-store",
       signal: timeout.signal,
     });
-    if (!response.ok) throw new Error(await responseError(response));
+    if (!response.ok) {
+      const error = new Error(await responseError(response));
+      error.status = response.status;
+      throw error;
+    }
     return await parseJson(response);
   } finally {
     timeout.clear();

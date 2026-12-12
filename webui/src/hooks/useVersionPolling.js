@@ -16,7 +16,11 @@ export function useVersionPolling() {
       const nextServer = await getServerInfo();
       setServerInfo(nextServer);
       return nextServer;
-    } catch {
+    } catch (error) {
+      if (error?.status !== 404) {
+        console.warn("server status check failed:", error);
+      }
+      setServerInfo(null);
       return null;
     }
   }, []);
@@ -35,8 +39,11 @@ export function useVersionPolling() {
       try {
         const nextServer = await getServerInfo();
         if (!cancelled) setServerInfo(nextServer);
-      } catch {
-        // Older servers or mocked tests may not implement /api/server.
+      } catch (error) {
+        if (error?.status !== 404) {
+          console.warn("server status check failed:", error);
+        }
+        if (!cancelled) setServerInfo(null);
       }
       if (!cancelled) {
         timer = window.setTimeout(loadVersion, VERSION_POLL_MS);

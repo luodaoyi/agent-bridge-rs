@@ -2,6 +2,29 @@ use super::*;
 use crate::protocol::WaitCondition;
 
 #[test]
+fn idle_upgrade_prefers_the_installed_binary_over_the_cli() -> Result<()> {
+    let mut info: ServerInfo = serde_json::from_value(serde_json::json!({
+        "version": "0.0.1",
+        "process_id": 1,
+        "started_at_ms": 0,
+        "active_sessions": 0,
+        "stopping": false,
+        "future_field": true
+    }))?;
+    assert!(should_upgrade_runtime(&info));
+    info.installed_version = Some(info.version.clone());
+    assert!(!should_upgrade_runtime(&info));
+
+    info.version = env!("CARGO_PKG_VERSION").to_owned();
+    info.installed_version = Some("99.0.0".to_owned());
+    info.upgrade_available = true;
+    assert!(should_upgrade_runtime(&info));
+    info.installed_version = None;
+    assert!(!should_upgrade_runtime(&info));
+    Ok(())
+}
+
+#[test]
 fn parses_wait_and_interrupt_commands() {
     assert!(matches!(
         parse_args(vec!["heartbeat".into()]).unwrap(),

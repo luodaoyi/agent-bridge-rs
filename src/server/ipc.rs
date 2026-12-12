@@ -103,8 +103,7 @@ fn dispatch(
     let result = match request {
         Request::ServerStatus => ResponseResult::ServerInfo(state.server_info()),
         Request::ServerRestart { if_idle } => {
-            let accepted = (!if_idle || state.host.is_idle_for_upgrade()?)
-                && state.host.stop_accepting(if_idle)?;
+            let accepted = state.host.stop_accepting(if_idle)?;
             return Ok((ResponseResult::Accepted { accepted }, accepted));
         }
         Request::ServerStop => {
