@@ -59,6 +59,9 @@ fn blocks_direct_codex_invocations_across_wrappers_and_paths() {
         "nohup -- codex exec hi",
         "command -- codex exec hi",
         "exec -- codex exec hi",
+        r"co\dex exec hi",
+        "/usr/bin/co\\dex exec hi",
+        "eval eval eval eval eval eval eval eval codex exec hi",
     ];
     for cmd in blocked {
         assert!(
@@ -131,4 +134,17 @@ fn ignores_non_command_tools_and_malformed_or_empty_stdin() {
 fn dry_run_checks_pass_for_both_hosts() {
     assert!(dry_run_check(GuardHost::Agy));
     assert!(dry_run_check(GuardHost::Codex));
+}
+
+#[test]
+fn read_bounded_stdin_flags_oversized_payloads_for_deny() {
+    let exact = vec![b'a'; MAX_STDIN_BYTES];
+    let (buf, truncated) = read_bounded_stdin(exact.as_slice());
+    assert!(!truncated);
+    assert_eq!(buf.len(), MAX_STDIN_BYTES);
+
+    let over = vec![b'a'; MAX_STDIN_BYTES + 10];
+    let (buf, truncated) = read_bounded_stdin(over.as_slice());
+    assert!(truncated);
+    assert_eq!(buf.len(), MAX_STDIN_BYTES);
 }

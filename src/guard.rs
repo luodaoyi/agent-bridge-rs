@@ -52,8 +52,12 @@ pub(crate) enum GuardDecision {
 }
 
 pub(crate) fn run_guard(host: GuardHost) -> Result<i32> {
-    let bytes = read_bounded_stdin(io::stdin().lock());
-    let decision = evaluate_payload(host, &bytes);
+    let (bytes, truncated) = read_bounded_stdin(io::stdin().lock());
+    let decision = if truncated {
+        GuardDecision::Deny(DENY_REASON.to_owned())
+    } else {
+        evaluate_payload(host, &bytes)
+    };
     match (host, decision) {
         (GuardHost::Agy, GuardDecision::Allow) => {
             println!("{}", json!({ "decision": "allow" }));
@@ -102,18 +106,26 @@ pub(crate) fn dry_run_check(host: GuardHost) -> bool {
         && evaluate_payload(host, version_payload) == GuardDecision::Allow
 }
 
-fn read_bounded_stdin(mut reader: impl Read) -> Vec<u8> {
+fn read_bounded_stdin(mut reader: impl Read) -> (Vec<u8>, bool) {
     let mut buffer = Vec::new();
     let mut chunk = [0_u8; 4096];
-    while buffer.len() < MAX_STDIN_BYTES {
-        let remaining = MAX_STDIN_BYTES - buffer.len();
+    let mut truncated = false;
+    while buffer.len() <= MAX_STDIN_BYTES {
+        let remaining = (MAX_STDIN_BYTES + 1) - buffer.len();
         let to_read = chunk.len().min(remaining);
         match reader.read(&mut chunk[..to_read]) {
             Ok(0) | Err(_) => break,
-            Ok(read) => buffer.extend_from_slice(&chunk[..read]),
+            Ok(read) => {
+                buffer.extend_from_slice(&chunk[..read]);
+                if buffer.len() > MAX_STDIN_BYTES {
+                    buffer.truncate(MAX_STDIN_BYTES);
+                    truncated = true;
+                    break;
+                }
+            }
         }
     }
-    buffer
+    (buffer, truncated)
 }
 
 pub(crate) fn evaluate_payload(host: GuardHost, input: &[u8]) -> GuardDecision {
@@ -160,7 +172,10 @@ fn extract_command(host: GuardHost, payload: &Value) -> Option<&str> {
 }
 
 fn analyze_command(command: &str, depth: usize) -> GuardDecision {
-    if depth >= MAX_ANALYZE_DEPTH || command.trim().is_empty() {
+    if depth >= MAX_ANALYZE_DEPTH {
+        return GuardDecision::Deny(DENY_REASON.to_owned());
+    }
+    if command.trim().is_empty() {
         return GuardDecision::Allow;
     }
 
@@ -181,9 +196,6 @@ fn analyze_command(command: &str, depth: usize) -> GuardDecision {
 }
 
 fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
-    if depth >= MAX_ANALYZE_DEPTH {
-        return GuardDecision::Allow;
-    }
     let mut index = 0;
     while index < tokens.len() {
         let token = tokens[index]
@@ -359,7 +371,7 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
             return GuardDecision::Allow;
         }
 
-        if cmd == "codex" {
+        if cmd == "codex" || unescaped_command_basename_lower(token) == "codex" {
             if is_allowed_codex_version_only(rest) {
                 return GuardDecision::Allow;
             }
@@ -450,6 +462,21 @@ fn command_basename_lower(token: &str) -> String {
         }
     }
     lower
+}
+
+fn unescaped_command_basename_lower(token: &str) -> String {
+    let mut unescaped = String::with_capacity(token.len());
+    let mut chars = token.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            if let Some(next) = chars.next() {
+                unescaped.push(next);
+            }
+        } else {
+            unescaped.push(ch);
+        }
+    }
+    command_basename_lower(&unescaped)
 }
 
 fn decode_utf16le_base64(encoded: &str) -> Option<String> {

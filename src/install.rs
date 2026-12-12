@@ -268,9 +268,7 @@ pub fn uninstall_from(paths: &Paths, target: InstallTarget) -> Result<bool> {
             changed = true;
         }
     }
-    if matches!(target, InstallTarget::All | InstallTarget::Codex) {
-        changed |= hooks::uninstall_codex_guard_at_path(&paths.codex_hooks_file)?;
-    }
+    changed |= hooks::uninstall_codex_guard_at_path(&paths.codex_hooks_file)?;
     Ok(changed)
 }
 
