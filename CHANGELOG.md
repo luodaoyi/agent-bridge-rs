@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.1 - 2026-12-12
+
 - Prevented WebUI focus loss, unexpected auto-fold/auto-expand jumps, and unnecessary full-page re-renders during interactive keyboard mode by freezing `attentionQueue` fold transitions while interactive mode is active, pinning `firstSeenCreatedAtMs` for group ordering, adding structural sharing (`reconcileSessions` / `reconcileGroups`) and `React.memo` on `SubagentCard` / `Terminal`, and preserving/restoring focus across `term.reset()` and `fit()` when the terminal already held focus (Issue #74).
 
 ## 0.11.0 - 2026-12-12
