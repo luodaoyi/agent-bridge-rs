@@ -14,7 +14,8 @@
   - `ServerInfo` 通过 `instance_id` 标识本次启动，并报告 `executable_path`、`installed_version` 和 `upgrade_available`。CLI 兼容缺少这些字段的旧服务，也会忽略新服务返回的未知字段。
   - 服务用全局程序的 `--version` 与运行版本比较 SemVer 优先级，忽略构建元数据。探测超时为 2 秒。程序路径、修改时间和文件大小不变时，服务会复用探测结果，包括失败。
   - `server start` 和 `create` 在服务报告 `installed_version` 时仅依据 `upgrade_available` 决定是否请求 `server_restart`。只有缺少安装版本时，才比较 CLI 和运行版本。自动重启传入 `if_idle: true`，被拒绝时继续使用原服务，获准时最多等待约 5 秒确认新实例。手动 `server restart` 使用默认的 `if_idle: false`，会关闭所有会话。
-  - `WorkerKind`（`Grok` / `Codex`）：要求 `Request::Create` 与创建态 `terminal` 显式声明。
+  - `WaitResult` 与进度停滞等待：`wait` 默认采用 `300s` 无进展停滞超时（`--stall-timeout-ms`），支持硬墙钟 `--timeout-ms` 与无限等待 `--no-timeout`。CLI 以最长 `30s` 的分段 `Wait` 切片（`progress_revision` 推进即重置停滞计时）兼顾宿主租约续期，并在服务端重启时返回 `runtime_restarted: true`（而非静默吞错）。默认宿主租约 `600s`、孤儿宽限 `1800s`。
+  - `WorkerKind`（`Grok` / `Codex` / `Pi`）：要求 `Request::Create` 与创建态 `terminal` 显式声明。
   - `ClientKind`（`Codex` / `Agy` / `Unknown`）与 `CodexSandboxMode`（`ReadOnly` / `WorkspaceWrite` / `DangerFullAccess`）。
   - `Request::CloseClient`（保留 `close_codex` serde 别名向后兼容）。
   - `validate_create` 等参数边界校验（禁止为 Grok 传 `--sandbox` / `--dangerously-bypass`）。

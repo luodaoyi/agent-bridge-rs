@@ -5,10 +5,7 @@ description: Use OpenAI Codex CLI as a persistent local coding subagent via agen
 
 # Codex Worker via Agent Bridge (AGY Supervisor)
 
-Resolve `<bridge>` once per task from the single global install location (`AGENT_BRIDGE_HOME` if set, otherwise `~/.agent-bridge` / `%USERPROFILE%\.agent-bridge`):
-
-- On Unix: `"${AGENT_BRIDGE_HOME:-$HOME/.agent-bridge}/bin/agent-bridge"`
-- On Windows: `Join-Path $(if ($env:AGENT_BRIDGE_HOME) { $env:AGENT_BRIDGE_HOME } else { Join-Path $env:USERPROFILE '.agent-bridge' }) 'bin\agent-bridge.exe'`
+Invoke `agent-bridge` directly from `PATH` (or from `AGENT_BRIDGE_HOME/bin/agent-bridge`, defaulting to `~/.agent-bridge/bin/agent-bridge` on Unix and `%USERPROFILE%\.agent-bridge\bin\agent-bridge.exe` on Windows). Never invoke `codex` directly from tool shells for subagent work; always dispatch Codex through `agent-bridge create --worker codex`.
 
 ## Role Separation: AGY Plans & Challenges, Codex Executes
 
@@ -18,14 +15,14 @@ Resolve `<bridge>` once per task from the single global install location (`AGENT
 
 ## Standard 4-Stage Closed Loop
 
-### Stage 1: Bootstrap (Before Any Auto-Starting RPC)
+### Stage 1: Bootstrap (Hooks & Persistent Global Runtime)
 1. Check Codex hooks without modifying unrelated entries (e.g. `rtk hook codex`):
-   - `<bridge> hooks status --worker codex`
-   - If `installed: false`, run `<bridge> hooks install --worker codex` once from a writable context, then re-verify `hooks status --worker codex`.
+   - `agent-bridge hooks status --worker codex`
+   - If `installed: false`, run `agent-bridge hooks install --worker codex` once from a writable context, then re-verify `hooks status --worker codex`.
 2. Check Runtime liveness:
-   - `<bridge> server status`
-   - If stopped, run `<bridge> server start`, then confirm `server status` succeeds. (If the host's process container/Job Object terminates detached processes started by `server start` between tool calls, run `<bridge> server run` as a persistent background daemon task instead.)
-   - Run `<bridge> doctor --worker codex` only if Codex CLI availability or hook trust is uncertain.
+   - `agent-bridge server status`
+   - If stopped, run `agent-bridge server start` (or let `create` start the shared persistent Runtime on demand). Do **not** kill an active Runtime mid-session; use the WebUI **Restart** button or `agent-bridge server restart` only when ready to apply a binary upgrade.
+   - Run `agent-bridge doctor --worker codex` only if Codex CLI availability or hook trust is uncertain.
 
 ### Stage 2: AGY Plans & Dispatches Bounded Contract
 Before calling `create`, write out a crisp delegation contract and flatten `--prompt` to a single line (no literal CR/LF):
@@ -37,7 +34,7 @@ Before calling `create`, write out a crisp delegation contract and flatten `--pr
 Launch the Codex worker (default safe auto-approval uses `-s workspace-write -a never`):
 
 ```text
-<bridge> create --worker codex --cwd <absolute-worktree-path> --owner "<short-AGY-conversation-title>" --prompt "<single-line-delegation-contract>" --always-approve [--model <model>]
+agent-bridge create --worker codex --cwd <absolute-worktree-path> --owner "<short-AGY-conversation-title>" --prompt "<single-line-delegation-contract>" --always-approve [--model <model>]
 ```
 
 - Use `--sandbox read-only` when asking Codex for analysis/review only.
@@ -47,13 +44,15 @@ Launch the Codex worker (default safe auto-approval uses `-s workspace-write -a 
 
 ### Stage 3: Wait, Inspect, and Independently Verify
 
+`wait` defaults to a **300s progress-based stall timeout** (resets whenever output/hook progress advances; pass `--no-timeout` if you want unbounded waiting):
+
 ```text
-<bridge> wait --session <session> --for tui-idle --timeout-ms 300000
-<bridge> read --session <session> --cursor 0 --limit 4096 --wait-ms 5000
+agent-bridge wait --session <session> --for tui-idle
+agent-bridge read --session <session> --cursor 0 --limit 4096 --wait-ms 5000
 ```
 
-- Check `blocked_reason`:
-  - `codex-trust-directory` / `codex-hook-trust` / `codex-approval-prompt`: inspect `<bridge> show --session <session>` and either reply via `send --text` if authorized or ask the user / open `<bridge> terminal --session <session>` for takeover.
+- Check `blocked_reason`, `stalled`, and `runtime_restarted`:
+  - `codex-trust-directory` / `codex-hook-trust` / `codex-approval-prompt`: inspect `agent-bridge show --session <session>` and either reply via `send --text` if authorized or ask the user / open `agent-bridge terminal --session <session>` for takeover.
 - Once idle, AGY MUST independently run:
   1. `git -C <worktree> status` and `git -C <worktree> diff`
   2. The required build / test / lint commands directly.
@@ -68,9 +67,9 @@ Evaluate Codex's diff against:
 - If defects exist, send concrete, line-referenced challenge feedback back into the **same** Codex session:
 
 ```text
-<bridge> send --session <session> --text "Challenge round 1: (1) <file:line defect & counterexample>; (2) <missing edge case/test>. Fix these without changing unrelated files, re-run <check>, and report exact output."
-<bridge> wait --session <session> --for tui-idle --timeout-ms 300000
+agent-bridge send --session <session> --text "Challenge round 1: (1) <file:line defect & counterexample>; (2) <missing edge case/test>. Fix these without changing unrelated files, re-run <check>, and report exact output."
+agent-bridge wait --session <session> --for tui-idle
 ```
 
 - **Circuit breaker**: cap challenge rework at **3 rounds**. If unresolved after 3 rounds, stop dispatching, summarize the diff and disagreement for the user, and ask for a decision.
-- Close completed sessions (`<bridge> close --session <session>`) or clean up all sessions created by this AGY conversation (`<bridge> close-client`).
+- Close completed sessions (`agent-bridge close --session <session>`) or clean up all sessions created by this AGY conversation (`agent-bridge close-client`).
