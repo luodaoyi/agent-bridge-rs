@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import { restartServerRequest } from "../api.js";
 import { TerminalIOContext } from "../context/TerminalIOContext.jsx";
 import {
@@ -12,7 +20,7 @@ import { useSessionActions } from "../hooks/useSessionActions.js";
 import { useSessionStream } from "../hooks/useSessionStream.js";
 import { useVersionPolling } from "../hooks/useVersionPolling.js";
 import { useI18n } from "../i18n/index.js";
-import { groupSessions, sessionStats } from "../sessions.js";
+import { groupSessions, reconcileGroups, sessionStats } from "../sessions.js";
 import { EmptyState } from "./EmptyState.jsx";
 import { Header } from "./Header.jsx";
 import { Notice } from "./Notice.jsx";
@@ -75,16 +83,20 @@ export function AppShell() {
     setNotice,
   });
 
+  const prevGroupsRef = useRef([]);
   const groups = useMemo(
-    () => groupSessions(sessions, locale),
+    () => reconcileGroups(prevGroupsRef.current, groupSessions(sessions, locale)),
     [sessions, locale],
   );
+  useEffect(() => {
+    prevGroupsRef.current = groups;
+  }, [groups]);
 
   // Reconcile classification, semantic recency, and auto-fold transitions
   // with the latest session snapshot.
   useEffect(() => {
-    dispatchQueue({ type: "GROUP_SYNC", groups });
-  }, [groups]);
+    dispatchQueue({ type: "GROUP_SYNC", groups, interactive });
+  }, [groups, interactive]);
 
   const orderedGroups = useMemo(
     () => orderGroups(groups, queueState),
@@ -93,6 +105,10 @@ export function AppShell() {
   const groupHandlersRef = useRef(new Map());
   const dispatchQueueRef = useRef(dispatchQueue);
   dispatchQueueRef.current = dispatchQueue;
+  const interactiveRef = useRef(interactive);
+  useLayoutEffect(() => {
+    interactiveRef.current = interactive;
+  }, [interactive]);
 
   const getGroupHandlers = (key) => {
     let handlers = groupHandlersRef.current.get(key);
@@ -101,7 +117,12 @@ export function AppShell() {
         onToggle: (open) =>
           dispatchQueueRef.current({ type: "GROUP_TOGGLE", key, open }),
         onFocus: () => dispatchQueueRef.current({ type: "GROUP_FOCUS", key }),
-        onBlur: () => dispatchQueueRef.current({ type: "GROUP_BLUR", key }),
+        onBlur: () =>
+          dispatchQueueRef.current({
+            type: "GROUP_BLUR",
+            key,
+            interactive: interactiveRef.current,
+          }),
       };
       groupHandlersRef.current.set(key, handlers);
     }

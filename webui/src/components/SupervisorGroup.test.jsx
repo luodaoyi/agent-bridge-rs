@@ -1,6 +1,7 @@
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as i18nModule from "../i18n/index.js";
 import { I18nProvider } from "../i18n/index.js";
 import { MockXTerm } from "../test/mockXterm.js";
 import { activityLabel, activityOf } from "../sessions.js";
@@ -526,5 +527,42 @@ describe("SupervisorGroup session tabs", () => {
     expect(container.textContent).toContain("AGY");
     expect(container.textContent).toContain("Codex");
     expect(container.textContent).toContain("Grok");
+  });
+
+  it("skips re-rendering SupervisorGroup when memoized props are unchanged", async () => {
+    const spy = vi.spyOn(i18nModule, "useI18n");
+    const collapsedSessions = new Set();
+    const onToggle = vi.fn();
+    const onFocus = vi.fn();
+    const onBlur = vi.fn();
+    const onToggleSession = vi.fn();
+    const onCloseGroup = vi.fn();
+    const onCloseSession = vi.fn();
+    const renderSame = () =>
+      root.render(
+        <I18nProvider initialLocale="en">
+          <SupervisorGroup
+            groupKey="client:thread-tabs"
+            owner="Codex Tab Owner"
+            clientSessionId="thread-tabs"
+            sessions={multiSessions}
+            collapsed={false}
+            collapsedSessions={collapsedSessions}
+            onToggle={onToggle}
+            onFocus={onFocus}
+            onBlur={onBlur}
+            onToggleSession={onToggleSession}
+            onCloseGroup={onCloseGroup}
+            onCloseSession={onCloseSession}
+            busy={false}
+          />
+        </I18nProvider>,
+      );
+
+    await act(async () => renderSame());
+    spy.mockClear();
+    await act(async () => renderSame());
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 });

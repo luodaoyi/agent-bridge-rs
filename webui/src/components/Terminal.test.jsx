@@ -2,6 +2,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TerminalIOContext } from "../context/TerminalIOContext.jsx";
+import * as i18nModule from "../i18n/index.js";
 import { I18nProvider } from "../i18n/index.js";
 import { MockFitAddon } from "../test/mockFitAddon.js";
 import { MockXTerm } from "../test/mockXterm.js";
@@ -24,6 +25,7 @@ import {
   RESIZE_RETRY_MS,
   createTerminalWriteQueue,
   fitTerminalHost,
+  fitWithFocusPreservation,
 } from "./Terminal.jsx";
 
 vi.mock("@xterm/xterm", () => ({
@@ -1069,5 +1071,381 @@ describe("Terminal (xterm read-only)", () => {
     // No further sends after unmount: every retry/rAF timer was cancelled.
     expect(sendResize.mock.calls.length).toBe(before);
     vi.useRealTimers();
+  });
+
+  it("restores focus across sync reset and async snapshot completion without stealing focus", () => {
+    let focused = true;
+    let focusLost = true;
+    let pendingCb = null;
+    const term = {
+      focusCount: 0,
+      reset() {
+        // Synchronous reset preserves focus; async write will drop it.
+      },
+      focus() {
+        this.focusCount += 1;
+        focused = true;
+      },
+      write(_bytes, cb) {
+        pendingCb = cb;
+      },
+    };
+    const queue = createTerminalWriteQueue(term, {
+      isFocused: () => focused,
+      isFocusLost: () => focusLost,
+    });
+
+    // 1. Focus lost asynchronously during snapshot write -> restored on callback completion.
+    queue.enqueue({ reset: true, data_base64: encodeUtf8ToBase64("snap") });
+    expect(term.focusCount).toBe(0);
+    focused = false;
+    focusLost = true;
+    pendingCb();
+    expect(term.focusCount).toBe(1);
+    expect(focused).toBe(true);
+
+    // 2. Focus intentionally moved to another control before callback -> NOT stolen.
+    queue.enqueue({ reset: true, data_base64: encodeUtf8ToBase64("snap2") });
+    focused = false;
+    focusLost = false;
+    pendingCb();
+    expect(term.focusCount).toBe(1);
+    expect(focused).toBe(false);
+
+    // 3. Unfocused terminal must never steal focus on reset or write completion.
+    focused = false;
+    focusLost = true;
+    queue.enqueue({ reset: true, data_base64: encodeUtf8ToBase64("snap3") });
+    pendingCb();
+    expect(term.focusCount).toBe(1);
+    expect(focused).toBe(false);
+  });
+
+  it("restores focus immediately after synchronous term.reset() blur before write callback runs", () => {
+    let focused = true;
+    let focusLost = false;
+    let pendingCb = null;
+    const term = {
+      focusCount: 0,
+      reset() {
+        // Synchronous reset drops focus to body before write() callback runs.
+        focused = false;
+        focusLost = true;
+      },
+      focus() {
+        this.focusCount += 1;
+        focused = true;
+        focusLost = false;
+      },
+      write(_bytes, cb) {
+        pendingCb = cb;
+      },
+    };
+    const queue = createTerminalWriteQueue(term, {
+      isFocused: () => focused,
+      isFocusLost: () => focusLost,
+    });
+
+    queue.enqueue({ reset: true, data_base64: encodeUtf8ToBase64("sync-blur") });
+    // Restored synchronously before pendingCb executes.
+    expect(term.focusCount).toBe(1);
+    expect(focused).toBe(true);
+
+    // If user moves focus elsewhere before async completion, callback must not steal focus.
+    focused = false;
+    focusLost = false;
+    pendingCb();
+    expect(term.focusCount).toBe(1);
+    expect(focused).toBe(false);
+  });
+
+  it("fitWithFocusPreservation restores focus on both successful and failing fit when lost to body", () => {
+    const host = document.createElement("div");
+    const child = document.createElement("textarea");
+    host.appendChild(child);
+    document.body.appendChild(host);
+    host.getBoundingClientRect = () => ({ width: 800, height: 300 });
+    Object.defineProperty(host, "clientWidth", { value: 800, configurable: true });
+    Object.defineProperty(host, "clientHeight", { value: 300, configurable: true });
+
+    const otherBtn = document.createElement("button");
+    document.body.appendChild(otherBtn);
+
+    const term = {
+      focusCount: 0,
+      focus() {
+        this.focusCount += 1;
+        child.focus();
+      },
+    };
+
+    // 1. Successful fit drops focus to body -> restored.
+    child.focus();
+    expect(document.activeElement).toBe(child);
+    const ok = fitWithFocusPreservation(
+      {
+        fit() {
+          document.body.focus();
+          child.blur();
+        },
+      },
+      host,
+      term,
+    );
+    expect(ok).toBe(true);
+    expect(term.focusCount).toBe(1);
+    expect(document.activeElement).toBe(child);
+
+    // 2. Throwing fit drops focus to body -> still restored.
+    child.focus();
+    const failed = fitWithFocusPreservation(
+      {
+        fit() {
+          child.blur();
+          throw new Error("fit boom");
+        },
+      },
+      host,
+      term,
+    );
+    expect(failed).toBe(false);
+    expect(term.focusCount).toBe(2);
+    expect(document.activeElement).toBe(child);
+
+    // 3. Fit transfers focus to another control -> NOT stolen.
+    child.focus();
+    fitWithFocusPreservation(
+      {
+        fit() {
+          otherBtn.focus();
+        },
+      },
+      host,
+      term,
+    );
+    expect(term.focusCount).toBe(2);
+    expect(document.activeElement).toBe(otherBtn);
+
+    // 4. Unfocused terminal -> NOT focused.
+    fitWithFocusPreservation({ fit() {} }, host, term);
+    expect(term.focusCount).toBe(2);
+
+    host.remove();
+    otherBtn.remove();
+  });
+
+  it("skips re-rendering Terminal when memoized props are unchanged", async () => {
+    const spy = vi.spyOn(i18nModule, "useI18n");
+    const ctxValue = {
+      interactive: false,
+      sendTerminalInput: vi.fn(),
+      sendTerminalResize: vi.fn(),
+      connectionState: "connected",
+      subscribeResizeAck: () => () => {},
+    };
+    const renderSame = () =>
+      root.render(
+        <I18nProvider initialLocale="en">
+          <TerminalIOContext.Provider value={ctxValue}>
+            <Terminal
+              id="gbt-memo"
+              heightKey="client:memo"
+              rows={24}
+              cols={80}
+              label="Memo Terminal"
+            />
+          </TerminalIOContext.Provider>
+        </I18nProvider>,
+      );
+
+    await act(async () => renderSame());
+    spy.mockClear();
+    await act(async () => renderSame());
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it("invalidates stale async focus restoration when user switches to terminal B and B is removed before callback (A -> B -> BODY -> callback)", () => {
+    const hostA = document.createElement("div");
+    const textareaA = document.createElement("textarea");
+    hostA.appendChild(textareaA);
+    const hostB = document.createElement("div");
+    const textareaB = document.createElement("textarea");
+    hostB.appendChild(textareaB);
+    document.body.appendChild(hostA);
+    document.body.appendChild(hostB);
+
+    let pendingCb = null;
+    const termA = {
+      focusCount: 0,
+      reset() {},
+      focus() {
+        this.focusCount += 1;
+        textareaA.focus();
+      },
+      write(_bytes, cb) {
+        pendingCb = cb;
+      },
+    };
+    const queueA = createTerminalWriteQueue(termA, {
+      isFocused: () => hostA.contains(document.activeElement),
+    });
+
+    textareaA.focus();
+    expect(document.activeElement).toBe(textareaA);
+
+    queueA.enqueue({ reset: true, data_base64: encodeUtf8ToBase64("snap") });
+    // User focuses B while A's async snapshot write is pending.
+    textareaB.focus();
+    expect(document.activeElement).toBe(textareaB);
+
+    // B is removed -> document.activeElement falls back to body.
+    hostB.remove();
+    expect(document.activeElement).toBe(document.body);
+
+    // A's callback completes -> must NOT reclaim focus after explicit transfer to B.
+    pendingCb();
+    expect(termA.focusCount).toBe(0);
+    expect(document.activeElement).toBe(document.body);
+
+    queueA.dispose();
+    hostA.remove();
+  });
+
+  it("mounted Terminal preserves and restores real DOM focus across reset feed with held write callback", async () => {
+    await renderTerminal({ interactive: true });
+    const term = MockXTerm.instances[0];
+    term.holdWriteCallbacks = true;
+    const host = container.querySelector("[data-terminal-host]");
+    const textarea = host.querySelector(".xterm-helper-textarea");
+    expect(textarea).not.toBeNull();
+
+    textarea.focus();
+    expect(document.activeElement).toBe(textarea);
+
+    // Push a real reset feed entry; simulate async DOM focus loss before completion.
+    await act(async () => {
+      pushTerminalEntries([
+        {
+          session: "gbt-1",
+          reset: true,
+          data_base64: encodeUtf8ToBase64("mounted-snap"),
+        },
+      ]);
+    });
+    expect(term.resetCount).toBe(1);
+    expect(document.activeElement).toBe(textarea);
+
+    textarea.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    await act(async () => {
+      term.flushAllWriteCallbacks();
+    });
+    expect(term.focusCount).toBeGreaterThanOrEqual(1);
+    expect(document.activeElement).toBe(textarea);
+  });
+
+  it("invalidates stale async focus restoration after outside pointerdown to non-focusable element (A -> outside pointerdown -> BODY -> callback)", () => {
+    const hostA = document.createElement("div");
+    const textareaA = document.createElement("textarea");
+    hostA.appendChild(textareaA);
+    const outsideDiv = document.createElement("div");
+    document.body.appendChild(hostA);
+    document.body.appendChild(outsideDiv);
+
+    let pendingCb = null;
+    const termA = {
+      focusCount: 0,
+      reset() {},
+      focus() {
+        this.focusCount += 1;
+        textareaA.focus();
+      },
+      write(_bytes, cb) {
+        pendingCb = cb;
+      },
+    };
+    const queueA = createTerminalWriteQueue(termA, {
+      isFocused: () => hostA.contains(document.activeElement),
+      containsTarget: (target) => Boolean(target && hostA.contains(target)),
+    });
+
+    textareaA.focus();
+    expect(document.activeElement).toBe(textareaA);
+
+    queueA.enqueue({ reset: true, data_base64: encodeUtf8ToBase64("snap") });
+    // User clicks unfocusable outside whitespace; browser blurs textarea to body.
+    outsideDiv.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    textareaA.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    pendingCb();
+    expect(termA.focusCount).toBe(0);
+    expect(document.activeElement).toBe(document.body);
+
+    queueA.dispose();
+    hostA.remove();
+    outsideDiv.remove();
+  });
+
+  it("invalidates async restoration when synchronous term.reset() transfers focus to B and B is later removed", () => {
+    const hostA = document.createElement("div");
+    const textareaA = document.createElement("textarea");
+    hostA.appendChild(textareaA);
+    const hostB = document.createElement("div");
+    const textareaB = document.createElement("textarea");
+    hostB.appendChild(textareaB);
+    document.body.appendChild(hostA);
+    document.body.appendChild(hostB);
+
+    let pendingCb = null;
+    const termA = {
+      focusCount: 0,
+      reset() {
+        textareaB.focus();
+      },
+      focus() {
+        this.focusCount += 1;
+        textareaA.focus();
+      },
+      write(_bytes, cb) {
+        pendingCb = cb;
+      },
+    };
+    const queueA = createTerminalWriteQueue(termA, {
+      isFocused: () => hostA.contains(document.activeElement),
+      containsTarget: (target) => Boolean(target && hostA.contains(target)),
+    });
+
+    textareaA.focus();
+    queueA.enqueue({ reset: true, data_base64: encodeUtf8ToBase64("snap") });
+    expect(document.activeElement).toBe(textareaB);
+
+    hostB.remove();
+    expect(document.activeElement).toBe(document.body);
+
+    pendingCb();
+    expect(termA.focusCount).toBe(0);
+    expect(document.activeElement).toBe(document.body);
+
+    queueA.dispose();
+    hostA.remove();
+  });
+
+  it("MockXTerm.dispose removes its textarea so remounting on a retained host leaves one live textarea", () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const t1 = new MockXTerm();
+    t1.open(host);
+    expect(host.querySelectorAll(".xterm-helper-textarea")).toHaveLength(1);
+    t1.dispose();
+    expect(host.querySelectorAll(".xterm-helper-textarea")).toHaveLength(0);
+
+    const t2 = new MockXTerm();
+    t2.open(host);
+    expect(host.querySelectorAll(".xterm-helper-textarea")).toHaveLength(1);
+    t2.dispose();
+    host.remove();
   });
 });

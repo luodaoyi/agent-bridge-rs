@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Prevented WebUI focus loss, unexpected auto-fold/auto-expand jumps, and unnecessary full-page re-renders during interactive keyboard mode by freezing `attentionQueue` fold transitions while interactive mode is active, pinning `firstSeenCreatedAtMs` for group ordering, adding structural sharing (`reconcileSessions` / `reconcileGroups`) and `React.memo` on `SubagentCard` / `Terminal`, and preserving/restoring focus across `term.reset()` and `fit()` when the terminal already held focus (Issue #74).
+
 ## 0.11.0 - 2026-12-12
 
 - Overhauled documentation and skill workflows: added `docs/installation.md`, `docs/usage.md`, and `docs/migration-v1.md`, updated `README.md`, `README-CN.md`, and `docs/subsystems/*.md`, and cleaned all `SKILL.md` files to invoke global `agent-bridge` directly with persistent Runtime semantics and 300s stall timeouts / `--no-timeout` (Issue #77).

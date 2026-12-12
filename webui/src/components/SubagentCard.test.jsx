@@ -3,6 +3,7 @@ import path from "node:path";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as i18nModule from "../i18n/index.js";
 import { I18nProvider } from "../i18n/index.js";
 import { MockXTerm } from "../test/mockXterm.js";
 import { SubagentCard } from "./SubagentCard.jsx";
@@ -173,5 +174,45 @@ describe("SubagentCard fixed layout & floating alerts", () => {
       (node) => node.textContent,
     );
     expect(badges).toContain("Pi");
+  });
+
+  it("skips re-rendering SubagentCard when memoized props are unchanged", async () => {
+    const session = baseSession();
+    const onToggle = vi.fn();
+    const onClose = vi.fn();
+    const spy = vi.spyOn(i18nModule, "useI18n");
+
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <SubagentCard
+            session={session}
+            heightKey="client:thread-layout"
+            collapsed={false}
+            onToggle={onToggle}
+            onClose={onClose}
+            busy={false}
+          />
+        </I18nProvider>,
+      );
+    });
+    spy.mockClear();
+
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <SubagentCard
+            session={session}
+            heightKey="client:thread-layout"
+            collapsed={false}
+            onToggle={onToggle}
+            onClose={onClose}
+            busy={false}
+          />
+        </I18nProvider>,
+      );
+    });
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 });

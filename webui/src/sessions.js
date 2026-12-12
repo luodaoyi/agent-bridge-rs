@@ -234,36 +234,116 @@ export function lifecycleCollapsedSummary(
   return null;
 }
 
-export function sessionsSignature(sessions) {
-  // Terminal bytes stream separately; signature tracks metadata only.
-  return JSON.stringify(
-    sessions.map((session) => [
-      session.session,
-      session.worker,
-      session.client_kind,
-      session.owner,
-      session.client_session_id,
-      session.client_state,
-      session.client_lease_ms,
-      session.orphan_grace_ms,
-      session.orphaned_at_ms,
-      session.auto_close_at_ms,
-      session.phase,
-      session.exit_code ?? "",
-      session.error ?? "",
-      session.title,
-      session.cwd,
-      session.model,
-      session.sandbox,
-      session.dangerously_bypass,
-      session.process_id,
-      session.activity,
-      session.hook_event,
-      session.hook_at_ms,
-      session.tool_name,
-      session.waiting_reason,
-      session.rows,
-      session.cols,
-    ]),
-  );
+export function sessionSignature(session) {
+  return JSON.stringify([
+    session.session,
+    session.worker,
+    session.client_kind,
+    session.owner,
+    session.client_session_id,
+    session.client_state,
+    session.client_lease_ms,
+    session.orphan_grace_ms,
+    session.orphaned_at_ms,
+    session.auto_close_at_ms,
+    session.phase,
+    session.exit_code ?? "",
+    session.error ?? "",
+    session.title,
+    session.cwd,
+    session.model,
+    session.sandbox,
+    session.dangerously_bypass,
+    session.process_id,
+    session.activity,
+    session.hook_event,
+    session.hook_at_ms,
+    session.tool_name,
+    session.waiting_reason,
+    session.rows,
+    session.cols,
+  ]);
+}
+
+export function reconcileSessions(prevSessions, nextSessions, prevSignatures = null) {
+  const nextSignatures = new Map();
+  let globalChanged = !Array.isArray(prevSessions) || prevSessions.length !== nextSessions.length;
+
+  for (let i = 0; i < nextSessions.length; i += 1) {
+    const next = nextSessions[i];
+    const sig = sessionSignature(next);
+    nextSignatures.set(next.session, sig);
+    if (!globalChanged && prevSignatures) {
+      const prev = prevSessions[i];
+      if (!prev || prev.session !== next.session || prevSignatures.get(prev.session) !== sig) {
+        globalChanged = true;
+      }
+    }
+  }
+
+  if (prevSignatures && !globalChanged) {
+    return { sessions: prevSessions, signatures: nextSignatures, changed: false };
+  }
+
+  if (!Array.isArray(prevSessions) || prevSessions.length === 0) {
+    return { sessions: nextSessions, signatures: nextSignatures, changed: true };
+  }
+
+  const prevById = new Map();
+  for (const prev of prevSessions) {
+    prevById.set(prev.session, {
+      session: prev,
+      sig: prevSignatures?.get(prev.session) ?? sessionSignature(prev),
+    });
+  }
+
+  let listChanged = prevSessions.length !== nextSessions.length;
+  const reconciled = nextSessions.map((next, index) => {
+    const entry = prevById.get(next.session);
+    const nextSig = nextSignatures.get(next.session);
+    const timestampsMatch =
+      entry &&
+      entry.session.updated_at_ms === next.updated_at_ms &&
+      entry.session.last_output_at_ms === next.last_output_at_ms &&
+      entry.session.created_at_ms === next.created_at_ms;
+    if (entry && entry.sig === nextSig && timestampsMatch) {
+      if (prevSessions[index] !== entry.session) {
+        listChanged = true;
+      }
+      return entry.session;
+    }
+    listChanged = true;
+    return next;
+  });
+
+  return {
+    sessions: listChanged ? reconciled : prevSessions,
+    signatures: nextSignatures,
+    changed: listChanged,
+  };
+}
+
+export function reconcileGroups(prevGroups, nextGroups) {
+  if (!Array.isArray(prevGroups) || prevGroups.length === 0) {
+    return nextGroups;
+  }
+  const prevMap = new Map(prevGroups);
+  let changed = prevGroups.length !== nextGroups.length;
+  const reconciled = nextGroups.map(([key, sessions], index) => {
+    const prevSessions = prevMap.get(key);
+    if (
+      prevSessions &&
+      prevSessions.length === sessions.length &&
+      prevSessions.every((item, itemIndex) => item === sessions[itemIndex])
+    ) {
+      if (prevGroups[index]?.[0] === key) {
+        return prevGroups[index];
+      }
+      changed = true;
+      return [key, prevSessions];
+    }
+    changed = true;
+    return [key, sessions];
+  });
+  return changed ? reconciled : prevGroups;
 }

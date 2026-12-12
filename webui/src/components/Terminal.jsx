@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { useTerminalIO } from "../context/TerminalIOContext.jsx";
@@ -61,17 +61,33 @@ function concatUint8Arrays(chunks, totalLength) {
   return merged;
 }
 
+function isFocusLostToFallback() {
+  if (typeof document === "undefined") return false;
+  const active = document.activeElement;
+  return (
+    !active ||
+    active === document.body ||
+    active === document.documentElement
+  );
+}
+
 /**
  * Per-terminal FIFO drain for xterm writes.
  * xterm `write(data, callback)` parses asynchronously; a later `reset()` must
  * not run until earlier queued writes' callbacks have fired, and a reset entry
  * must complete its snapshot write before later appends.
  */
-export function createTerminalWriteQueue(term) {
+export function createTerminalWriteQueue(term, options = {}) {
+  const {
+    isFocused,
+    isFocusLost = isFocusLostToFallback,
+    containsTarget,
+  } = options;
   const queue = [];
   const syncFilter = createEmptySyncOutputFilter();
   let busy = false;
   let disposed = false;
+  let cleanupActiveFocusListener = null;
 
   const writeBytes = (bytes, done) => {
     if (disposed) {
@@ -101,18 +117,71 @@ export function createTerminalWriteQueue(term) {
         const bytes = syncFilter.filter(
           decodeBase64ToUint8Array(entry.data_base64),
         );
+        const wasFocused = Boolean(isFocused?.());
+        let focusTransferListener = null;
+        let pointerDownListener = null;
+        let focusTransferredOut = false;
+        const cleanupFocusListener = () => {
+          if (typeof document !== "undefined") {
+            if (focusTransferListener) {
+              document.removeEventListener("focusin", focusTransferListener, true);
+              focusTransferListener = null;
+            }
+            if (pointerDownListener) {
+              document.removeEventListener("pointerdown", pointerDownListener, true);
+              pointerDownListener = null;
+            }
+          }
+          if (cleanupActiveFocusListener === cleanupFocusListener) {
+            cleanupActiveFocusListener = null;
+          }
+        };
+        const restoreFocusIfLost = () => {
+          if (
+            !disposed &&
+            !focusTransferredOut &&
+            wasFocused &&
+            !isFocused?.() &&
+            isFocusLost() &&
+            typeof term.focus === "function"
+          ) {
+            term.focus();
+          }
+        };
+        if (!disposed && wasFocused && typeof document !== "undefined") {
+          focusTransferListener = () => {
+            if (!isFocused?.() && !isFocusLost()) {
+              focusTransferredOut = true;
+              cleanupFocusListener();
+            }
+          };
+          document.addEventListener("focusin", focusTransferListener, true);
+          if (containsTarget) {
+            pointerDownListener = (event) => {
+              if (!containsTarget(event.target)) {
+                focusTransferredOut = true;
+                cleanupFocusListener();
+              }
+            };
+            document.addEventListener("pointerdown", pointerDownListener, true);
+          }
+          cleanupActiveFocusListener = cleanupFocusListener;
+        }
         busy = true;
         try {
           term.reset();
         } catch {
           /* ignore reset races after dispose */
         }
+        restoreFocusIfLost();
         writeBytes(bytes, () => {
+          cleanupFocusListener();
           busy = false;
           if (disposed) {
             queue.length = 0;
             return;
           }
+          restoreFocusIfLost();
           pump();
         });
         return;
@@ -170,6 +239,7 @@ export function createTerminalWriteQueue(term) {
     },
     dispose() {
       disposed = true;
+      cleanupActiveFocusListener?.();
       queue.length = 0;
       syncFilter.reset();
     },
@@ -196,6 +266,32 @@ export function fitTerminalHost(fitAddon, host) {
   }
 }
 
+export function fitWithFocusPreservation(
+  fitAddon,
+  host,
+  term,
+  isFocusLost = isFocusLostToFallback,
+) {
+  const wasFocused = Boolean(
+    host &&
+      typeof document !== "undefined" &&
+      host.contains(document.activeElement),
+  );
+  try {
+    return fitTerminalHost(fitAddon, host);
+  } finally {
+    if (
+      wasFocused &&
+      term &&
+      !host.contains(document.activeElement) &&
+      isFocusLost() &&
+      typeof term.focus === "function"
+    ) {
+      term.focus();
+    }
+  }
+}
+
 /**
  * xterm.js terminal driven by the WebSocket feed.
  * terminal_resize follows the visible fit always (viewport sync): read-only
@@ -203,7 +299,7 @@ export function fitTerminalHost(fitAddon, host) {
  * in step with the local viewport. terminal_input is gated strictly by the
  * global interactive switch.
  */
-export function Terminal({ id, heightKey, rows, cols, label }) {
+export const Terminal = memo(function Terminal({ id, heightKey, rows, cols, label }) {
   const { t } = useI18n();
   const {
     interactive,
@@ -301,10 +397,10 @@ export function Terminal({ id, heightKey, rows, cols, label }) {
     }
     fitRafRef.current = requestAnimationFrame(() => {
       fitRafRef.current = 0;
-      const fitted = fitTerminalHost(fitRef.current, hostRef.current);
-      if (!fitted) return;
+      const host = hostRef.current;
       const term = termRef.current;
-      if (!term) return;
+      const fitted = fitWithFocusPreservation(fitRef.current, host, term);
+      if (!fitted || !term) return;
       if (resizeTimerRef.current) {
         window.clearTimeout(resizeTimerRef.current);
       }
@@ -358,13 +454,20 @@ export function Terminal({ id, heightKey, rows, cols, label }) {
     termRef.current = term;
     fitRef.current = fitAddon;
 
-    const writeQueue = createTerminalWriteQueue(term);
+    const writeQueue = createTerminalWriteQueue(term, {
+      isFocused: () =>
+        Boolean(
+          typeof document !== "undefined" &&
+            host.contains(document.activeElement),
+        ),
+      containsTarget: (target) => Boolean(target && host.contains(target)),
+    });
     const unsubscribe = subscribeTerminal(id, (entry) => {
       writeQueue.enqueue(entry);
     });
 
     const runFit = () => {
-      fitTerminalHost(fitAddon, host);
+      fitWithFocusPreservation(fitAddon, host, term);
     };
     runFit();
     scheduleFit();
@@ -675,7 +778,7 @@ export function Terminal({ id, heightKey, rows, cols, label }) {
       </div>
     </div>
   );
-}
+});
 
 export {
   TERMINAL_HEIGHT_DEFAULT,
