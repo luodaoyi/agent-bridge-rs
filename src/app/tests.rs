@@ -2,7 +2,7 @@ use super::*;
 use crate::protocol::WaitCondition;
 
 #[test]
-fn idle_upgrade_prefers_the_installed_binary_over_the_cli() -> Result<()> {
+fn idle_upgrade_follows_server_upgrade_available_flag() -> Result<()> {
     let mut info: ServerInfo = serde_json::from_value(serde_json::json!({
         "version": "0.0.1",
         "process_id": 1,
@@ -11,15 +11,11 @@ fn idle_upgrade_prefers_the_installed_binary_over_the_cli() -> Result<()> {
         "stopping": false,
         "future_field": true
     }))?;
-    assert!(should_upgrade_runtime(&info));
-    info.installed_version = Some(info.version.clone());
     assert!(!should_upgrade_runtime(&info));
-
-    info.version = env!("CARGO_PKG_VERSION").to_owned();
     info.installed_version = Some("99.0.0".to_owned());
     info.upgrade_available = true;
     assert!(should_upgrade_runtime(&info));
-    info.installed_version = None;
+    info.upgrade_available = false;
     assert!(!should_upgrade_runtime(&info));
     Ok(())
 }

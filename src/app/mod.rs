@@ -191,11 +191,7 @@ fn run() -> Result<i32> {
 }
 
 fn should_upgrade_runtime(info: &ServerInfo) -> bool {
-    if info.installed_version.is_some() {
-        info.upgrade_available
-    } else {
-        crate::version_check::newer_runtime_version(env!("CARGO_PKG_VERSION"), &info.version)
-    }
+    info.upgrade_available
 }
 
 fn start_runtime() -> Result<ResponseEnvelope> {
@@ -217,7 +213,18 @@ fn start_runtime() -> Result<ResponseEnvelope> {
     };
     ensure_success(&restart)?;
     match restart.result {
-        Some(ResponseResult::Accepted { accepted: false }) => Ok(status),
+        Some(ResponseResult::Accepted { accepted: false }) => {
+            let refreshed = transport::call(Request::ServerStatus, true)?;
+            if let Some(ResponseResult::ServerInfo(new_info)) = &refreshed.result
+                && (new_info.stopping || new_info.instance_id != info.instance_id)
+            {
+                if new_info.stopping {
+                    return transport::wait_for_restart(info);
+                }
+                return Ok(refreshed);
+            }
+            Ok(status)
+        }
         Some(ResponseResult::Accepted { accepted: true }) => transport::wait_for_restart(info),
         _ => bail!("runtime returned an unexpected restart response"),
     }

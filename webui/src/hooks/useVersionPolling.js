@@ -11,19 +11,24 @@ export function useVersionPolling() {
   const [serverInfo, setServerInfo] = useState(null);
   const [dismissedUpdate, setDismissedUpdate] = useState(readDismissedUpdate);
 
-  const refreshServerInfo = useCallback(async () => {
+  const loadServerInfo = useCallback(async (isCancelled = () => false) => {
     try {
       const nextServer = await getServerInfo();
-      setServerInfo(nextServer);
+      if (!isCancelled()) setServerInfo(nextServer);
       return nextServer;
     } catch (error) {
       if (error?.status !== 404) {
         console.warn("server status check failed:", error);
       }
-      setServerInfo(null);
+      if (!isCancelled()) setServerInfo(null);
       return null;
     }
   }, []);
+
+  const refreshServerInfo = useCallback(
+    () => loadServerInfo(),
+    [loadServerInfo],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -36,15 +41,7 @@ export function useVersionPolling() {
       } catch (error) {
         console.warn("version check failed:", error);
       }
-      try {
-        const nextServer = await getServerInfo();
-        if (!cancelled) setServerInfo(nextServer);
-      } catch (error) {
-        if (error?.status !== 404) {
-          console.warn("server status check failed:", error);
-        }
-        if (!cancelled) setServerInfo(null);
-      }
+      await loadServerInfo(() => cancelled);
       if (!cancelled) {
         timer = window.setTimeout(loadVersion, VERSION_POLL_MS);
       }
