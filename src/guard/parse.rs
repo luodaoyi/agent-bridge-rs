@@ -1,4 +1,4 @@
-pub(super) fn split_segments(command: &str) -> Vec<String> {
+pub(super) fn split_segments(command: &str) -> Vec<(String, bool)> {
     let mut segments = Vec::new();
     let mut current = String::new();
     let mut chars = command.chars().peekable();
@@ -6,6 +6,7 @@ pub(super) fn split_segments(command: &str) -> Vec<String> {
     let mut in_double = false;
     let mut in_ansi_c = false;
     let mut subshell_depth = 0_usize;
+    let mut next_pipe_fed = false;
 
     while let Some(ch) = chars.next() {
         if in_ansi_c {
@@ -83,20 +84,23 @@ pub(super) fn split_segments(command: &str) -> Vec<String> {
             }
             ';' | '\r' | '\n' if subshell_depth == 0 => {
                 if !current.trim().is_empty() {
-                    segments.push(std::mem::take(&mut current));
+                    segments.push((std::mem::take(&mut current), next_pipe_fed));
                 } else {
                     current.clear();
                 }
+                next_pipe_fed = false;
             }
             '|' if subshell_depth == 0 => {
-                if chars.peek() == Some(&'|') {
+                let is_or = chars.peek() == Some(&'|');
+                if is_or {
                     chars.next();
                 }
                 if !current.trim().is_empty() {
-                    segments.push(std::mem::take(&mut current));
+                    segments.push((std::mem::take(&mut current), next_pipe_fed));
                 } else {
                     current.clear();
                 }
+                next_pipe_fed = !is_or;
             }
             '&' if subshell_depth == 0 => {
                 if current.ends_with('>') || current.ends_with('<') {
@@ -104,12 +108,14 @@ pub(super) fn split_segments(command: &str) -> Vec<String> {
                 } else if chars.peek() == Some(&'&') {
                     chars.next();
                     if !current.trim().is_empty() {
-                        segments.push(std::mem::take(&mut current));
+                        segments.push((std::mem::take(&mut current), next_pipe_fed));
                     } else {
                         current.clear();
                     }
+                    next_pipe_fed = false;
                 } else if !current.trim().is_empty() {
-                    segments.push(std::mem::take(&mut current));
+                    segments.push((std::mem::take(&mut current), next_pipe_fed));
+                    next_pipe_fed = false;
                 } else {
                     current.push('&');
                 }
@@ -119,7 +125,7 @@ pub(super) fn split_segments(command: &str) -> Vec<String> {
     }
 
     if !current.trim().is_empty() {
-        segments.push(current);
+        segments.push((current, next_pipe_fed));
     }
     segments
 }
@@ -262,7 +268,7 @@ fn decode_hex_escape(
     (count > 0).then(|| char::from_u32(val)).flatten()
 }
 
-pub(super) fn extract_command_substitutions(command: &str) -> Vec<String> {
+pub(super) fn extract_command_substitutions(command: &str) -> Result<Vec<String>, ()> {
     let mut out = Vec::new();
     let mut chars = command.chars().peekable();
     let mut in_single = false;
@@ -292,18 +298,23 @@ pub(super) fn extract_command_substitutions(command: &str) -> Vec<String> {
             '\'' if !in_double => in_single = true,
             '"' if !in_double => in_double = true,
             '$' if chars.peek() == Some(&'(') => {
-                extract_paren_body(&mut chars, &mut out);
+                extract_paren_body(&mut chars, &mut out)?;
             }
             '<' | '>' if !in_double && chars.peek() == Some(&'(') => {
-                extract_paren_body(&mut chars, &mut out);
+                extract_paren_body(&mut chars, &mut out)?;
             }
             '`' => {
                 let mut inner = String::new();
+                let mut closed = false;
                 for sub_ch in chars.by_ref() {
                     if sub_ch == '`' {
+                        closed = true;
                         break;
                     }
                     inner.push(sub_ch);
+                }
+                if !closed {
+                    return Err(());
                 }
                 if !inner.trim().is_empty() {
                     out.push(inner);
@@ -312,10 +323,13 @@ pub(super) fn extract_command_substitutions(command: &str) -> Vec<String> {
             _ => {}
         }
     }
-    out
+    Ok(out)
 }
 
-fn extract_paren_body(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, out: &mut Vec<String>) {
+fn extract_paren_body(
+    chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
+    out: &mut Vec<String>,
+) -> Result<(), ()> {
     chars.next();
     let mut depth = 1_usize;
     let mut inner = String::new();
@@ -354,16 +368,17 @@ fn extract_paren_body(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, out:
             ')' => {
                 depth -= 1;
                 if depth == 0 {
-                    break;
+                    if !inner.trim().is_empty() {
+                        out.push(inner);
+                    }
+                    return Ok(());
                 }
             }
             _ => {}
         }
         inner.push(sub_ch);
     }
-    if !inner.trim().is_empty() {
-        out.push(inner);
-    }
+    Err(())
 }
 
 pub(super) fn resolved_command_name(token: &str) -> String {
@@ -381,60 +396,31 @@ pub(super) fn resolved_command_name(token: &str) -> String {
 }
 
 fn is_known_dispatch_cmd(cmd: &str) -> bool {
-    matches!(
-        cmd,
-        "nohup"
-            | "command"
-            | "exec"
-            | "if"
-            | "then"
-            | "elif"
-            | "else"
-            | "fi"
-            | "do"
-            | "done"
-            | "while"
-            | "until"
-            | "sudo"
-            | "doas"
-            | "pkexec"
-            | "su"
-            | "runuser"
-            | "time"
-            | "nice"
-            | "stdbuf"
-            | "ionice"
-            | "setsid"
-            | "chroot"
-            | "taskset"
-            | "flock"
-            | "strace"
-            | "script"
-            | "busybox"
-            | "timeout"
-            | "xargs"
-            | "eval"
-            | "env"
-            | "agent-bridge"
-            | "cmd"
-            | "powershell"
-            | "pwsh"
-            | "sh"
-            | "bash"
-            | "zsh"
-            | "dash"
-            | "fish"
-            | "ksh"
-            | "csh"
-            | "tcsh"
-            | "npx"
-            | "pnpx"
-            | "bunx"
-            | "pnpm"
-            | "npm"
-            | "yarn"
-            | "find"
-    )
+    super::wrappers::find_wrapper_spec(cmd).is_some()
+        || matches!(
+            cmd,
+            "eval"
+                | "env"
+                | "agent-bridge"
+                | "cmd"
+                | "powershell"
+                | "pwsh"
+                | "sh"
+                | "bash"
+                | "zsh"
+                | "dash"
+                | "fish"
+                | "ksh"
+                | "csh"
+                | "tcsh"
+                | "npx"
+                | "pnpx"
+                | "bunx"
+                | "pnpm"
+                | "npm"
+                | "yarn"
+                | "find"
+        )
 }
 
 pub(super) fn strip_prefix_ignore_ascii_case<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
@@ -450,15 +436,18 @@ pub(super) fn extract_ps_encoded_attached(arg: &str) -> Option<&str> {
         .or_else(|| strip_prefix_ignore_ascii_case(arg, "-ec"))
 }
 
-pub(super) fn extract_posix_dash_c_attached(arg: &str) -> Option<&str> {
-    if !arg.starts_with('-') || arg.starts_with("--") {
+fn scan_posix_short_flags(arg: &str) -> Option<&str> {
+    if !arg.starts_with('-') || arg.starts_with("--") || arg.len() < 2 {
         return None;
     }
     let bytes = arg.as_bytes();
     let mut idx = 1;
     while idx < bytes.len() {
+        if bytes[idx] == b'O' || bytes[idx] == b'o' {
+            return None;
+        }
         if bytes[idx] == b'c' {
-            return (idx + 1 < bytes.len()).then(|| &arg[idx + 1..]);
+            return Some(&arg[idx + 1..]);
         }
         if !bytes[idx].is_ascii_alphabetic() {
             return None;
@@ -466,6 +455,10 @@ pub(super) fn extract_posix_dash_c_attached(arg: &str) -> Option<&str> {
         idx += 1;
     }
     None
+}
+
+pub(super) fn extract_posix_dash_c_attached(arg: &str) -> Option<&str> {
+    scan_posix_short_flags(arg).filter(|tail| !tail.is_empty())
 }
 
 pub(super) fn redirection_skip_count(token: &str) -> usize {
@@ -561,9 +554,6 @@ pub(super) fn is_codex_package_spec(spec: &str) -> bool {
 }
 
 pub(super) fn is_posix_dash_c(arg: &str) -> bool {
-    arg.starts_with('-')
-        && !arg.starts_with("--")
-        && arg.len() >= 2
-        && arg[1..].bytes().all(|b| b.is_ascii_alphabetic())
-        && arg[1..].contains('c')
+    scan_posix_short_flags(arg)
+        .is_some_and(|tail| tail.is_empty() || tail.bytes().all(|b| b.is_ascii_alphabetic()))
 }

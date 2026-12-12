@@ -190,23 +190,29 @@ fn analyze_command(command: &str, depth: usize) -> GuardDecision {
         return GuardDecision::Allow;
     }
 
-    for sub in extract_command_substitutions(command) {
+    let Ok(subs) = extract_command_substitutions(command) else {
+        return GuardDecision::Deny(DENY_REASON.to_owned());
+    };
+    for sub in subs {
         if let GuardDecision::Deny(reason) = analyze_command(&sub, depth + 1) {
             return GuardDecision::Deny(reason);
         }
     }
 
-    for segment in split_segments(command) {
+    let mut prev_segment: Option<String> = None;
+    for (segment, pipe_fed) in split_segments(command) {
         let tokens = tokenize_segment(&segment);
-        if let GuardDecision::Deny(reason) = analyze_tokens(&tokens, depth) {
+        let pipe_src = pipe_fed.then_some(prev_segment.as_deref()).flatten();
+        if let GuardDecision::Deny(reason) = analyze_tokens(&tokens, depth, pipe_src) {
             return GuardDecision::Deny(reason);
         }
+        prev_segment = Some(segment);
     }
 
     GuardDecision::Allow
 }
 
-fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
+fn analyze_tokens(tokens: &[String], depth: usize, pipe_src: Option<&str>) -> GuardDecision {
     let mut index = 0;
     while index < tokens.len() {
         let token = tokens[index]
@@ -226,15 +232,12 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
             index += redir_skip;
             continue;
         }
-        if token.starts_with("$(") || token.starts_with('`') {
-            return GuardDecision::Deny(DENY_REASON.to_owned());
-        }
         let cmd = resolved_command_name(token);
         if let Some(spec) = wrappers::find_wrapper_spec(&cmd) {
             if let Some(decision) = check_wrapper_command_flags(&tokens[index + 1..], spec, depth) {
                 return decision;
             }
-            let (mut pos_idx, saw_skip_guard_flag) = skip_wrapper_flags_with_trace(
+            let (mut pos_idx, saw_skip_guard_flag) = wrappers::skip_wrapper_flags_with_trace(
                 tokens,
                 index + 1,
                 spec.value_flags,
@@ -247,7 +250,7 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
                     }
                 }
                 if spec.positional_skips > 0 {
-                    pos_idx = skip_wrapper_flags(tokens, pos_idx, spec.value_flags);
+                    pos_idx = wrappers::skip_wrapper_flags(tokens, pos_idx, spec.value_flags);
                 }
             }
             index = pos_idx;
@@ -368,6 +371,28 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
                 if let Some(attached) = extract_posix_dash_c_attached(arg) {
                     return analyze_command(attached, depth + 1);
                 }
+                if arg == "<<<"
+                    && let Some(here_str) = rest.get(pos + 1)
+                {
+                    return analyze_command(here_str, depth + 1);
+                }
+                if let Some(here_str) = arg.strip_prefix("<<<").filter(|s| !s.is_empty()) {
+                    return analyze_command(here_str, depth + 1);
+                }
+                if arg.starts_with("<(") {
+                    return GuardDecision::Deny(DENY_REASON.to_owned());
+                }
+            }
+            if let Some(upstream) = pipe_src {
+                let up_tokens = tokenize_segment(upstream);
+                if up_tokens.len() > 1 {
+                    for arg in &up_tokens[1..] {
+                        if let GuardDecision::Deny(reason) = analyze_command(arg, depth + 1) {
+                            return GuardDecision::Deny(reason);
+                        }
+                    }
+                    return analyze_command(&up_tokens[1..].join(" "), depth + 1);
+                }
             }
             return GuardDecision::Allow;
         }
@@ -382,7 +407,7 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
                 "npm" => &["-C", "--prefix", "--dir", "-w", "--workspace"],
                 _ => &["-C", "--cwd", "--prefix", "--dir"],
             };
-            let sub_idx = skip_wrapper_flags(rest, 0, selector_flags);
+            let sub_idx = wrappers::skip_wrapper_flags(rest, 0, selector_flags);
             if let Some(sub) = rest.get(sub_idx)
                 && ((cmd == "npm" && sub == "exec")
                     || (matches!(cmd.as_str(), "pnpm" | "yarn")
@@ -404,7 +429,7 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
                         .map_or(rest.len(), |offset| clause_start + offset);
                     if clause_start < clause_end
                         && let GuardDecision::Deny(reason) =
-                            analyze_tokens(&rest[clause_start..clause_end], depth + 1)
+                            analyze_tokens(&rest[clause_start..clause_end], depth + 1, None)
                     {
                         return GuardDecision::Deny(reason);
                     }
@@ -533,39 +558,6 @@ fn check_wrapper_command_flags(
         };
     }
     None
-}
-
-fn skip_wrapper_flags(tokens: &[String], start: usize, value_flags: &[&str]) -> usize {
-    skip_wrapper_flags_with_trace(tokens, start, value_flags, &[]).0
-}
-
-fn skip_wrapper_flags_with_trace(
-    tokens: &[String],
-    mut index: usize,
-    value_flags: &[&str],
-    skip_unless: &[&str],
-) -> (usize, bool) {
-    let mut saw_unless = false;
-    while index < tokens.len() {
-        let arg = tokens[index].as_str();
-        if arg == "--" {
-            return (index + 1, saw_unless);
-        }
-        if skip_unless.iter().any(|flag| {
-            arg == *flag
-                || (flag.starts_with("--")
-                    && arg.starts_with(flag)
-                    && arg[flag.len()..].starts_with('='))
-                || (flag.len() == 2 && arg.starts_with(flag))
-        }) {
-            saw_unless = true;
-        }
-        if !arg.starts_with('-') {
-            break;
-        }
-        index += if value_flags.contains(&arg) { 2 } else { 1 };
-    }
-    (index, saw_unless)
 }
 
 fn decode_utf16le_base64(encoded: &str) -> Option<String> {

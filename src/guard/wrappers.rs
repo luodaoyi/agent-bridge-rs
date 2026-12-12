@@ -192,3 +192,36 @@ pub(super) const WRAPPER_SPECS: &[WrapperSpec] = &[
 pub(super) fn find_wrapper_spec(cmd: &str) -> Option<&'static WrapperSpec> {
     WRAPPER_SPECS.iter().find(|spec| spec.names.contains(&cmd))
 }
+
+pub(super) fn skip_wrapper_flags(tokens: &[String], start: usize, value_flags: &[&str]) -> usize {
+    skip_wrapper_flags_with_trace(tokens, start, value_flags, &[]).0
+}
+
+pub(super) fn skip_wrapper_flags_with_trace(
+    tokens: &[String],
+    mut index: usize,
+    value_flags: &[&str],
+    skip_unless: &[&str],
+) -> (usize, bool) {
+    let mut saw_unless = false;
+    while index < tokens.len() {
+        let arg = tokens[index].as_str();
+        if arg == "--" {
+            return (index + 1, saw_unless);
+        }
+        if skip_unless.iter().any(|flag| {
+            arg == *flag
+                || (flag.starts_with("--")
+                    && arg.starts_with(flag)
+                    && arg[flag.len()..].starts_with('='))
+                || (flag.len() == 2 && arg.starts_with(flag))
+        }) {
+            saw_unless = true;
+        }
+        if !arg.starts_with('-') {
+            break;
+        }
+        index += if value_flags.contains(&arg) { 2 } else { 1 };
+    }
+    (index, saw_unless)
+}

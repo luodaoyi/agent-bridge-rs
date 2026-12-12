@@ -209,8 +209,10 @@ fn denies_attached_shell_payloads_and_escaped_wrappers() {
         "find . -exec codex exec hi +",
         "find . -name '*.txt' -exec echo {} \\; -execdir codex exec hi \\;",
         "echo $(echo ')' ; codex exec hi)",
-        "$(echo codex) exec hi",
-        "`echo codex` exec hi",
+        "echo 'codex exec hi' | bash",
+        "bash <<< 'codex exec hi'",
+        "bash <(echo codex)",
+        "bash -Onocaseglob -c 'codex exec hi'",
         "exec -a foo codex exec hi",
         "flock /tmp/l -x codex exec hi",
         "$\"codex\" exec hi",
@@ -223,6 +225,10 @@ fn denies_attached_shell_payloads_and_escaped_wrappers() {
             "expected deny for {cmd}"
         );
     }
+    assert_eq!(
+        analyze_command("$(which git) status", 0),
+        GuardDecision::Allow
+    );
     assert_eq!(
         analyze_command("bash -ce 'echo hi'", 0),
         GuardDecision::Allow
