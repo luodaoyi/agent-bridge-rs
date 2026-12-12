@@ -55,6 +55,15 @@ pub(super) fn split_segments(command: &str) -> Vec<String> {
                 in_double = true;
                 current.push(ch);
             }
+            '\\' if subshell_depth == 0 => {
+                current.push(ch);
+                if let Some(&next) = chars.peek()
+                    && matches!(next, ';' | '|' | '&' | '\\' | '\'' | '"')
+                {
+                    current.push(next);
+                    chars.next();
+                }
+            }
             '$' | '<' | '>' if chars.peek() == Some(&'(') => {
                 subshell_depth += 1;
                 current.push(ch);
@@ -299,14 +308,45 @@ fn extract_paren_body(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, out:
     chars.next();
     let mut depth = 1_usize;
     let mut inner = String::new();
-    for sub_ch in chars.by_ref() {
-        if sub_ch == '(' {
-            depth += 1;
-        } else if sub_ch == ')' {
-            depth -= 1;
-            if depth == 0 {
-                break;
+    let mut in_single = false;
+    let mut in_double = false;
+    while let Some(sub_ch) = chars.next() {
+        if in_single {
+            inner.push(sub_ch);
+            if sub_ch == '\'' {
+                in_single = false;
             }
+            continue;
+        }
+        if in_double {
+            inner.push(sub_ch);
+            if sub_ch == '\\'
+                && let Some(next) = chars.next()
+            {
+                inner.push(next);
+            } else if sub_ch == '"' {
+                in_double = false;
+            }
+            continue;
+        }
+        match sub_ch {
+            '\'' => in_single = true,
+            '"' => in_double = true,
+            '\\' => {
+                inner.push(sub_ch);
+                if let Some(next) = chars.next() {
+                    inner.push(next);
+                }
+                continue;
+            }
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            _ => {}
         }
         inner.push(sub_ch);
     }
@@ -380,6 +420,8 @@ fn is_known_dispatch_cmd(cmd: &str) -> bool {
             | "bunx"
             | "pnpm"
             | "npm"
+            | "yarn"
+            | "find"
     )
 }
 
@@ -470,4 +512,46 @@ pub(super) fn unescaped_command_basename_lower(token: &str) -> String {
         }
     }
     command_basename_lower(&unescaped)
+}
+
+pub(super) fn is_allowed_codex_version_only(args: &[String]) -> bool {
+    !args.is_empty() && args.iter().all(|arg| arg == "--version" || arg == "-V")
+}
+
+pub(super) fn is_ps_encoded_flag(arg: &str) -> bool {
+    let lower = arg.to_ascii_lowercase();
+    let Some(flag) = lower.strip_prefix('-') else {
+        return false;
+    };
+    !flag.is_empty() && ("encodedcommand".starts_with(flag) || flag == "ec")
+}
+
+pub(super) fn is_ps_command_flag(arg: &str) -> bool {
+    let lower = arg.to_ascii_lowercase();
+    let Some(flag) = lower.strip_prefix('-') else {
+        return false;
+    };
+    !flag.is_empty() && "command".starts_with(flag)
+}
+
+pub(super) fn is_codex_package_spec(spec: &str) -> bool {
+    let lower = spec.to_ascii_lowercase();
+    let base = if let Some(rest) = lower.strip_prefix("@openai/codex") {
+        rest.is_empty() || rest.starts_with('@')
+    } else {
+        false
+    };
+    if base {
+        return true;
+    }
+    let name = command_basename_lower(spec);
+    name == "codex" || name.starts_with("codex@")
+}
+
+pub(super) fn is_posix_dash_c(arg: &str) -> bool {
+    arg.starts_with('-')
+        && !arg.starts_with("--")
+        && arg.len() >= 2
+        && arg[1..].bytes().all(|b| b.is_ascii_alphabetic())
+        && arg[1..].contains('c')
 }

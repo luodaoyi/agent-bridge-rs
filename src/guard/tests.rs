@@ -198,6 +198,12 @@ fn denies_attached_shell_payloads_and_escaped_wrappers() {
         "busybox sh -c 'codex exec hi'",
         "bash -c $'codex exec hi'",
         "$'\\x63odex' exec hi",
+        "pnpm exec codex exec hi",
+        "yarn dlx codex exec hi",
+        "yarn exec codex exec hi",
+        "find . -exec codex exec hi +",
+        "find . -name '*.txt' -exec echo {} \\; -execdir codex exec hi \\;",
+        "echo $(echo ')' ; codex exec hi)",
     ] {
         assert!(
             matches!(analyze_command(cmd, 0), GuardDecision::Deny(_)),

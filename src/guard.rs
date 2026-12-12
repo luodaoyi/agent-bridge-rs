@@ -13,8 +13,9 @@ mod tests;
 mod wrappers;
 
 use parse::{
-    command_basename_lower, extract_command_substitutions, extract_posix_dash_c_attached,
-    extract_ps_encoded_attached, is_env_assignment, redirection_skip_count, resolved_command_name,
+    extract_command_substitutions, extract_posix_dash_c_attached, extract_ps_encoded_attached,
+    is_allowed_codex_version_only, is_codex_package_spec, is_env_assignment, is_posix_dash_c,
+    is_ps_command_flag, is_ps_encoded_flag, redirection_skip_count, resolved_command_name,
     split_segments, strip_prefix_ignore_ascii_case, tokenize_segment,
     unescaped_command_basename_lower,
 };
@@ -370,11 +371,37 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
             return check_package_runner(rest, depth);
         }
 
-        if matches!(cmd.as_str(), "pnpm" | "npm") {
-            let expected_sub = if cmd == "pnpm" { "dlx" } else { "exec" };
+        if matches!(cmd.as_str(), "pnpm" | "npm" | "yarn") {
             let sub_idx = skip_wrapper_flags(rest, 0, &["-C", "--prefix", "--dir"]);
-            if rest.get(sub_idx).is_some_and(|a| a == expected_sub) {
+            if let Some(sub) = rest.get(sub_idx)
+                && ((cmd == "npm" && sub == "exec")
+                    || (matches!(cmd.as_str(), "pnpm" | "yarn")
+                        && matches!(sub.as_str(), "dlx" | "exec")))
+            {
                 return check_package_runner(&rest[sub_idx + 1..], depth);
+            }
+            return GuardDecision::Allow;
+        }
+
+        if cmd == "find" {
+            let mut i = 0;
+            while i < rest.len() {
+                if matches!(rest[i].as_str(), "-exec" | "-execdir" | "-ok" | "-okdir") {
+                    let clause_start = i + 1;
+                    let clause_end = rest[clause_start..]
+                        .iter()
+                        .position(|t| t == ";" || t == "\\;" || t == "+")
+                        .map_or(rest.len(), |offset| clause_start + offset);
+                    if clause_start < clause_end
+                        && let GuardDecision::Deny(reason) =
+                            analyze_tokens(&rest[clause_start..clause_end], depth + 1)
+                    {
+                        return GuardDecision::Deny(reason);
+                    }
+                    i = clause_end + 1;
+                    continue;
+                }
+                i += 1;
             }
             return GuardDecision::Allow;
         }
@@ -520,48 +547,6 @@ fn skip_wrapper_flags_with_trace(
         index += if value_flags.contains(&arg) { 2 } else { 1 };
     }
     (index, saw_unless)
-}
-
-fn is_allowed_codex_version_only(args: &[String]) -> bool {
-    !args.is_empty() && args.iter().all(|arg| arg == "--version" || arg == "-V")
-}
-
-fn is_ps_encoded_flag(arg: &str) -> bool {
-    let lower = arg.to_ascii_lowercase();
-    let Some(flag) = lower.strip_prefix('-') else {
-        return false;
-    };
-    !flag.is_empty() && ("encodedcommand".starts_with(flag) || flag == "ec")
-}
-
-fn is_ps_command_flag(arg: &str) -> bool {
-    let lower = arg.to_ascii_lowercase();
-    let Some(flag) = lower.strip_prefix('-') else {
-        return false;
-    };
-    !flag.is_empty() && "command".starts_with(flag)
-}
-
-fn is_codex_package_spec(spec: &str) -> bool {
-    let lower = spec.to_ascii_lowercase();
-    let base = if let Some(rest) = lower.strip_prefix("@openai/codex") {
-        rest.is_empty() || rest.starts_with('@')
-    } else {
-        false
-    };
-    if base {
-        return true;
-    }
-    let name = command_basename_lower(spec);
-    name == "codex" || name.starts_with("codex@")
-}
-
-fn is_posix_dash_c(arg: &str) -> bool {
-    arg.starts_with('-')
-        && !arg.starts_with("--")
-        && arg.len() >= 2
-        && arg[1..].bytes().all(|b| b.is_ascii_alphabetic())
-        && arg[1..].contains('c')
 }
 
 fn decode_utf16le_base64(encoded: &str) -> Option<String> {
