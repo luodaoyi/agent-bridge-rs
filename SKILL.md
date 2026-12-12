@@ -5,22 +5,12 @@ description: Use Grok Build (or Codex) as a persistent local coding subagent for
 
 # Agent Bridge Local Runtime (Codex Host)
 
-Resolve `<skill-dir>` as the directory containing this file. Resolve `<bridge>` once per task from the actual host OS and architecture; reuse that absolute path for every later command. Do not enumerate, sort, probe, or execute candidate binaries.
+Resolve `<bridge>` once per task from the single global install location (`AGENT_BRIDGE_HOME` if set, otherwise `~/.agent-bridge` / `%USERPROFILE%\.agent-bridge`) and reuse that absolute path for every later command:
 
-- On Unix, run `uname -s` and `uname -m` once.
-- On Windows, run `powershell -NoProfile -Command "[System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()"` once. Map `X64` to x86_64 and `Arm64` to ARM64. If that API is unavailable, use `PROCESSOR_ARCHITEW6432` when set, otherwise `PROCESSOR_ARCHITECTURE`.
-- Map only the detected pair through this table. Treat `uname -s` result `Darwin` as `macOS`, `AMD64` as x86_64, and `aarch64`/`arm64` as ARM64. If the pair is unsupported or the selected file is missing, stop and report it instead of trying another architecture.
+- On Unix: `"${AGENT_BRIDGE_HOME:-$HOME/.agent-bridge}/bin/agent-bridge"`
+- On Windows: `Join-Path (if ($env:AGENT_BRIDGE_HOME) { $env:AGENT_BRIDGE_HOME } else { Join-Path $env:USERPROFILE '.agent-bridge' }) 'bin\agent-bridge.exe'`
 
-| Host | Executable |
-| --- | --- |
-| Windows x86_64 | `<skill-dir>/bin/windows-x86_64/agent-bridge.exe` |
-| Windows ARM64 | `<skill-dir>/bin/windows-arm64/agent-bridge.exe` |
-| Linux x86_64 | `<skill-dir>/bin/linux-x86_64/agent-bridge` |
-| Linux ARM64 | `<skill-dir>/bin/linux-arm64/agent-bridge` |
-| macOS x86_64 | `<skill-dir>/bin/macos-x86_64/agent-bridge` |
-| macOS ARM64 | `<skill-dir>/bin/macos-arm64/agent-bridge` |
-
-Refer to the selected executable as `<bridge>` below. Do not download another wrapper, invoke Python, or fall back to a different bundled architecture.
+If the global binary is missing, fall back to `agent-bridge` on `PATH` only if installed globally, or stop and instruct the user to run `agent-bridge install`. Do not invoke Python or look for binaries inside `<skill-dir>/bin/`.
 
 ## Subagent Model
 

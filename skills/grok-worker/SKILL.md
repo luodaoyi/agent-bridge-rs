@@ -5,19 +5,10 @@ description: Use Grok Build CLI as a persistent local coding subagent via agent-
 
 # Grok Worker via Agent Bridge (AGY Supervisor)
 
-Resolve `<skill-dir>` as the directory containing this `SKILL.md` (`skills/grok-worker/`), so the plugin root is `<plugin-root> = <skill-dir>/../..`. Resolve `<bridge>` once per task from the actual host OS and architecture:
+Resolve `<bridge>` once per task from the single global install location (`AGENT_BRIDGE_HOME` if set, otherwise `~/.agent-bridge` / `%USERPROFILE%\.agent-bridge`):
 
-- On Unix, run `uname -s` and `uname -m` once.
-- On Windows, run `powershell -NoProfile -Command "[System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()"` once (`X64` -> `x86_64`, `Arm64` -> `arm64`).
-
-| Host | Executable |
-| --- | --- |
-| Windows x86_64 | `<plugin-root>/bin/windows-x86_64/agent-bridge.exe` |
-| Windows ARM64 | `<plugin-root>/bin/windows-arm64/agent-bridge.exe` |
-| Linux x86_64 | `<plugin-root>/bin/linux-x86_64/agent-bridge` |
-| Linux ARM64 | `<plugin-root>/bin/linux-arm64/agent-bridge` |
-| macOS x86_64 | `<plugin-root>/bin/macos-x86_64/agent-bridge` |
-| macOS ARM64 | `<plugin-root>/bin/macos-arm64/agent-bridge` |
+- On Unix: `"${AGENT_BRIDGE_HOME:-$HOME/.agent-bridge}/bin/agent-bridge"`
+- On Windows: `Join-Path (if ($env:AGENT_BRIDGE_HOME) { $env:AGENT_BRIDGE_HOME } else { Join-Path $env:USERPROFILE '.agent-bridge' }) 'bin\agent-bridge.exe'`
 
 ## Workflow
 
