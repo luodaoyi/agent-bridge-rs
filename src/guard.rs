@@ -17,7 +17,6 @@ use parse::{
     is_allowed_codex_version_only, is_codex_package_spec, is_env_assignment, is_posix_dash_c,
     is_ps_command_flag, is_ps_encoded_flag, redirection_skip_count, resolved_command_name,
     split_segments, strip_prefix_ignore_ascii_case, tokenize_segment,
-    unescaped_command_basename_lower,
 };
 
 const MAX_STDIN_BYTES: usize = 256 * 1024;
@@ -372,7 +371,12 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
         }
 
         if matches!(cmd.as_str(), "pnpm" | "npm" | "yarn") {
-            let sub_idx = skip_wrapper_flags(rest, 0, &["-C", "--prefix", "--dir"]);
+            let selector_flags: &[&str] = match cmd.as_str() {
+                "pnpm" => &["-C", "--dir", "-F", "--filter", "--prefix"],
+                "npm" => &["-C", "--prefix", "--dir", "-w", "--workspace"],
+                _ => &["-C", "--cwd", "--prefix", "--dir"],
+            };
+            let sub_idx = skip_wrapper_flags(rest, 0, selector_flags);
             if let Some(sub) = rest.get(sub_idx)
                 && ((cmd == "npm" && sub == "exec")
                     || (matches!(cmd.as_str(), "pnpm" | "yarn")
@@ -406,7 +410,7 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
             return GuardDecision::Allow;
         }
 
-        if cmd == "codex" || unescaped_command_basename_lower(token) == "codex" {
+        if cmd == "codex" {
             if is_allowed_codex_version_only(rest) {
                 return GuardDecision::Allow;
             }
@@ -441,7 +445,16 @@ fn check_package_runner(args: &[String], depth: usize) -> GuardDecision {
         }
         if matches!(
             arg,
-            "-p" | "--package" | "-w" | "--workspace" | "--registry"
+            "-p" | "--package"
+                | "-w"
+                | "--workspace"
+                | "--registry"
+                | "-F"
+                | "--filter"
+                | "--cwd"
+                | "-C"
+                | "--dir"
+                | "--prefix"
         ) {
             i += 2;
             continue;

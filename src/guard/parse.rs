@@ -499,7 +499,7 @@ pub(super) fn command_basename_lower(token: &str) -> String {
     lower
 }
 
-pub(super) fn unescaped_command_basename_lower(token: &str) -> String {
+fn unescaped_command_basename_lower(token: &str) -> String {
     let mut unescaped = String::with_capacity(token.len());
     let mut chars = token.chars();
     while let Some(ch) = chars.next() {
