@@ -11,7 +11,12 @@ mod parse;
 #[cfg(test)]
 mod tests;
 
-use parse::{extract_command_substitutions, split_segments, tokenize_segment};
+use parse::{
+    command_basename_lower, extract_command_substitutions, extract_posix_dash_c_attached,
+    extract_ps_encoded_attached, is_env_assignment, redirection_skip_count, resolved_command_name,
+    split_segments, strip_prefix_ignore_ascii_case, tokenize_segment,
+    unescaped_command_basename_lower,
+};
 
 const MAX_STDIN_BYTES: usize = 256 * 1024;
 const MAX_ANALYZE_DEPTH: usize = 8;
@@ -215,7 +220,7 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
             index += redir_skip;
             continue;
         }
-        let cmd = command_basename_lower(token);
+        let cmd = resolved_command_name(token);
         if matches!(
             cmd.as_str(),
             "nohup"
@@ -344,38 +349,65 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
 
         let rest = &tokens[index + 1..];
         if cmd == "cmd" {
-            if let Some(pos) = rest
-                .iter()
-                .position(|arg| arg.eq_ignore_ascii_case("/c") || arg.eq_ignore_ascii_case("/k"))
-                && pos + 1 < rest.len()
-            {
-                let inner = rest[pos + 1..].join(" ");
-                return analyze_command(&inner, depth + 1);
+            for (pos, arg) in rest.iter().enumerate() {
+                if arg.eq_ignore_ascii_case("/c") || arg.eq_ignore_ascii_case("/k") {
+                    if pos + 1 < rest.len() {
+                        return analyze_command(&rest[pos + 1..].join(" "), depth + 1);
+                    }
+                    break;
+                }
+                if let Some(attached) = strip_prefix_ignore_ascii_case(arg, "/c")
+                    .or_else(|| strip_prefix_ignore_ascii_case(arg, "/k"))
+                {
+                    let mut inner = String::from(attached);
+                    for extra in &rest[pos + 1..] {
+                        inner.push(' ');
+                        inner.push_str(extra);
+                    }
+                    return analyze_command(&inner, depth + 1);
+                }
             }
             return GuardDecision::Allow;
         }
 
         if matches!(cmd.as_str(), "powershell" | "pwsh") {
-            if let Some(pos) = rest.iter().position(|arg| is_ps_encoded_flag(arg))
-                && let Some(encoded) = rest.get(pos + 1)
-                && let Some(decoded) = decode_utf16le_base64(encoded)
-            {
-                return analyze_command(&decoded, depth + 1);
-            }
-            if let Some(pos) = rest.iter().position(|arg| is_ps_command_flag(arg))
-                && pos + 1 < rest.len()
-            {
-                let inner = rest[pos + 1..].join(" ");
-                return analyze_command(&inner, depth + 1);
+            for (pos, arg) in rest.iter().enumerate() {
+                if is_ps_encoded_flag(arg)
+                    && let Some(encoded) = rest.get(pos + 1)
+                    && let Some(decoded) = decode_utf16le_base64(encoded)
+                {
+                    return analyze_command(&decoded, depth + 1);
+                }
+                if let Some(encoded) = extract_ps_encoded_attached(arg)
+                    && let Some(decoded) = decode_utf16le_base64(encoded)
+                {
+                    return analyze_command(&decoded, depth + 1);
+                }
+                if is_ps_command_flag(arg) && pos + 1 < rest.len() {
+                    return analyze_command(&rest[pos + 1..].join(" "), depth + 1);
+                }
+                if let Some(attached) = strip_prefix_ignore_ascii_case(arg, "-command") {
+                    let mut inner = String::from(attached);
+                    for extra in &rest[pos + 1..] {
+                        inner.push(' ');
+                        inner.push_str(extra);
+                    }
+                    return analyze_command(&inner, depth + 1);
+                }
             }
             return GuardDecision::Allow;
         }
 
         if matches!(cmd.as_str(), "sh" | "bash" | "zsh" | "dash") {
-            if let Some(pos) = rest.iter().position(|arg| is_posix_dash_c(arg))
-                && let Some(inner) = rest.get(pos + 1)
-            {
-                return analyze_command(inner, depth + 1);
+            for (pos, arg) in rest.iter().enumerate() {
+                if is_posix_dash_c(arg)
+                    && let Some(inner) = rest.get(pos + 1)
+                {
+                    return analyze_command(inner, depth + 1);
+                }
+                if let Some(attached) = extract_posix_dash_c_attached(arg) {
+                    return analyze_command(attached, depth + 1);
+                }
             }
             return GuardDecision::Allow;
         }
@@ -504,72 +536,11 @@ fn is_codex_package_spec(spec: &str) -> bool {
 }
 
 fn is_posix_dash_c(arg: &str) -> bool {
-    if arg == "-c" {
-        return true;
-    }
     arg.starts_with('-')
         && !arg.starts_with("--")
-        && arg.len() > 2
+        && arg.len() >= 2
         && arg[1..].bytes().all(|b| b.is_ascii_alphabetic())
-        && arg.ends_with('c')
-}
-
-fn redirection_skip_count(token: &str) -> usize {
-    let rest = token.trim_start_matches(|c: char| c.is_ascii_digit());
-    let op = if let Some(after) = rest.strip_prefix(">>").or_else(|| rest.strip_prefix("<<")) {
-        after
-    } else if let Some(after) = rest
-        .strip_prefix(">&")
-        .or_else(|| rest.strip_prefix("<&"))
-        .or_else(|| rest.strip_prefix(">|"))
-        .or_else(|| rest.strip_prefix("<>"))
-    {
-        after
-    } else if let Some(after) = rest.strip_prefix('>').or_else(|| rest.strip_prefix('<')) {
-        after
-    } else if let Some(after) = token.strip_prefix("&>") {
-        after
-    } else {
-        return 0;
-    };
-    if op.is_empty() { 2 } else { 1 }
-}
-
-fn is_env_assignment(token: &str) -> bool {
-    let Some((name, _)) = token.split_once('=') else {
-        return false;
-    };
-    !name.is_empty()
-        && name
-            .bytes()
-            .enumerate()
-            .all(|(i, b)| b == b'_' || b.is_ascii_alphabetic() || (i > 0 && b.is_ascii_digit()))
-}
-
-fn command_basename_lower(token: &str) -> String {
-    let base = token.rsplit(['/', '\\']).next().unwrap_or(token);
-    let lower = base.to_ascii_lowercase();
-    for suffix in [".exe", ".cmd", ".bat", ".ps1", ".sh"] {
-        if let Some(stripped) = lower.strip_suffix(suffix) {
-            return stripped.to_owned();
-        }
-    }
-    lower
-}
-
-fn unescaped_command_basename_lower(token: &str) -> String {
-    let mut unescaped = String::with_capacity(token.len());
-    let mut chars = token.chars();
-    while let Some(ch) = chars.next() {
-        if ch == '\\' {
-            if let Some(next) = chars.next() {
-                unescaped.push(next);
-            }
-        } else {
-            unescaped.push(ch);
-        }
-    }
-    command_basename_lower(&unescaped)
+        && arg[1..].contains('c')
 }
 
 fn decode_utf16le_base64(encoded: &str) -> Option<String> {

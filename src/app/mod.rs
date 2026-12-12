@@ -422,7 +422,7 @@ fn doctor(target: DoctorTarget) -> Result<i32> {
     {
         write_json(&hook_status)?;
     }
-    print_guard_doctor_status()?;
+    print_guard_doctor_status();
     match transport::call(Request::ServerStatus, false) {
         Ok(response) => write_json(&response)?,
         Err(_) => println!("runtime_server=stopped"),
@@ -433,19 +433,27 @@ fn doctor(target: DoctorTarget) -> Result<i32> {
     Ok(0)
 }
 
-fn print_guard_doctor_status() -> Result<()> {
+fn print_guard_doctor_status() {
     let agy_dry_run_ok = guard::dry_run_check(GuardHost::Agy);
     let codex_dry_run_ok = guard::dry_run_check(GuardHost::Codex);
-    let paths = install::Paths::discover().context("无法定位安装路径")?;
-    let (agy_installed, codex_installed) = install::guard_status(&paths)?;
-    write_json(&serde_json::json!({
-        "guard": {
-            "agy_installed": agy_installed,
-            "agy_dry_run_ok": agy_dry_run_ok,
-            "codex_installed": codex_installed,
-            "codex_dry_run_ok": codex_dry_run_ok,
-        }
-    }))
+    let payload = match install::Paths::discover().and_then(|paths| install::guard_status(&paths)) {
+        Ok((agy_installed, codex_installed)) => serde_json::json!({
+            "guard": {
+                "agy_installed": agy_installed,
+                "agy_dry_run_ok": agy_dry_run_ok,
+                "codex_installed": codex_installed,
+                "codex_dry_run_ok": codex_dry_run_ok,
+            }
+        }),
+        Err(err) => serde_json::json!({
+            "guard": {
+                "agy_dry_run_ok": agy_dry_run_ok,
+                "codex_dry_run_ok": codex_dry_run_ok,
+                "error": err.to_string(),
+            }
+        }),
+    };
+    let _ = write_json(&payload);
 }
 
 fn print_help() {

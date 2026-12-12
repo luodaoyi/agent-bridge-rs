@@ -164,3 +164,26 @@ fn read_bounded_stdin_flags_oversized_payloads_for_deny() {
     assert!(truncated);
     assert_eq!(buf.len(), MAX_STDIN_BYTES);
 }
+
+#[test]
+fn denies_attached_shell_payloads_and_escaped_wrappers() {
+    for cmd in [
+        "bash -c'codex exec hi'",
+        "sh -c\"codex exec hi\"",
+        "bash -ce 'codex exec hi'",
+        "pwsh -Command\"codex exec hi\"",
+        "pwsh -ecYwBvAGQAZQB4ACAAZQB4AGUAYwAgAGgAaQA=",
+        "cmd /c\"codex exec hi\"",
+        "s\\udo codex exec hi",
+        "ev\\al 'codex exec hi'",
+    ] {
+        assert!(
+            matches!(analyze_command(cmd, 0), GuardDecision::Deny(_)),
+            "expected deny for {cmd}"
+        );
+    }
+    assert_eq!(
+        analyze_command("bash -ce 'echo hi'", 0),
+        GuardDecision::Allow
+    );
+}

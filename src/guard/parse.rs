@@ -225,3 +225,142 @@ fn extract_paren_body(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, out:
         out.push(inner);
     }
 }
+
+pub(super) fn resolved_command_name(token: &str) -> String {
+    let cmd = command_basename_lower(token);
+    if !token.contains('\\') || cmd == "codex" || is_known_dispatch_cmd(&cmd) {
+        return cmd;
+    }
+    let unescaped = unescaped_command_basename_lower(token);
+    if unescaped == "codex" || is_known_dispatch_cmd(&unescaped) {
+        unescaped
+    } else {
+        cmd
+    }
+}
+
+fn is_known_dispatch_cmd(cmd: &str) -> bool {
+    matches!(
+        cmd,
+        "nohup"
+            | "command"
+            | "exec"
+            | "if"
+            | "then"
+            | "elif"
+            | "else"
+            | "fi"
+            | "do"
+            | "done"
+            | "while"
+            | "until"
+            | "sudo"
+            | "time"
+            | "timeout"
+            | "xargs"
+            | "eval"
+            | "env"
+            | "agent-bridge"
+            | "cmd"
+            | "powershell"
+            | "pwsh"
+            | "sh"
+            | "bash"
+            | "zsh"
+            | "dash"
+            | "npx"
+            | "pnpx"
+            | "bunx"
+            | "pnpm"
+            | "npm"
+    )
+}
+
+pub(super) fn strip_prefix_ignore_ascii_case<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
+    (s.len() > prefix.len()
+        && s.is_char_boundary(prefix.len())
+        && s[..prefix.len()].eq_ignore_ascii_case(prefix))
+    .then(|| &s[prefix.len()..])
+}
+
+pub(super) fn extract_ps_encoded_attached(arg: &str) -> Option<&str> {
+    strip_prefix_ignore_ascii_case(arg, "-encodedcommand")
+        .or_else(|| strip_prefix_ignore_ascii_case(arg, "-enc"))
+        .or_else(|| strip_prefix_ignore_ascii_case(arg, "-ec"))
+}
+
+pub(super) fn extract_posix_dash_c_attached(arg: &str) -> Option<&str> {
+    if !arg.starts_with('-') || arg.starts_with("--") {
+        return None;
+    }
+    let bytes = arg.as_bytes();
+    let mut idx = 1;
+    while idx < bytes.len() {
+        if bytes[idx] == b'c' {
+            return (idx + 1 < bytes.len()).then(|| &arg[idx + 1..]);
+        }
+        if !bytes[idx].is_ascii_alphabetic() {
+            return None;
+        }
+        idx += 1;
+    }
+    None
+}
+
+pub(super) fn redirection_skip_count(token: &str) -> usize {
+    let rest = token.trim_start_matches(|c: char| c.is_ascii_digit());
+    let op = if let Some(after) = rest.strip_prefix(">>").or_else(|| rest.strip_prefix("<<")) {
+        after
+    } else if let Some(after) = rest
+        .strip_prefix(">&")
+        .or_else(|| rest.strip_prefix("<&"))
+        .or_else(|| rest.strip_prefix(">|"))
+        .or_else(|| rest.strip_prefix("<>"))
+    {
+        after
+    } else if let Some(after) = rest.strip_prefix('>').or_else(|| rest.strip_prefix('<')) {
+        after
+    } else if let Some(after) = token.strip_prefix("&>") {
+        after
+    } else {
+        return 0;
+    };
+    if op.is_empty() { 2 } else { 1 }
+}
+
+pub(super) fn is_env_assignment(token: &str) -> bool {
+    let Some((name, _)) = token.split_once('=') else {
+        return false;
+    };
+    !name.is_empty()
+        && name
+            .bytes()
+            .enumerate()
+            .all(|(i, b)| b == b'_' || b.is_ascii_alphabetic() || (i > 0 && b.is_ascii_digit()))
+}
+
+pub(super) fn command_basename_lower(token: &str) -> String {
+    let base = token.rsplit(['/', '\\']).next().unwrap_or(token);
+    let lower = base.to_ascii_lowercase();
+    for suffix in [".exe", ".cmd", ".bat", ".ps1", ".sh"] {
+        if let Some(stripped) = lower.strip_suffix(suffix) {
+            return stripped.to_owned();
+        }
+    }
+    lower
+}
+
+pub(super) fn unescaped_command_basename_lower(token: &str) -> String {
+    let mut unescaped = String::with_capacity(token.len());
+    let mut chars = token.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            if let Some(next) = chars.next() {
+                unescaped.push(next);
+            }
+        } else {
+            unescaped.push(ch);
+        }
+    }
+    command_basename_lower(&unescaped)
+}
