@@ -1,17 +1,23 @@
 use super::paths::{binary_name, current_platform_dir};
 use super::*;
+use std::fs;
 
 fn test_paths(root: &Path) -> Paths {
     let platform = current_platform_dir();
     let codex_skill_root = root.join(".agents/skills/agent-bridge");
     let agy_plugin_root = root.join(".gemini/config/plugins/agent-bridge");
     Paths {
-        codex_binary: codex_skill_root
+        global_binary: root.join(".agent-bridge/bin").join(binary_name()),
+        global_version_binary: root
+            .join(".agent-bridge/versions")
+            .join(env!("CARGO_PKG_VERSION"))
+            .join(binary_name()),
+        legacy_codex_binary: codex_skill_root
             .join("bin")
             .join(platform)
             .join(binary_name()),
         codex_skill_root,
-        agy_binary: agy_plugin_root
+        legacy_agy_binary: agy_plugin_root
             .join("bin")
             .join(platform)
             .join(binary_name()),
@@ -23,7 +29,7 @@ fn test_paths(root: &Path) -> Paths {
 }
 
 #[test]
-fn installs_codex_skill_agy_plugin_and_dual_hooks_idempotently() {
+fn installs_codex_skill_agy_plugin_and_dual_hooks_idempotently() -> Result<()> {
     let directory = tempfile::tempdir().unwrap();
     let paths = test_paths(directory.path());
 
@@ -41,8 +47,10 @@ fn installs_codex_skill_agy_plugin_and_dual_hooks_idempotently() {
     fs::write(&source, b"native-binary").unwrap();
 
     let applied = apply_from(&source, &paths, InstallTarget::All).unwrap();
-    assert_eq!(applied.codex_binary.as_ref(), Some(&paths.codex_binary));
-    assert_eq!(applied.agy_binary.as_ref(), Some(&paths.agy_binary));
+    assert_eq!(applied.global_binary, paths.global_binary);
+    assert_eq!(applied.global_version_binary, paths.global_version_binary);
+    assert!(!applied.pending_switch);
+    assert!(applied.legacy_binaries.is_empty());
     assert_eq!(
         applied.legacy_grok_bridge_reminder.as_ref(),
         Some(&paths.legacy_grok_hooks_file)
@@ -50,8 +58,10 @@ fn installs_codex_skill_agy_plugin_and_dual_hooks_idempotently() {
     // Legacy file must NOT be auto-deleted.
     assert!(paths.legacy_grok_hooks_file.exists());
 
-    assert_eq!(fs::read(&paths.codex_binary).unwrap(), b"native-binary");
-    assert_eq!(fs::read(&paths.agy_binary).unwrap(), b"native-binary");
+    assert_eq!(fs::read(&paths.global_binary)?, b"native-binary");
+    assert_eq!(fs::read(&paths.global_version_binary)?, b"native-binary");
+    assert!(!paths.codex_skill_root.join("bin").exists());
+    assert!(!paths.agy_plugin_root.join("bin").exists());
     assert!(paths.codex_skill_root.join("SKILL.md").is_file());
     assert!(paths.codex_skill_root.join("agents/openai.yaml").is_file());
     assert!(paths.agy_plugin_root.join("plugin.json").is_file());
@@ -69,6 +79,7 @@ fn installs_codex_skill_agy_plugin_and_dual_hooks_idempotently() {
     );
 
     let status_result = status(&paths).unwrap();
+    assert_eq!(status_result.global_binary, paths.global_binary);
     assert!(status_result.binary_installed);
     assert!(status_result.codex_skill_installed);
     assert!(status_result.agy_plugin_installed);
@@ -94,25 +105,83 @@ fn installs_codex_skill_agy_plugin_and_dual_hooks_idempotently() {
     assert!(uninstall_from(&paths, InstallTarget::All).unwrap());
     let after = fs::read_to_string(&paths.codex_hooks_file).unwrap();
     assert!(after.contains("rtk hook codex"));
+    Ok(())
 }
 
 #[test]
-fn byte_compare_detects_updates() {
-    let directory = tempfile::tempdir().unwrap();
+fn byte_compare_detects_updates() -> Result<()> {
+    let directory = tempfile::tempdir()?;
     let paths = test_paths(directory.path());
 
     let source_v1 = directory.path().join("v1.exe");
     let source_v2 = directory.path().join("v2.exe");
-    fs::write(&source_v1, b"version-1").unwrap();
-    fs::write(&source_v2, b"version-2-different").unwrap();
+    fs::write(&source_v1, b"version-1")?;
+    fs::write(&source_v2, b"version-2-different")?;
 
-    apply_from(&source_v1, &paths, InstallTarget::All).unwrap();
-    assert!(!same_file_contents(&source_v2, &paths.codex_binary).unwrap());
+    apply_from(&source_v1, &paths, InstallTarget::Codex)?;
+    assert!(!same_file_contents(&source_v2, &paths.global_binary)?);
+    assert!(!paths.agy_plugin_root.exists());
+    assert!(!paths.codex_hooks_file.exists());
+    let grok = fs::read(&paths.grok_hooks_file)?;
 
-    apply_from(&source_v2, &paths, InstallTarget::All).unwrap();
+    apply_from(&source_v2, &paths, InstallTarget::Agy)?;
+    assert_eq!(fs::read(&paths.grok_hooks_file)?, grok);
+    assert_eq!(fs::read(&paths.global_binary)?, b"version-2-different");
     assert_eq!(
-        fs::read(&paths.codex_binary).unwrap(),
+        fs::read(&paths.global_version_binary)?,
         b"version-2-different"
     );
-    assert_eq!(fs::read(&paths.agy_binary).unwrap(), b"version-2-different");
+    assert!(status(&paths)?.hooks_configured());
+    Ok(())
+}
+
+#[test]
+fn legacy_host_binaries_are_reported_and_left_untouched() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let paths = test_paths(directory.path());
+    let legacy = [
+        paths.legacy_codex_binary.as_path(),
+        paths.legacy_agy_binary.as_path(),
+    ];
+    for path in legacy {
+        fs::create_dir_all(path.parent().context("missing bin directory")?)?;
+        fs::write(path, b"legacy")?;
+    }
+    assert!(!status(&paths)?.binary_installed);
+    let source = directory.path().join("source");
+    fs::write(&source, b"new")?;
+    let applied = apply_from(&source, &paths, InstallTarget::All)?;
+    assert_eq!(applied.legacy_binaries, legacy);
+    assert_eq!(status(&paths)?.legacy_binaries, legacy);
+    for path in legacy {
+        assert_eq!(fs::read(path)?, b"legacy");
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn locked_global_keeps_version_until_retry() -> Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let directory = tempfile::tempdir()?;
+    let paths = test_paths(directory.path());
+    let source = directory.path().join("source");
+    fs::write(&source, b"old")?;
+    apply_from(&source, &paths, InstallTarget::All)?;
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(&paths.global_binary)?;
+    fs::write(&source, b"new")?;
+    let applied = apply_from(&source, &paths, InstallTarget::All)?;
+    assert!(applied.pending_switch);
+    assert!(status(&paths)?.pending_switch);
+    assert_eq!(fs::read(&paths.global_binary)?, b"old");
+    assert_eq!(fs::read(&paths.global_version_binary)?, b"new");
+    drop(lock);
+    let retried = apply_from(&paths.global_version_binary, &paths, InstallTarget::All)?;
+    assert!(!retried.pending_switch);
+    assert_eq!(fs::read(&paths.global_binary)?, b"new");
+    Ok(())
 }

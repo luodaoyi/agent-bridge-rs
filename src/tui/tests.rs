@@ -2,6 +2,10 @@ use super::*;
 
 fn empty_status() -> InstallationStatus {
     InstallationStatus {
+        global_binary: Default::default(),
+        global_version_binary: Default::default(),
+        pending_switch: false,
+        legacy_binaries: Vec::new(),
         binary_installed: false,
         binary_current: false,
         codex_skill_installed: false,

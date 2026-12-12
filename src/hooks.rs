@@ -14,9 +14,10 @@ pub(crate) mod http_fallback;
 #[cfg(test)]
 mod tests;
 
-use config::{hook_command, install_at, status_at, status_at_candidates, uninstall_at};
+use config::{hook_command, install_at, status_at, uninstall_at};
 
 use crate::{
+    install::{self, Paths},
     protocol::{HookEvent, HookEventKind, Request, ResponseEnvelope, ResponseResult, WorkerKind},
     transport,
 };
@@ -205,6 +206,10 @@ where
 }
 
 pub(crate) fn install_target(target: HooksTarget) -> Result<HooksCommandStatus> {
+    let paths = Paths::discover()?;
+    if !paths.global_binary.is_file() {
+        install::install_binary(&env::current_exe()?, &paths)?;
+    }
     match target {
         HooksTarget::Grok => Ok(HooksCommandStatus::Single(install_for(WorkerKind::Grok)?)),
         HooksTarget::Codex => Ok(HooksCommandStatus::Single(install_for(WorkerKind::Codex)?)),
@@ -269,18 +274,7 @@ pub(crate) fn install_for(worker: WorkerKind) -> Result<HookInstallStatus> {
 
 pub(crate) fn status_for(worker: WorkerKind) -> Result<HookInstallStatus> {
     let path = hook_file_path(worker)?;
-    let mut candidates = vec![current_hook_command(worker)?];
-    if let Ok(paths) = crate::install::Paths::discover() {
-        for binary in [paths.agy_binary, paths.codex_binary] {
-            if binary.is_file()
-                && let Ok(command) = hook_command(worker, &binary)
-                && !candidates.contains(&command)
-            {
-                candidates.push(command);
-            }
-        }
-    }
-    let mut status = status_at_candidates(worker, &path, &candidates)?;
+    let mut status = status_at_path(worker, &Paths::discover()?.global_binary, &path)?;
     if worker == WorkerKind::Grok {
         status.legacy_grok_bridge_path = legacy_grok_hook_path().map(|p| p.display().to_string());
     }
@@ -312,7 +306,9 @@ pub fn status_at_path(
     hook_path: &Path,
 ) -> Result<HookInstallStatus> {
     let command = hook_command(worker, binary)?;
-    status_at(worker, hook_path, &command)
+    let mut status = status_at(worker, hook_path, &command)?;
+    status.installed &= binary.is_file();
+    Ok(status)
 }
 
 pub fn uninstall_at_path(
@@ -522,9 +518,5 @@ fn non_empty(value: Option<OsString>) -> Option<OsString> {
 }
 
 fn current_hook_command(worker: WorkerKind) -> Result<String> {
-    let executable = env::current_exe().context("failed to locate the current executable")?;
-    if !executable.is_absolute() {
-        bail!("current executable path is not absolute");
-    }
-    hook_command(worker, &executable)
+    hook_command(worker, &Paths::discover()?.global_binary)
 }

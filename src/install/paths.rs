@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow};
 
 use crate::{hooks, protocol::WorkerKind};
 
@@ -12,10 +12,12 @@ const PLUGIN_DIR_NAME: &str = "agent-bridge";
 
 #[derive(Clone, Debug)]
 pub struct Paths {
+    pub global_binary: PathBuf,
+    pub global_version_binary: PathBuf,
     pub codex_skill_root: PathBuf,
-    pub codex_binary: PathBuf,
+    pub legacy_codex_binary: PathBuf,
     pub agy_plugin_root: PathBuf,
-    pub agy_binary: PathBuf,
+    pub legacy_agy_binary: PathBuf,
     pub grok_hooks_file: PathBuf,
     pub codex_hooks_file: PathBuf,
     pub legacy_grok_hooks_file: PathBuf,
@@ -23,6 +25,13 @@ pub struct Paths {
 
 impl Paths {
     pub fn discover() -> Result<Self> {
+        let global_home = env::var_os("AGENT_BRIDGE_HOME")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| dirs::home_dir().map(|home| home.join(".agent-bridge")))
+            .context("无法确定全局安装目录；请设置 AGENT_BRIDGE_HOME 或 HOME")?;
+        let global_home = std::path::absolute(global_home)?;
+
         let agents_dir = env::var_os("AGENTS_DIR")
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
@@ -37,13 +46,13 @@ impl Paths {
 
         let platform = current_platform_dir();
         let codex_skill_root = agents_dir.join("skills").join(SKILL_DIR_NAME);
-        let codex_binary = codex_skill_root
+        let legacy_codex_binary = codex_skill_root
             .join("bin")
             .join(platform)
             .join(binary_name());
 
         let agy_plugin_root = agy_config_dir.join("plugins").join(PLUGIN_DIR_NAME);
-        let agy_binary = agy_plugin_root
+        let legacy_agy_binary = agy_plugin_root
             .join("bin")
             .join(platform)
             .join(binary_name());
@@ -56,14 +65,27 @@ impl Paths {
             .join("grok-bridge.json");
 
         Ok(Self {
+            global_binary: global_home.join("bin").join(binary_name()),
+            global_version_binary: global_home
+                .join("versions")
+                .join(env!("CARGO_PKG_VERSION"))
+                .join(binary_name()),
             codex_skill_root,
-            codex_binary,
+            legacy_codex_binary,
             agy_plugin_root,
-            agy_binary,
+            legacy_agy_binary,
             grok_hooks_file,
             codex_hooks_file,
             legacy_grok_hooks_file,
         })
+    }
+
+    pub(super) fn legacy_binaries(&self) -> Vec<PathBuf> {
+        [&self.legacy_codex_binary, &self.legacy_agy_binary]
+            .into_iter()
+            .filter(|path| path.is_file())
+            .cloned()
+            .collect()
     }
 }
 

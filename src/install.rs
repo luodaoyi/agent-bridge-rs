@@ -1,10 +1,10 @@
 use std::{
-    env, fs,
+    env,
     path::{Path, PathBuf},
     str::FromStr,
 };
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
 use crate::{hooks, protocol::WorkerKind};
@@ -16,7 +16,8 @@ mod paths;
 mod tests;
 
 use assets::{extract_agy_plugin_files, extract_codex_skill_files};
-use executable::{copy_executable, same_file_contents};
+pub(crate) use executable::install_binary;
+use executable::same_file_contents;
 pub use paths::Paths;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -43,6 +44,10 @@ impl FromStr for InstallTarget {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct InstallationStatus {
+    pub global_binary: PathBuf,
+    pub global_version_binary: PathBuf,
+    pub pending_switch: bool,
+    pub legacy_binaries: Vec<PathBuf>,
     pub binary_installed: bool,
     pub binary_current: bool,
     pub codex_skill_installed: bool,
@@ -59,7 +64,9 @@ impl InstallationStatus {
     }
 
     pub fn display(&self) -> &'static str {
-        if self.binary_current
+        if self.pending_switch {
+            "新版本待切换，请停止运行中的服务后用新版本重新安装"
+        } else if self.binary_current
             && self.codex_skill_installed
             && self.agy_plugin_installed
             && self.hooks_configured()
@@ -79,9 +86,13 @@ impl InstallationStatus {
 
 #[derive(Debug, Serialize)]
 pub struct ApplyResult {
-    pub codex_binary: Option<PathBuf>,
-    pub agy_binary: Option<PathBuf>,
-    pub grok_hooks: Option<PathBuf>,
+    pub global_binary: PathBuf,
+    pub global_version_binary: PathBuf,
+    pub pending_switch: bool,
+    pub legacy_binaries: Vec<PathBuf>,
+    pub codex_skill_root: Option<PathBuf>,
+    pub agy_plugin_root: Option<PathBuf>,
+    pub grok_hooks: PathBuf,
     pub codex_hooks: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub legacy_grok_bridge_reminder: Option<PathBuf>,
@@ -89,16 +100,23 @@ pub struct ApplyResult {
 
 impl ApplyResult {
     pub fn display(&self) -> String {
-        let mut parts = Vec::new();
-        if let Some(bin) = &self.codex_binary {
-            parts.push(format!("Codex Skill {}", bin.display()));
+        let mut parts = vec![format!("全局程序 {}", self.global_binary.display())];
+        if self.pending_switch {
+            parts.push(format!(
+                "全局程序被占用或拒绝替换，版本 {} 待切换，请停止服务并检查权限后用新版本重新安装",
+                self.global_version_binary.display()
+            ));
         }
-        if let Some(bin) = &self.agy_binary {
-            parts.push(format!("AGY Plugin {}", bin.display()));
+        for legacy in &self.legacy_binaries {
+            parts.push(format!("提示：保留了旧版宿主程序 {}", legacy.display()));
         }
-        if let Some(hooks) = &self.grok_hooks {
-            parts.push(format!("Grok Hooks {}", hooks.display()));
+        if let Some(root) = &self.codex_skill_root {
+            parts.push(format!("Codex Skill {}", root.display()));
         }
+        if let Some(root) = &self.agy_plugin_root {
+            parts.push(format!("AGY Plugin {}", root.display()));
+        }
+        parts.push(format!("Grok Hooks {}", self.grok_hooks.display()));
         if let Some(hooks) = &self.codex_hooks {
             parts.push(format!("Codex Hooks {}", hooks.display()));
         }
@@ -116,54 +134,31 @@ pub fn apply(target: InstallTarget) -> Result<ApplyResult> {
 }
 
 pub fn apply_from(source: &Path, paths: &Paths, target: InstallTarget) -> Result<ApplyResult> {
-    let mut codex_binary = None;
-    let mut agy_binary = None;
-    let mut codex_hooks = None;
+    let pending_switch = install_binary(source, paths)?;
+    let install_codex = matches!(target, InstallTarget::All | InstallTarget::Codex);
+    let install_agy = matches!(target, InstallTarget::All | InstallTarget::Agy);
 
-    if matches!(target, InstallTarget::All | InstallTarget::Codex) {
-        let parent = paths
-            .codex_skill_root
-            .parent()
-            .ok_or_else(|| anyhow!("安装路径没有父目录：{}", paths.codex_skill_root.display()))?;
-        fs::create_dir_all(parent)
-            .with_context(|| format!("创建 Codex skills 目录失败：{}", parent.display()))?;
-        copy_executable(source, &paths.codex_binary)?;
+    if install_codex {
         extract_codex_skill_files(&paths.codex_skill_root)?;
-        codex_binary = Some(paths.codex_binary.clone());
     }
 
-    if matches!(target, InstallTarget::All | InstallTarget::Agy) {
-        let parent = paths
-            .agy_plugin_root
-            .parent()
-            .ok_or_else(|| anyhow!("安装路径没有父目录：{}", paths.agy_plugin_root.display()))?;
-        fs::create_dir_all(parent)
-            .with_context(|| format!("创建 AGY plugins 目录失败：{}", parent.display()))?;
-        copy_executable(source, &paths.agy_binary)?;
+    if install_agy {
         extract_agy_plugin_files(&paths.agy_plugin_root)?;
-        agy_binary = Some(paths.agy_binary.clone());
     }
 
-    let hook_binary = if matches!(target, InstallTarget::All | InstallTarget::Agy) {
-        &paths.agy_binary
-    } else {
-        &paths.codex_binary
-    };
-
+    let hook_binary = &paths.global_binary;
     let grok_hook_status =
         hooks::install_at_path(WorkerKind::Grok, hook_binary, &paths.grok_hooks_file)?;
     if !grok_hook_status.installed {
         bail!("Grok Hooks 安装失败");
     }
-    let grok_hooks = Some(paths.grok_hooks_file.clone());
 
-    if matches!(target, InstallTarget::All | InstallTarget::Agy) {
+    if install_agy {
         let codex_hook_status =
             hooks::install_at_path(WorkerKind::Codex, hook_binary, &paths.codex_hooks_file)?;
         if !codex_hook_status.installed {
             bail!("Codex Hooks 安装失败");
         }
-        codex_hooks = Some(paths.codex_hooks_file.clone());
     }
 
     let legacy_grok_bridge_reminder = paths
@@ -172,37 +167,29 @@ pub fn apply_from(source: &Path, paths: &Paths, target: InstallTarget) -> Result
         .then(|| paths.legacy_grok_hooks_file.clone());
 
     Ok(ApplyResult {
-        codex_binary,
-        agy_binary,
-        grok_hooks,
-        codex_hooks,
+        global_binary: paths.global_binary.clone(),
+        global_version_binary: paths.global_version_binary.clone(),
+        pending_switch,
+        legacy_binaries: paths.legacy_binaries(),
+        codex_skill_root: install_codex.then(|| paths.codex_skill_root.clone()),
+        agy_plugin_root: install_agy.then(|| paths.agy_plugin_root.clone()),
+        grok_hooks: paths.grok_hooks_file.clone(),
+        codex_hooks: install_agy.then(|| paths.codex_hooks_file.clone()),
         legacy_grok_bridge_reminder,
     })
 }
 
 pub fn status(paths: &Paths) -> Result<InstallationStatus> {
-    let codex_bin_installed = paths.codex_binary.is_file();
-    let agy_bin_installed = paths.agy_binary.is_file();
-    let binary_installed = codex_bin_installed || agy_bin_installed;
+    let binary_installed = paths.global_binary.is_file();
+    let current_exe = env::current_exe().context("无法定位当前 EXE")?;
+    let binary_current =
+        binary_installed && same_file_contents(&current_exe, &paths.global_binary)?;
+    let pending_switch = binary_installed
+        && paths.global_version_binary.is_file()
+        && !same_file_contents(&paths.global_binary, &paths.global_version_binary)?;
 
-    let current_exe = env::current_exe().ok();
-    let is_current = |target: &Path| -> Result<bool> {
-        Ok(target.is_file()
-            && current_exe
-                .as_ref()
-                .filter(|source| source.is_file())
-                .map(|source| same_file_contents(source, target))
-                .transpose()?
-                .unwrap_or(false))
-    };
-    let codex_current = is_current(&paths.codex_binary)?;
-    let agy_current = is_current(&paths.agy_binary)?;
-    let binary_current = codex_current && agy_current;
-
-    let codex_skill_installed =
-        codex_bin_installed && paths.codex_skill_root.join("SKILL.md").is_file();
-    let agy_plugin_installed = agy_bin_installed
-        && paths.agy_plugin_root.join("plugin.json").is_file()
+    let codex_skill_installed = paths.codex_skill_root.join("SKILL.md").is_file();
+    let agy_plugin_installed = paths.agy_plugin_root.join("plugin.json").is_file()
         && paths
             .agy_plugin_root
             .join("skills/codex-worker/SKILL.md")
@@ -212,16 +199,14 @@ pub fn status(paths: &Paths) -> Result<InstallationStatus> {
             .join("skills/grok-worker/SKILL.md")
             .is_file();
 
-    let grok_hook_bin = if agy_bin_installed {
-        &paths.agy_binary
-    } else {
-        &paths.codex_binary
-    };
-    let grok_hooks_status =
-        hooks::status_at_path(WorkerKind::Grok, grok_hook_bin, &paths.grok_hooks_file)?;
+    let grok_hooks_status = hooks::status_at_path(
+        WorkerKind::Grok,
+        &paths.global_binary,
+        &paths.grok_hooks_file,
+    )?;
     let codex_hooks_status = hooks::status_at_path(
         WorkerKind::Codex,
-        &paths.agy_binary,
+        &paths.global_binary,
         &paths.codex_hooks_file,
     )?;
 
@@ -231,6 +216,10 @@ pub fn status(paths: &Paths) -> Result<InstallationStatus> {
         .then(|| paths.legacy_grok_hooks_file.display().to_string());
 
     Ok(InstallationStatus {
+        global_binary: paths.global_binary.clone(),
+        global_version_binary: paths.global_version_binary.clone(),
+        pending_switch,
+        legacy_binaries: paths.legacy_binaries(),
         binary_installed,
         binary_current,
         codex_skill_installed,
@@ -247,30 +236,19 @@ pub fn uninstall(target: InstallTarget) -> Result<bool> {
 }
 
 pub fn uninstall_from(paths: &Paths, target: InstallTarget) -> Result<bool> {
-    let mut changed = false;
-    if matches!(target, InstallTarget::All | InstallTarget::Codex) {
-        let grok_status = hooks::uninstall_at_path(
-            WorkerKind::Grok,
-            &paths.codex_binary,
-            &paths.grok_hooks_file,
-        )?;
-        changed |= grok_status.changed;
-    }
+    let mut changed = hooks::uninstall_at_path(
+        WorkerKind::Grok,
+        &paths.global_binary,
+        &paths.grok_hooks_file,
+    )?
+    .changed;
     if matches!(target, InstallTarget::All | InstallTarget::Agy) {
         let codex_status = hooks::uninstall_at_path(
             WorkerKind::Codex,
-            &paths.agy_binary,
+            &paths.global_binary,
             &paths.codex_hooks_file,
         )?;
         changed |= codex_status.changed;
-        if target == InstallTarget::Agy {
-            let grok_status = hooks::uninstall_at_path(
-                WorkerKind::Grok,
-                &paths.agy_binary,
-                &paths.grok_hooks_file,
-            )?;
-            changed |= grok_status.changed;
-        }
     }
     Ok(changed)
 }

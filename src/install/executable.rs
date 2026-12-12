@@ -7,13 +7,44 @@ use std::{
 use anyhow::{Context, Result, anyhow};
 use tempfile::NamedTempFile;
 
-pub(super) fn copy_executable(source: &Path, destination: &Path) -> Result<()> {
-    if source.canonicalize().ok().as_ref() == destination.canonicalize().ok().as_ref()
-        && destination.exists()
-    {
-        return Ok(());
+use super::Paths;
+
+pub(crate) fn install_binary(source: &Path, paths: &Paths) -> Result<bool> {
+    let version = &paths.global_version_binary;
+    if !version.is_file() || !same_file_contents(source, version)? {
+        stage_executable(source, version)?
+            .persist(version)
+            .with_context(|| format!("保存版本文件失败：{}", version.display()))?;
     }
 
+    let global = &paths.global_binary;
+    if global.is_file() && same_file_contents(version, global)? {
+        return Ok(false);
+    }
+    match stage_executable(version, global)?.persist(global) {
+        Ok(_) => Ok(false),
+        #[cfg(windows)]
+        Err(error) if global.is_file() && replacement_blocked(&error.error, global) => Ok(true),
+        Err(error) => {
+            Err(error.error).with_context(|| format!("替换 EXE 失败：{}", global.display()))
+        }
+    }
+}
+
+#[cfg(windows)]
+fn replacement_blocked(error: &std::io::Error, global: &Path) -> bool {
+    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
+
+    match error.raw_os_error().map(|code| code as u32) {
+        Some(ERROR_SHARING_VIOLATION) => true,
+        Some(ERROR_ACCESS_DENIED) => {
+            fs::metadata(global).is_ok_and(|file| !file.permissions().readonly())
+        }
+        _ => false,
+    }
+}
+
+fn stage_executable(source: &Path, destination: &Path) -> Result<NamedTempFile> {
     let parent = destination
         .parent()
         .ok_or_else(|| anyhow!("安装路径没有父目录：{}", destination.display()))?;
@@ -28,11 +59,7 @@ pub(super) fn copy_executable(source: &Path, destination: &Path) -> Result<()> {
     temporary.as_file_mut().flush()?;
     temporary.as_file().sync_all()?;
     make_executable(temporary.path())?;
-    temporary
-        .persist(destination)
-        .map_err(|error| error.error)
-        .with_context(|| format!("替换 EXE 失败：{}", destination.display()))?;
-    Ok(())
+    Ok(temporary)
 }
 
 #[cfg(unix)]

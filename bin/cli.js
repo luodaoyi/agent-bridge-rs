@@ -18,11 +18,12 @@ const TARGETS = {
     const binary = resolveBinary();
     const interactive = process.stdin.isTTY && process.stdout.isTTY;
     const args = process.argv.slice(2);
-    const result = spawnSync(binary, args, interactive
-      ? { stdio: 'inherit', env: process.env, windowsHide: true }
-      : args.length > 0
-      ? { stdio: ['ignore', 'inherit', 'inherit'], env: process.env, windowsHide: true }
-      : { stdio: ['inherit', 'inherit', 'inherit'], env: process.env, windowsHide: true });
+    const inheritStdin = interactive || args.length === 0 || args[0] === '__hook' || args[0] === '__guard';
+    const result = spawnSync(binary, args, {
+      stdio: [inheritStdin ? 'inherit' : 'ignore', 'inherit', 'inherit'],
+      env: process.env,
+      windowsHide: true,
+    });
     if (result.error) throw result.error;
     process.exit(result.status ?? (result.signal ? 1 : 0));
   } catch (err) {

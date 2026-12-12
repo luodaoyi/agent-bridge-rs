@@ -2,7 +2,8 @@
 
 const assert = require('node:assert');
 const { spawnSync, spawn } = require('node:child_process');
-const { existsSync } = require('node:fs');
+const { closeSync, existsSync, mkdtempSync, openSync, readSync, rmSync, writeFileSync } = require('node:fs');
+const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 
 const cliJs = join(__dirname, '..', 'bin', 'cli.js');
@@ -51,14 +52,28 @@ test('errors when AGENT_BRIDGE_BINARY does not exist', () => {
   assert(result.stderr.includes('not found'), 'should mention not found');
 });
 
-test('passes stdin when not a TTY', () => {
-  const payload = '{"hook":"test-stdin-forwarding"}';
-  const result = spawnSync(process.execPath, [cliJs, 'hooks', 'status'], {
-    input: payload,
-    env: { ...process.env, AGENT_BRIDGE_BINARY: binary },
-    encoding: 'utf8',
-  });
-  assert(result.status === 0, `stdin forwarding failed: ${result.stderr}`);
+test('__hook consumes the entire inherited stdin file', () => {
+  const home = mkdtempSync(join(tmpdir(), 'agent-bridge-hook-'));
+  const input = join(home, 'stdin.json');
+  let fd;
+  try {
+    writeFileSync(input, '{"hookEventName":"Stop","message":"stdin 转发"}\n');
+    fd = openSync(input, 'r');
+    const result = spawnSync(process.execPath, [cliJs, '__hook', '--worker', 'codex', '--protocol', '5'], {
+      cwd: home,
+      stdio: [fd, 'pipe', 'pipe'],
+      env: {
+        ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: home, GROK_HOME: home,
+        AGENT_BRIDGE_BINARY: binary, AGENT_BRIDGE_HOME: home, AGENT_BRIDGE_SESSION_ID: '',
+      },
+      encoding: 'utf8',
+    });
+    assert.strictEqual(result.status, 0, result.stderr);
+    assert.strictEqual(readSync(fd, Buffer.alloc(1), 0, 1, null), 0, '__hook left stdin unread');
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+    rmSync(home, { recursive: true });
+  }
 });
 
 test('passes argv to binary', () => {
