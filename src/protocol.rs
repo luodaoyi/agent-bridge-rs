@@ -411,7 +411,6 @@ pub(crate) enum ClientLeaseState {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct SessionState {
     pub(crate) session: String,
     #[serde(default)]
@@ -449,6 +448,8 @@ pub(crate) struct SessionState {
     pub(crate) cols: u16,
     pub(crate) screen_ansi_base64: String,
     pub(crate) last_cursor: u64,
+    #[serde(default)]
+    pub(crate) progress_revision: u64,
     pub(crate) last_output_at_ms: Option<u64>,
     pub(crate) created_at_ms: u64,
     pub(crate) updated_at_ms: u64,
@@ -538,12 +539,17 @@ impl TerminalStreamEntry {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct WaitResult {
     pub(crate) session: String,
     pub(crate) condition: WaitCondition,
     pub(crate) satisfied: bool,
     pub(crate) timed_out: bool,
+    #[serde(default)]
+    pub(crate) stalled: bool,
+    #[serde(default)]
+    pub(crate) progress_revision: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) runtime_restarted: Option<bool>,
     pub(crate) phase: SessionPhase,
     pub(crate) exit_code: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]

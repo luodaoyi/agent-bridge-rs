@@ -95,8 +95,8 @@ const WINDOWS_PRE_HANDSHAKE_OUTPUT_MAX: usize = 2 * 1024;
 const CLOSED_TOMBSTONE_TTL_MS: u64 = 10 * 60 * 1_000;
 const CLOSED_TOMBSTONE_CAP: usize = 1_024;
 const PROVIDER_SESSION_UUID_BYTES: usize = 16;
-const DEFAULT_CODEX_LEASE_SECONDS: u64 = 120;
-const DEFAULT_ORPHAN_GRACE_SECONDS: u64 = 600;
+const DEFAULT_CODEX_LEASE_SECONDS: u64 = 600;
+const DEFAULT_ORPHAN_GRACE_SECONDS: u64 = 1_800;
 const MIN_CODEX_LEASE_SECONDS: u64 = 30;
 const MAX_CODEX_LEASE_SECONDS: u64 = 24 * 60 * 60;
 const MIN_ORPHAN_GRACE_SECONDS: u64 = 60;
@@ -214,6 +214,7 @@ struct SessionInner {
     chunks: VecDeque<OutputChunk>,
     transcript_bytes: usize,
     next_cursor: u64,
+    progress_revision: u64,
     last_output_at_ms: Option<u64>,
     process_done: bool,
     reader_done: bool,
@@ -390,6 +391,7 @@ impl Session {
                 chunks: VecDeque::new(),
                 transcript_bytes: 0,
                 next_cursor: 0,
+                progress_revision: 0,
                 last_output_at_ms: None,
                 process_done: false,
                 reader_done: false,
@@ -531,6 +533,7 @@ impl Session {
         inner.hook.last_event = Some(event.kind);
         inner.hook.last_event_at_ms = Some(now);
         inner.updated_at_ms = now;
+        inner.progress_revision = inner.progress_revision.saturating_add(1);
         drop(inner);
         self.signal_changed();
         Ok(())
