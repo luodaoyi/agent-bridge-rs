@@ -276,6 +276,48 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
             index = skip_wrapper_flags(tokens, index + 1, &["-f", "-o"]);
             continue;
         }
+        if cmd == "nice" {
+            index = skip_wrapper_flags(tokens, index + 1, &["-n", "--adjustment"]);
+            continue;
+        }
+        if cmd == "stdbuf" {
+            index = skip_wrapper_flags(
+                tokens,
+                index + 1,
+                &["-i", "--input", "-o", "--output", "-e", "--error"],
+            );
+            continue;
+        }
+        if cmd == "ionice" {
+            index = skip_wrapper_flags(
+                tokens,
+                index + 1,
+                &[
+                    "-c",
+                    "--class",
+                    "-n",
+                    "--classdata",
+                    "-p",
+                    "--pid",
+                    "-P",
+                    "--pgid",
+                    "-u",
+                    "--uid",
+                ],
+            );
+            continue;
+        }
+        if cmd == "setsid" {
+            index = skip_wrapper_flags(tokens, index + 1, &[]);
+            continue;
+        }
+        if cmd == "chroot" {
+            index = skip_wrapper_flags(tokens, index + 1, &["--userspec", "--groups"]);
+            if index < tokens.len() {
+                index += 1; // NEWROOT
+            }
+            continue;
+        }
         if cmd == "timeout" {
             index =
                 skip_wrapper_flags(tokens, index + 1, &["-s", "--signal", "-k", "--kill-after"]);
@@ -448,6 +490,7 @@ fn check_package_runner(args: &[String], depth: usize) -> GuardDecision {
         if let Some(call_cmd) = arg
             .strip_prefix("--call=")
             .or_else(|| arg.strip_prefix("-c="))
+            .or_else(|| arg.strip_prefix("-c").filter(|s| !s.is_empty()))
         {
             return analyze_command(call_cmd, depth + 1);
         }

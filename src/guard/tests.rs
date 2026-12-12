@@ -176,6 +176,14 @@ fn denies_attached_shell_payloads_and_escaped_wrappers() {
         "cmd /c\"codex exec hi\"",
         "s\\udo codex exec hi",
         "ev\\al 'codex exec hi'",
+        "npx -c'codex exec hi'",
+        "npm exec -c'codex exec hi'",
+        "nice codex exec hi",
+        "nice -n 10 codex exec hi",
+        "setsid codex exec hi",
+        "stdbuf -o0 codex exec hi",
+        "ionice -c 2 codex exec hi",
+        "chroot /mnt codex exec hi",
     ] {
         assert!(
             matches!(analyze_command(cmd, 0), GuardDecision::Deny(_)),
