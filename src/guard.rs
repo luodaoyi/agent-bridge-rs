@@ -201,8 +201,18 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
         let token = tokens[index]
             .trim_start_matches(['(', '{'])
             .trim_end_matches([')', '}']);
-        if token.is_empty() || token == "&" || token == "--" || is_env_assignment(token) {
+        if token.is_empty()
+            || token == "&"
+            || token == "--"
+            || token == "!"
+            || is_env_assignment(token)
+        {
             index += 1;
+            continue;
+        }
+        let redir_skip = redirection_skip_count(token);
+        if redir_skip > 0 {
+            index += redir_skip;
             continue;
         }
         let cmd = command_basename_lower(token);
@@ -476,6 +486,27 @@ fn is_posix_dash_c(arg: &str) -> bool {
         && arg.len() > 2
         && arg[1..].bytes().all(|b| b.is_ascii_alphabetic())
         && arg.ends_with('c')
+}
+
+fn redirection_skip_count(token: &str) -> usize {
+    let rest = token.trim_start_matches(|c: char| c.is_ascii_digit());
+    let op = if let Some(after) = rest.strip_prefix(">>").or_else(|| rest.strip_prefix("<<")) {
+        after
+    } else if let Some(after) = rest
+        .strip_prefix(">&")
+        .or_else(|| rest.strip_prefix("<&"))
+        .or_else(|| rest.strip_prefix(">|"))
+        .or_else(|| rest.strip_prefix("<>"))
+    {
+        after
+    } else if let Some(after) = rest.strip_prefix('>').or_else(|| rest.strip_prefix('<')) {
+        after
+    } else if let Some(after) = token.strip_prefix("&>") {
+        after
+    } else {
+        return 0;
+    };
+    if op.is_empty() { 2 } else { 1 }
 }
 
 fn is_env_assignment(token: &str) -> bool {

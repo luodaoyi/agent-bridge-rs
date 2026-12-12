@@ -66,7 +66,9 @@ pub(super) fn split_segments(command: &str) -> Vec<String> {
                 }
             }
             '&' if subshell_depth == 0 => {
-                if chars.peek() == Some(&'&') {
+                if current.ends_with('>') || current.ends_with('<') {
+                    current.push('&');
+                } else if chars.peek() == Some(&'&') {
                     chars.next();
                     if !current.trim().is_empty() {
                         segments.push(std::mem::take(&mut current));
