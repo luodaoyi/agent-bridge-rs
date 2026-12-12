@@ -1,9 +1,13 @@
 use std::{
-    sync::Mutex,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    io::{Read, Seek},
+    path::{Path, PathBuf},
+    process::{Child, Command, ExitStatus, Stdio},
+    sync::{Arc, Mutex, OnceLock},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result, bail};
+use semver::Version;
 use serde::Serialize;
 
 pub(crate) const RELEASES_LATEST_URL: &str =
@@ -12,6 +16,7 @@ const GITHUB_API_LATEST: &str =
     "https://api.github.com/repos/luodaoyi/agent-bridge-rs/releases/latest";
 pub(crate) const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(8);
+const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct VersionStatus {
@@ -31,7 +36,14 @@ pub(crate) struct LatestRelease {
 }
 
 #[derive(Debug)]
+struct InstalledProbe {
+    key: (PathBuf, SystemTime, u64),
+    result: OnceLock<Result<String, String>>,
+}
+
+#[derive(Debug)]
 struct CacheInner {
+    installed: Option<Arc<InstalledProbe>>,
     latest: Option<String>,
     release_url: String,
     checked_at_ms: Option<u64>,
@@ -40,6 +52,7 @@ struct CacheInner {
 impl Default for CacheInner {
     fn default() -> Self {
         Self {
+            installed: None,
             latest: None,
             release_url: RELEASES_LATEST_URL.to_owned(),
             checked_at_ms: None,
@@ -67,6 +80,41 @@ impl VersionChecker {
             current: current.into(),
             inner: Mutex::new(CacheInner::default()),
         }
+    }
+
+    pub(crate) fn installed_version(&self) -> Result<Option<String>> {
+        let Some(path) = crate::transport::global_binary() else {
+            return Ok(None);
+        };
+        self.installed_version_at(&path, probe_installed_version)
+            .map(Some)
+    }
+
+    fn installed_version_at(
+        &self,
+        path: &Path,
+        probe: impl FnOnce(&Path) -> Result<String>,
+    ) -> Result<String> {
+        let metadata = path.metadata()?;
+        let key = (path.to_owned(), metadata.modified()?, metadata.len());
+        let mut cache = self.inner.lock().unwrap_or_else(|error| error.into_inner());
+        let entry = match &cache.installed {
+            Some(entry) if entry.key == key => Arc::clone(entry),
+            _ => {
+                let entry = Arc::new(InstalledProbe {
+                    key,
+                    result: OnceLock::new(),
+                });
+                cache.installed = Some(Arc::clone(&entry));
+                entry
+            }
+        };
+        drop(cache);
+        entry
+            .result
+            .get_or_init(|| probe(path).map_err(|error| format!("{error:#}")))
+            .clone()
+            .map_err(anyhow::Error::msg)
     }
 
     pub(crate) fn status(&self) -> VersionStatus {
@@ -109,8 +157,58 @@ impl VersionChecker {
     }
 }
 
+fn probe_installed_version(path: &Path) -> Result<String> {
+    let mut command = Command::new(path);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    }
+    let mut output = tempfile::tempfile()?;
+    let mut child = command
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(output.try_clone()?)
+        .stderr(Stdio::null())
+        .spawn()
+        .with_context(|| format!("failed to query {}", path.display()))?;
+    let status = wait_for_probe(&mut child, PROBE_TIMEOUT)
+        .with_context(|| format!("{} --version failed", path.display()))?;
+    if !status.success() {
+        bail!("{} --version failed: {status}", path.display());
+    }
+    output.rewind()?;
+    let mut stdout = String::new();
+    output.read_to_string(&mut stdout)?;
+    let version = stdout
+        .trim()
+        .strip_prefix("agent-bridge ")
+        .context("unexpected agent-bridge --version output")?;
+    Ok(Version::parse(version)?.to_string())
+}
+
+fn wait_for_probe(child: &mut Child, timeout: Duration) -> Result<ExitStatus> {
+    let started = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        if started.elapsed() >= timeout {
+            child.kill()?;
+            child.wait()?;
+            bail!("version probe timed out after {timeout:?}");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 pub(crate) fn normalize_tag(tag: &str) -> String {
     tag.trim().trim_start_matches(['v', 'V']).trim().to_owned()
+}
+
+pub(crate) fn newer_runtime_version(candidate: &str, running: &str) -> bool {
+    matches!((Version::parse(candidate), Version::parse(running)),
+        (Ok(candidate), Ok(running)) if candidate.cmp_precedence(&running).is_gt())
 }
 
 pub(crate) fn parse_semver(version: &str) -> Option<(u64, u64, u64)> {
@@ -194,7 +292,67 @@ mod tests {
     use super::*;
 
     #[test]
+    fn installed_version_caches_errors_and_success_until_the_file_changes() -> Result<()> {
+        let checker = VersionChecker::new();
+        let file = tempfile::NamedTempFile::new()?;
+        let path = file.path();
+        let mut attempts = 0;
+        for _ in 0..2 {
+            let result = checker.installed_version_at(path, |_| {
+                attempts += 1;
+                bail!("broken binary")
+            });
+            assert!(matches!(result, Err(error) if error.to_string() == "broken binary"));
+        }
+        assert_eq!(attempts, 1);
+
+        let modified = path.metadata()?.modified()?;
+        file.as_file().set_len(1)?;
+        file.as_file().set_modified(modified)?;
+        for _ in 0..2 {
+            let version = checker.installed_version_at(path, |_| {
+                assert!(checker.inner.try_lock().is_ok());
+                attempts += 1;
+                Ok("1.2.3".to_owned())
+            })?;
+            assert_eq!(version, "1.2.3");
+        }
+        assert_eq!(attempts, 2);
+
+        let changed = modified + Duration::from_secs(10);
+        file.as_file().set_modified(changed)?;
+        assert_eq!(
+            checker.installed_version_at(path, |_| Ok("1.2.4".into()))?,
+            "1.2.4"
+        );
+        let other = tempfile::NamedTempFile::new()?;
+        other.as_file().set_len(1)?;
+        other.as_file().set_modified(changed)?;
+        assert_eq!(
+            checker.installed_version_at(other.path(), |_| Ok("1.2.5".into()))?,
+            "1.2.5"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn version_probe_timeout_kills_and_reaps_the_child() -> Result<()> {
+        let mut child = Command::new("sort")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()?;
+        let result = wait_for_probe(&mut child, Duration::from_millis(50));
+        assert!(matches!(result, Err(error) if error.to_string().contains("timed out")));
+        assert!(child.try_wait()?.is_some());
+        Ok(())
+    }
+
+    #[test]
     fn normalizes_and_compares_semver_tags() {
+        assert!(newer_runtime_version("1.0.0", "1.0.0-rc.2"));
+        assert!(!newer_runtime_version("1.0.0+new", "1.0.0+old"));
+        assert!(!newer_runtime_version("1.0.0-rc.1", "1.0.0"));
+        assert!(!newer_runtime_version("1.0.0", "invalid"));
         assert_eq!(normalize_tag("v0.6.2"), "0.6.2");
         assert_eq!(parse_semver("v1.2.3"), Some((1, 2, 3)));
         assert!(is_outdated("0.6.1", "0.6.2"));

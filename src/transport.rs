@@ -17,13 +17,12 @@ mod tests;
 
 #[cfg(windows)]
 pub(crate) use platform::preferred_default_desktop_wide;
-pub(crate) use platform::runtime_name;
-use platform::start_detached_server;
 #[cfg(unix)]
 pub(crate) use platform::{
     RuntimeStartupLock, acquire_runtime_startup_lock, bind_listener_at, legacy_runtime_name,
     remove_stale_runtime_socket, runtime_identity, runtime_socket_path,
 };
+pub(crate) use platform::{global_binary, runtime_name, start_detached_server};
 // Keep the existing crate-visible platform API available at this entry point.
 #[cfg(unix)]
 #[allow(unused_imports)]
@@ -34,8 +33,8 @@ pub(crate) use platform::{
 pub(crate) use tests::ShortTempDir;
 
 use crate::protocol::{
-    ClientKind, MAX_FRAME_BYTES, Request, RequestEnvelope, ResponseEnvelope, decode_response,
-    encode_frame, validate_client_session_id,
+    ClientKind, MAX_FRAME_BYTES, Request, RequestEnvelope, ResponseEnvelope, ResponseResult,
+    ServerInfo, decode_response, encode_frame, validate_client_session_id,
 };
 
 const START_RETRIES: usize = 50;
@@ -250,13 +249,54 @@ impl<W: Write> Write for RemapNowaitEmptyRead<W> {
     }
 }
 
+pub(crate) fn wait_for_restart(previous: &ServerInfo) -> Result<ResponseEnvelope> {
+    let deadline = Instant::now() + START_RETRY_DELAY * START_RETRIES as u32;
+    let mut last_error = anyhow::anyhow!("previous runtime is still responding");
+    while Instant::now() < deadline {
+        thread::sleep(START_RETRY_DELAY);
+        let status = RequestEnvelope {
+            id: next_request_id(),
+            client_kind: None,
+            client_session_id: None,
+            request: Request::ServerStatus,
+        };
+        match connect().and_then(|stream| call_until(stream, &status, deadline)) {
+            Ok(response) => {
+                if let Some(ResponseResult::ServerInfo(info)) = &response.result
+                    && !info.stopping
+                    && (info.instance_id != previous.instance_id
+                        || info.process_id != previous.process_id)
+                {
+                    return Ok(response);
+                }
+                if let Some(error) = response.error {
+                    last_error = anyhow::anyhow!("{}: {}", error.code, error.message);
+                }
+            }
+            Err(error) => last_error = error,
+        }
+    }
+    Err(last_error).context("replacement runtime did not become ready within five seconds")
+}
+
 fn call_over_stream(stream: Stream, envelope: &RequestEnvelope) -> Result<ResponseEnvelope> {
+    call_until(
+        stream,
+        envelope,
+        Instant::now() + response_deadline_for(&envelope.request),
+    )
+}
+
+fn call_until(
+    stream: Stream,
+    envelope: &RequestEnvelope,
+    response_deadline: Instant,
+) -> Result<ResponseEnvelope> {
     // Non-blocking I/O lets both sides enforce I/O deadlines on every platform
     // (Windows named pipes do not support native socket timeouts).
     stream
         .set_nonblocking(true)
         .context("failed to enable non-blocking runtime I/O")?;
-    let response_deadline = Instant::now() + response_deadline_for(&envelope.request);
     #[cfg(windows)]
     let mut connection = BufReader::new(RemapNowaitEmptyRead(stream));
     #[cfg(not(windows))]
@@ -264,7 +304,7 @@ fn call_over_stream(stream: Stream, envelope: &RequestEnvelope) -> Result<Respon
     write_frame_all(
         connection.get_mut(),
         &encode_frame(envelope)?,
-        IPC_WRITE_DEADLINE,
+        IPC_WRITE_DEADLINE.min(response_deadline.saturating_duration_since(Instant::now())),
     )
     .context("failed to write runtime request")?;
     let frame = read_frame(&mut connection, Some(response_deadline))

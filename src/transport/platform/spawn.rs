@@ -1,10 +1,10 @@
-use std::env;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 #[cfg(not(windows))]
 use std::process::{Command, Stdio};
+use std::{env, path::PathBuf};
 #[cfg(windows)]
-use std::{ffi::OsString, os::windows::ffi::OsStrExt};
+use std::{os::windows::ffi::OsStrExt, path::Path};
 
 use anyhow::{Context, Result};
 #[cfg(windows)]
@@ -15,6 +15,29 @@ use windows_sys::Win32::{
         PROCESS_INFORMATION, STARTUPINFOW,
     },
 };
+
+pub(crate) fn global_binary() -> Option<PathBuf> {
+    crate::install::Paths::discover()
+        .ok()
+        .map(|paths| paths.global_binary)
+        .filter(|path| path.is_file())
+}
+
+pub(crate) fn start_detached_server() -> Result<()> {
+    let executable = match global_binary() {
+        Some(path) => path,
+        None => env::current_exe().context("failed to locate agent-bridge executable")?,
+    };
+    spawn_server(executable)
+}
+
+#[cfg(windows)]
+fn server_command_line(executable: &Path) -> Vec<u16> {
+    "\"".encode_utf16()
+        .chain(executable.as_os_str().encode_wide())
+        .chain("\" __server\0".encode_utf16())
+        .collect()
+}
 
 #[cfg(windows)]
 fn detached_server_creation_flags() -> [u32; 2] {
@@ -60,6 +83,9 @@ fn spawn_detached_with_desktop(
     if created == 0 {
         let error = std::io::Error::last_os_error();
         if should_retry_without_breakaway(error.raw_os_error()) {
+            eprintln!(
+                "agent-bridge: Windows denied job breakaway; the runtime may stop with its host"
+            );
             process = PROCESS_INFORMATION::default();
             command_line = command_line_template.to_vec();
             created = unsafe {
@@ -87,15 +113,10 @@ fn spawn_detached_with_desktop(
 }
 
 #[cfg(windows)]
-pub(in crate::transport) fn start_detached_server() -> Result<()> {
-    let executable = env::current_exe().context("failed to locate agent-bridge executable")?;
+fn spawn_server(executable: PathBuf) -> Result<()> {
     let mut application = executable.as_os_str().encode_wide().collect::<Vec<_>>();
     application.push(0);
-    let mut command_line_template =
-        OsString::from(format!("\"{}\" __server", executable.display()))
-            .encode_wide()
-            .collect::<Vec<_>>();
-    command_line_template.push(0);
+    let command_line_template = server_command_line(&executable);
     let process = if let Some(mut desktop) = super::desktop::preferred_default_desktop_wide() {
         match spawn_detached_with_desktop(&application, &command_line_template, Some(&mut desktop))
         {
@@ -114,9 +135,8 @@ pub(in crate::transport) fn start_detached_server() -> Result<()> {
     Ok(())
 }
 
-#[cfg(unix)]
-pub(in crate::transport) fn start_detached_server() -> Result<()> {
-    let executable = env::current_exe().context("failed to locate agent-bridge executable")?;
+#[cfg(not(windows))]
+fn spawn_server(executable: PathBuf) -> Result<()> {
     let mut command = Command::new(executable);
     command
         .arg("__server")
@@ -124,6 +144,7 @@ pub(in crate::transport) fn start_detached_server() -> Result<()> {
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     // SAFETY: setsid is async-signal-safe and the callback does not access shared state.
+    #[cfg(unix)]
     unsafe {
         command.pre_exec(|| {
             if libc::setsid() == -1 {
@@ -137,15 +158,31 @@ pub(in crate::transport) fn start_detached_server() -> Result<()> {
     Ok(())
 }
 
-#[cfg(not(any(windows, unix)))]
-pub(in crate::transport) fn start_detached_server() -> Result<()> {
-    let executable = env::current_exe().context("failed to locate agent-bridge executable")?;
-    Command::new(executable)
-        .arg("__server")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .context("failed to spawn runtime server")?;
-    Ok(())
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_detached_server_flags_try_breakaway_then_fallback() {
+        let [with_breakaway, without_breakaway] = detached_server_creation_flags();
+        assert_ne!(with_breakaway & CREATE_BREAKAWAY_FROM_JOB, 0);
+        assert_eq!(without_breakaway & CREATE_BREAKAWAY_FROM_JOB, 0);
+        assert_ne!(without_breakaway & CREATE_NO_WINDOW, 0);
+        assert_ne!(without_breakaway & CREATE_NEW_PROCESS_GROUP, 0);
+        assert!(should_retry_without_breakaway(Some(
+            ERROR_ACCESS_DENIED as i32
+        )));
+        assert!(!should_retry_without_breakaway(Some(2)));
+        assert!(!should_retry_without_breakaway(None));
+    }
+
+    #[test]
+    fn server_command_preserves_the_global_path_as_one_argument() {
+        let path = r"C:\应用 & Tools\O'Brien\agent-bridge.exe";
+        let expected = format!("\"{path}\" __server\0");
+        assert_eq!(
+            server_command_line(path.as_ref()),
+            expected.encode_utf16().collect::<Vec<_>>()
+        );
+    }
 }

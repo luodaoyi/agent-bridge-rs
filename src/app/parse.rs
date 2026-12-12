@@ -162,13 +162,14 @@ fn parse_hooks(arguments: &[OsString]) -> Result<Action> {
 
 fn parse_server(arguments: &[OsString]) -> Result<Action> {
     let Some(command) = arguments.first().and_then(|value| value.to_str()) else {
-        bail!("server requires start, run, status, stop, or ui");
+        bail!("server requires start, run, status, restart, stop, or ui");
     };
     ensure_no_arguments(&arguments[1..])?;
     match command {
         "start" => rpc(Request::ServerStatus, true),
         "run" => Ok(Action::InternalServer),
         "status" => rpc(Request::ServerStatus, false),
+        "restart" => rpc(Request::ServerRestart { if_idle: false }, false),
         "stop" => rpc(Request::ServerStop, false),
         "ui" => Ok(Action::ServerUi),
         other => bail!("unknown server command: {other}"),

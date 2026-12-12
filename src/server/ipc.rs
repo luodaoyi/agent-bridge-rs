@@ -1,8 +1,4 @@
-use std::{
-    io::BufReader,
-    sync::{Arc, atomic::Ordering},
-    time::Instant,
-};
+use std::{io::BufReader, sync::Arc, time::Instant};
 
 use anyhow::{Context, Result};
 use interprocess::local_socket::{Stream, prelude::*};
@@ -14,7 +10,7 @@ use crate::{
     transport::{IPC_FRAME_READ_DEADLINE, read_frame, write_response},
 };
 
-use super::{RuntimeState, listener::wake_listener};
+use super::RuntimeState;
 
 pub(super) fn handle_connection(stream: Stream, state: Arc<RuntimeState>) {
     // Non-blocking I/O lets the request read and the response write be bounded
@@ -59,6 +55,7 @@ pub(super) fn handle_connection(stream: Stream, state: Arc<RuntimeState>) {
     let client_session_id = envelope.client_session_id;
     let refresh_after_response = !matches!(envelope.request, Request::CloseClient);
     let stop_requested = matches!(envelope.request, Request::ServerStop);
+    let restart_requested = matches!(envelope.request, Request::ServerRestart { .. });
     if let Some(client_session_id) = client_session_id.as_deref()
         && let Err(error) = state.host.touch_client(client_session_id)
     {
@@ -92,7 +89,8 @@ pub(super) fn handle_connection(stream: Stream, state: Arc<RuntimeState>) {
         let _ = state.host.touch_client(client_session_id);
     }
     if stop_after_response {
-        wake_listener();
+        drop(connection);
+        state.finish_shutdown(restart_requested);
     }
 }
 
@@ -104,8 +102,14 @@ fn dispatch(
 ) -> Result<(ResponseResult, bool)> {
     let result = match request {
         Request::ServerStatus => ResponseResult::ServerInfo(state.server_info()),
+        Request::ServerRestart { if_idle } => {
+            let accepted = state.host.stop_accepting(if_idle)?;
+            return Ok((ResponseResult::Accepted { accepted }, accepted));
+        }
         Request::ServerStop => {
-            state.stopping.store(true, Ordering::Release);
+            if !state.host.stop_accepting(false)? {
+                return Ok((ResponseResult::Accepted { accepted: false }, false));
+            }
             state.host.shutdown_all()?;
             return Ok((ResponseResult::Accepted { accepted: true }, true));
         }

@@ -2,6 +2,7 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   RefreshCw,
+  RotateCw,
   Server,
   Wifi,
   WifiOff,
@@ -38,11 +39,14 @@ function connectionTone(connectionState) {
 
 export function Header({
   version,
+  serverInfo,
   connectionState = "initial",
   loading,
+  restarting = false,
   interactive = false,
   onInteractiveChange,
   onReconnect,
+  onRestartServer,
   onExpandAll,
   onCollapseAll,
 }) {
@@ -142,6 +146,31 @@ export function Header({
                 size={14}
               />
               {t("connection.reconnect")}
+            </button>
+            <button
+              className={
+                serverInfo?.upgrade_available
+                  ? "btn btn-sm btn-warning"
+                  : secondaryButton
+              }
+              type="button"
+              disabled={restarting}
+              onClick={onRestartServer}
+              aria-busy={restarting}
+              aria-label={t("server.restartAria")}
+              data-restart-server="true"
+              data-upgrade-available={serverInfo?.upgrade_available ? "true" : "false"}
+            >
+              <RotateCw
+                aria-hidden="true"
+                className={restarting ? "icon-spin" : ""}
+                size={14}
+              />
+              {serverInfo?.upgrade_available && serverInfo?.installed_version
+                ? t("server.restartUpgrade", {
+                    version: serverInfo.installed_version,
+                  })
+                : t("server.restart")}
             </button>
             <button className={secondaryButton} type="button" onClick={onExpandAll}>
               <ChevronsUpDown aria-hidden="true" size={14} />

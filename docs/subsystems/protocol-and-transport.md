@@ -11,11 +11,15 @@
 ## 关键类型与符号
 
 - [src/protocol.rs](../../src/protocol.rs)：
+  - `ServerInfo` 通过 `instance_id` 标识本次启动，并报告 `executable_path`、`installed_version` 和 `upgrade_available`。CLI 兼容缺少这些字段的旧服务，也会忽略新服务返回的未知字段。
+  - 服务用全局程序的 `--version` 与运行版本比较 SemVer 优先级，忽略构建元数据。探测超时为 2 秒。程序路径、修改时间和文件大小不变时，服务会复用探测结果，包括失败。
+  - `server start` 和 `create` 在服务报告 `installed_version` 时仅依据 `upgrade_available` 决定是否请求 `server_restart`。只有缺少安装版本时，才比较 CLI 和运行版本。自动重启传入 `if_idle: true`，被拒绝时继续使用原服务，获准时最多等待约 5 秒确认新实例。手动 `server restart` 使用默认的 `if_idle: false`，会关闭所有会话。
   - `WorkerKind`（`Grok` / `Codex`）：要求 `Request::Create` 与创建态 `terminal` 显式声明。
   - `ClientKind`（`Codex` / `Agy` / `Unknown`）与 `CodexSandboxMode`（`ReadOnly` / `WorkspaceWrite` / `DangerFullAccess`）。
   - `Request::CloseClient`（保留 `close_codex` serde 别名向后兼容）。
   - `validate_create` 等参数边界校验（禁止为 Grok 传 `--sandbox` / `--dangerously-bypass`）。
 - [src/transport.rs](../../src/transport.rs)：
+  - 首次启动和重启都优先使用全局安装目录下的 `bin/agent-bridge`（Windows 为 `agent-bridge.exe`），未安装时使用当前程序。Windows 在宿主允许时脱离 Job，拒绝时会提示运行时仍可能随宿主退出。无需计划任务。
   - `current_client_identity()` / `client_identity_from()`：按 `AGENT_BRIDGE_CLIENT_*` → `CODEX_THREAD_ID`/`CODEX_SESSION_ID` → `ANTIGRAVITY_CONVERSATION_ID`/`ANTIGRAVITY_TRAJECTORY_ID` 优先级推导身份，生成 `codex:<id>`、`agy:<id>` 或 `unknown:<id>` 租约键。
   - `ShortTempDir` 与 Windows `PIPE_NOWAIT` 分块读写重试逻辑。
 

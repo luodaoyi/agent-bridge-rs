@@ -19,7 +19,7 @@ mod unix_socket;
 pub(crate) use desktop::preferred_default_desktop_wide;
 #[cfg(unix)]
 pub(crate) use runtime_dir::{runtime_dir, runtime_socket_path};
-pub(super) use spawn::start_detached_server;
+pub(crate) use spawn::{global_binary, start_detached_server};
 #[cfg(unix)]
 pub(crate) use unix_socket::{
     RUNTIME_DIR_MODE, RUNTIME_SOCKET_MODE, RuntimeStartupLock, acquire_runtime_startup_lock,

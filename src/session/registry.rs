@@ -401,6 +401,18 @@ impl SessionHost {
         self.get(handle)?.wait(condition, timeout_ms)
     }
 
+    pub(crate) fn stop_accepting(&self, if_idle: bool) -> Result<bool> {
+        let mut registry = self
+            .registry
+            .lock()
+            .map_err(|_| anyhow::anyhow!("session registry lock was poisoned"))?;
+        if !registry.accepting || (if_idle && !registry.sessions.is_empty()) {
+            return Ok(false);
+        }
+        registry.accepting = false;
+        Ok(true)
+    }
+
     pub(crate) fn active_count(&self) -> u32 {
         self.list()
             .map(|states| {

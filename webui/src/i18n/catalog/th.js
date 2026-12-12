@@ -177,4 +177,11 @@ export default {
   "action.groupClosed":
     "ปิดเซสชัน Grok ทั้ง {count} รายการภายใต้ Codex “{owner}” แล้ว ช่องถ่ายทอดสดจะพุชการอัปเดต",
   "action.failureJoin": ", ",
+
+  "server.restart": "รีสตาร์ต Runtime",
+  "server.restartUpgrade": "รีสตาร์ตและอัปเกรด (v{version})",
+  "server.restartAria": "รีสตาร์ต Runtime เบื้องหลัง",
+  "server.restartConfirm": "มีเซสชันที่ทำงานอยู่ {count} รายการ การรีสตาร์ตจะปิดเซสชันเหล่านี้ ดำเนินการต่อหรือไม่?",
+  "server.restarting": "กำลังรีสตาร์ต Runtime และจะเชื่อมต่อใหม่ในสักครู่…",
+  "server.restartFailed": "รีสตาร์ต Runtime ไม่สำเร็จ: {detail}",
 };

@@ -181,4 +181,11 @@ export default {
   "action.groupClosed":
     "Codex「{owner}」下の {count} 個の Grok セッションをすべて閉じました。ライブチャネルが更新をプッシュします。",
   "action.failureJoin": "、",
+
+  "server.restart": "Runtime を再起動",
+  "server.restartUpgrade": "再起動して更新 (v{version})",
+  "server.restartAria": "バックグラウンド Runtime を再起動",
+  "server.restartConfirm": "現在 {count} 件のアクティブなセッションがあります。再起動すると終了します。続行しますか？",
+  "server.restarting": "Runtime を再起動中、まもなく再接続します…",
+  "server.restartFailed": "Runtime の再起動に失敗しました: {detail}",
 };

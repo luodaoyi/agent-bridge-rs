@@ -141,6 +141,39 @@ export async function getVersionStatus({ timeoutMs = DEFAULT_TIMEOUT_MS } = {}) 
   }
 }
 
+export async function getServerInfo({ timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  const timeout = withTimeout(timeoutMs);
+  try {
+    const response = await fetch("/api/server", {
+      cache: "no-store",
+      signal: timeout.signal,
+    });
+    if (!response.ok) {
+      const error = new Error(await responseError(response));
+      error.status = response.status;
+      throw error;
+    }
+    return await parseJson(response);
+  } finally {
+    timeout.clear();
+  }
+}
+
+export async function restartServerRequest({ timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  const timeout = withTimeout(timeoutMs);
+  try {
+    const response = await fetch("/api/server/restart", {
+      method: "POST",
+      headers: WEB_UI_HEADER,
+      signal: timeout.signal,
+    });
+    if (!response.ok) throw new Error(await responseError(response));
+    return await parseJson(response);
+  } finally {
+    timeout.clear();
+  }
+}
+
 export async function closeSessionRequest(id, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   const timeout = withTimeout(timeoutMs);
   try {

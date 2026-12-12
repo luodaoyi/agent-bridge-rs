@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { restartServerRequest } from "../api.js";
 import { TerminalIOContext } from "../context/TerminalIOContext.jsx";
 import {
   attentionQueueReducer,
@@ -47,7 +48,17 @@ export function AppShell() {
     unconfirmedInputs,
     clearUnconfirmedInputs,
   } = useSessionStream({ setNotice });
-  const { version, visibleUpdate, dismissUpdate } = useVersionPolling();
+  const {
+    version,
+    serverInfo,
+    refreshServerInfo,
+    visibleUpdate,
+    dismissUpdate,
+  } = useVersionPolling();
+  const [restarting, setRestarting] = useState(false);
+  const restartTimerRef = useRef(0);
+
+  useEffect(() => () => window.clearTimeout(restartTimerRef.current), []);
   const {
     collapsedSessions,
     toggleSession,
@@ -105,6 +116,37 @@ export function AppShell() {
   }, [groups]);
 
   const stats = useMemo(() => sessionStats(sessions), [sessions]);
+
+  const handleRestartServer = useCallback(async () => {
+    const activeCount = sessions.filter(
+      (item) => !["exited", "failed", "stopped"].includes(item.phase),
+    ).length;
+    if (
+      activeCount > 0 &&
+      !window.confirm(t("server.restartConfirm", { count: activeCount }))
+    ) {
+      return;
+    }
+    setRestarting(true);
+    setNotice({ tone: "info", message: t("server.restarting") });
+    try {
+      await restartServerRequest();
+      window.clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = window.setTimeout(() => {
+        setRestarting(false);
+        reconnect();
+        refreshServerInfo();
+      }, 900);
+    } catch (error) {
+      setRestarting(false);
+      setNotice({
+        tone: "danger",
+        message: t("server.restartFailed", {
+          detail: error?.message || t("error.unknown"),
+        }),
+      });
+    }
+  }, [sessions, t, reconnect, refreshServerInfo]);
   const showEmpty =
     sessions.length === 0 &&
     connectionState !== "initial" &&
@@ -141,11 +183,14 @@ export function AppShell() {
 
         <Header
           version={version}
+          serverInfo={serverInfo}
           connectionState={connectionState}
           loading={loading}
+          restarting={restarting}
           interactive={interactive}
           onInteractiveChange={setInteractive}
           onReconnect={reconnect}
+          onRestartServer={handleRestartServer}
           onExpandAll={() => {
             dispatchQueue({
               type: "GROUP_EXPAND_ALL",

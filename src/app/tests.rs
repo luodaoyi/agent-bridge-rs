@@ -2,6 +2,25 @@ use super::*;
 use crate::protocol::WaitCondition;
 
 #[test]
+fn idle_upgrade_follows_server_upgrade_available_flag() -> Result<()> {
+    let mut info: ServerInfo = serde_json::from_value(serde_json::json!({
+        "version": "0.0.1",
+        "process_id": 1,
+        "started_at_ms": 0,
+        "active_sessions": 0,
+        "stopping": false,
+        "future_field": true
+    }))?;
+    assert!(!should_upgrade_runtime(&info));
+    info.installed_version = Some("99.0.0".to_owned());
+    info.upgrade_available = true;
+    assert!(should_upgrade_runtime(&info));
+    info.upgrade_available = false;
+    assert!(!should_upgrade_runtime(&info));
+    Ok(())
+}
+
+#[test]
 fn parses_wait_and_interrupt_commands() {
     assert!(matches!(
         parse_args(vec!["heartbeat".into()]).unwrap(),
@@ -251,6 +270,13 @@ fn parses_terminal_attach_and_create_modes() {
 
 #[test]
 fn parses_server_run_foreground_command() {
+    assert!(matches!(
+        parse_args(vec!["server".into(), "restart".into()]),
+        Ok(Action::Rpc {
+            request: Request::ServerRestart { if_idle: false },
+            auto_start: false,
+        })
+    ));
     assert!(matches!(
         parse_args(vec!["server".into(), "run".into()]).unwrap(),
         Action::InternalServer

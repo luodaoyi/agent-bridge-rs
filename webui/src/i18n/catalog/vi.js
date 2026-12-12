@@ -177,4 +177,11 @@ export default {
   "action.groupClosed":
     "Đã đóng tất cả {count} phiên Grok dưới Codex “{owner}”. Kênh trực tiếp sẽ đẩy cập nhật.",
   "action.failureJoin": ", ",
+
+  "server.restart": "Khởi động lại Runtime",
+  "server.restartUpgrade": "Khởi động lại & nâng cấp (v{version})",
+  "server.restartAria": "Khởi động lại Runtime nền",
+  "server.restartConfirm": "Đang có {count} phiên hoạt động. Khởi động lại Runtime sẽ đóng chúng. Tiếp tục?",
+  "server.restarting": "Đang khởi động lại Runtime, sẽ kết nối lại ngay…",
+  "server.restartFailed": "Khởi động lại Runtime thất bại: {detail}",
 };

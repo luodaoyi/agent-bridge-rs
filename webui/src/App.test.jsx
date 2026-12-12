@@ -89,6 +89,26 @@ function jsonResponse(value) {
 function mockFetch(handlers = {}) {
   return vi.fn(async (url) => {
     const path = String(url);
+    if (path.includes("/api/server/restart")) {
+      if (handlers.restart instanceof Response) return handlers.restart;
+      if (typeof handlers.restart === "function") return handlers.restart(path);
+      return jsonResponse({ restarting: true, active_sessions: 0 });
+    }
+    if (path.includes("/api/server")) {
+      return jsonResponse(
+        handlers.server ?? {
+          version: "0.10.0",
+          process_id: 100,
+          started_at_ms: 1000,
+          active_sessions: 0,
+          web_url: "http://127.0.0.1:47654/",
+          stopping: false,
+          instance_id: "inst-1",
+          upgrade_available: false,
+          installed_version: "0.10.0",
+        },
+      );
+    }
     if (path.includes("/api/version")) {
       return jsonResponse(
         handlers.version ?? {
@@ -952,6 +972,79 @@ describe("App", () => {
         container.querySelector('details.session[data-session="gbt-a2"]').open,
       ).toBe(true);
       expect(group("client:client-a").open).toBe(true);
+    });
+  });
+
+  describe("runtime restart control", () => {
+    it("highlights upgrade_available and restarts immediately when idle", async () => {
+      const fetchMock = mockFetch({
+        server: {
+          version: "0.10.0",
+          process_id: 100,
+          started_at_ms: 1000,
+          active_sessions: 0,
+          web_url: "http://127.0.0.1:47654/",
+          stopping: false,
+          instance_id: "inst-1",
+          upgrade_available: true,
+          installed_version: "0.11.0",
+        },
+      });
+      global.fetch = fetchMock;
+      await act(async () => {
+        root.render(<App />);
+      });
+      await settle();
+      const ws = MockWebSocket.instances[0];
+      await act(async () => {
+        ws.open();
+        pushSessions(ws, []);
+      });
+      await settle();
+
+      const restartBtn = container.querySelector('[data-restart-server="true"]');
+      expect(restartBtn).not.toBeNull();
+      expect(restartBtn.dataset.upgradeAvailable).toBe("true");
+      expect(restartBtn.textContent).toContain("0.11.0");
+
+      await act(async () => {
+        restartBtn.click();
+      });
+      await settle();
+
+      const restartCalls = fetchMock.mock.calls.filter(([url]) =>
+        String(url).includes("/api/server/restart"),
+      );
+      expect(restartCalls.length).toBe(1);
+    });
+
+    it("prompts for confirmation before restarting when active sessions exist", async () => {
+      const fetchMock = mockFetch();
+      global.fetch = fetchMock;
+      const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+      await act(async () => {
+        root.render(<App />);
+      });
+      await settle();
+      const ws = MockWebSocket.instances[0];
+      await act(async () => {
+        ws.open();
+        pushSessions(ws, [sessions[0]]);
+      });
+      await settle();
+
+      const restartBtn = container.querySelector('[data-restart-server="true"]');
+      await act(async () => {
+        restartBtn.click();
+      });
+      await settle();
+
+      expect(confirmSpy).toHaveBeenCalledTimes(1);
+      const restartCalls = fetchMock.mock.calls.filter(([url]) =>
+        String(url).includes("/api/server/restart"),
+      );
+      expect(restartCalls.length).toBe(0);
+      confirmSpy.mockRestore();
     });
   });
 });

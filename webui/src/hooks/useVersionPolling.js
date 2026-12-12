@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { getVersionStatus } from "../api.js";
+import { getServerInfo, getVersionStatus } from "../api.js";
 import { VERSION_POLL_MS } from "../utils/constants.js";
 import {
   readDismissedUpdate,
@@ -8,7 +8,27 @@ import {
 
 export function useVersionPolling() {
   const [version, setVersion] = useState(null);
+  const [serverInfo, setServerInfo] = useState(null);
   const [dismissedUpdate, setDismissedUpdate] = useState(readDismissedUpdate);
+
+  const loadServerInfo = useCallback(async (isCancelled = () => false) => {
+    try {
+      const nextServer = await getServerInfo();
+      if (!isCancelled()) setServerInfo(nextServer);
+      return nextServer;
+    } catch (error) {
+      if (error?.status !== 404) {
+        console.warn("server status check failed:", error);
+      }
+      if (!isCancelled()) setServerInfo(null);
+      return null;
+    }
+  }, []);
+
+  const refreshServerInfo = useCallback(
+    () => loadServerInfo(),
+    [loadServerInfo],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -21,6 +41,7 @@ export function useVersionPolling() {
       } catch (error) {
         console.warn("version check failed:", error);
       }
+      await loadServerInfo(() => cancelled);
       if (!cancelled) {
         timer = window.setTimeout(loadVersion, VERSION_POLL_MS);
       }
@@ -46,5 +67,5 @@ export function useVersionPolling() {
     setDismissedUpdate(version.latest);
   }, [version]);
 
-  return { version, visibleUpdate, dismissUpdate };
+  return { version, serverInfo, refreshServerInfo, visibleUpdate, dismissUpdate };
 }

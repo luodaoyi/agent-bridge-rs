@@ -184,4 +184,11 @@ export default {
   "action.groupClosed":
     "Fermé les {count} sessions Grok sous Codex « {owner} ». Le canal en direct poussera les mises à jour.",
   "action.failureJoin": ", ",
+
+  "server.restart": "Redémarrer Runtime",
+  "server.restartUpgrade": "Redémarrer et mettre à jour (v{version})",
+  "server.restartAria": "Redémarrer le Runtime en arrière-plan",
+  "server.restartConfirm": "{count} session(s) active(s) en cours. Le redémarrage les fermera. Continuer ?",
+  "server.restarting": "Redémarrage du Runtime, reconnexion imminente…",
+  "server.restartFailed": "Échec du redémarrage du Runtime : {detail}",
 };

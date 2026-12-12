@@ -113,6 +113,7 @@ mod tests {
         let requests = [
             Request::ServerStatus,
             Request::ServerStop,
+            Request::ServerRestart { if_idle: true },
             Request::Heartbeat,
             Request::CloseClient,
             Request::List,
@@ -166,6 +167,10 @@ mod tests {
             );
         }
 
+        let restart = br#"{"id":"r1","request":{"method":"server_restart","params":{}}}"#;
+        assert!(matches!(decode_request(restart), Ok(RequestEnvelope {
+            request: Request::ServerRestart { if_idle: false }, ..
+        })));
         let legacy_close = br#"{"id":"r-legacy","request":{"method":"close_codex"}}"#;
         assert_eq!(
             decode_request(legacy_close).unwrap().request,

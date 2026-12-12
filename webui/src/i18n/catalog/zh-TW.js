@@ -174,4 +174,11 @@ export default {
   "action.groupClosed":
     "已關閉 Codex「{owner}」下的全部 {count} 個 Grok 工作階段，狀態將透過即時通道更新。",
   "action.failureJoin": "、",
+
+  "server.restart": "重啟 Runtime",
+  "server.restartUpgrade": "重啟並升級 (v{version})",
+  "server.restartAria": "重啟背景 Runtime",
+  "server.restartConfirm": "目前仍有 {count} 個使用中工作階段，重啟 Runtime 將關閉它們，是否繼續？",
+  "server.restarting": "正在重啟 Runtime，稍後自動重連…",
+  "server.restartFailed": "重啟 Runtime 失敗：{detail}",
 };

@@ -92,6 +92,7 @@ fn validate_request(request: &Request) -> Result<()> {
     match request {
         Request::ServerStatus
         | Request::ServerStop
+        | Request::ServerRestart { .. }
         | Request::Heartbeat
         | Request::CloseClient
         | Request::List => Ok(()),

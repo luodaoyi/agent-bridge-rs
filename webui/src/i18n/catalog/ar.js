@@ -177,4 +177,11 @@ export default {
   "action.groupClosed":
     "أُغلقت جميع جلسات Grok البالغ عددها {count} تحت Codex «{owner}». ستدفع القناة المباشرة التحديثات.",
   "action.failureJoin": "، ",
+
+  "server.restart": "إعادة تشغيل Runtime",
+  "server.restartUpgrade": "إعادة التشغيل والترقية (v{version})",
+  "server.restartAria": "إعادة تشغيل Runtime في الخلفية",
+  "server.restartConfirm": "يوجد {count} جلسة نشطة قيد التشغيل. ستؤدي إعادة التشغيل إلى إغلاقها. هل تريد المتابعة؟",
+  "server.restarting": "جارٍ إعادة تشغيل Runtime، ستتم إعادة الاتصال قريبًا…",
+  "server.restartFailed": "فشل إعادة تشغيل Runtime: {detail}",
 };

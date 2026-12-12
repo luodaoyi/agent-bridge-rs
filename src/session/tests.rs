@@ -1553,6 +1553,8 @@ fn drain_writer(rx: &std::sync::mpsc::Receiver<WriterItem>) -> Vec<WriterItem> {
 fn orphan_reaper_removes_expired_terminal_sessions_but_keeps_running_ones() {
     let expired = Arc::new(AtomicU64::new(1));
     let host = test_host(TEST_PROVIDER_SESSION_ID, SessionPhase::Exited);
+    assert_eq!(host.active_count(), 0);
+    assert!(matches!(host.stop_accepting(true), Ok(false)));
     {
         let session = host.get("gbt-test").unwrap();
         let mut inner = session.inner.lock().unwrap();
@@ -1574,6 +1576,10 @@ fn orphan_reaper_removes_expired_terminal_sessions_but_keeps_running_ones() {
     assert_eq!(result.closed, 1);
     assert!(result.failures.is_empty());
     assert!(host.list().unwrap().is_empty());
+
+    assert!(matches!(host.stop_accepting(true), Ok(true)));
+    assert!(matches!(host.stop_accepting(true), Ok(false)));
+    assert!(matches!(host.stop_accepting(false), Ok(false)));
 
     let running = Arc::new(AtomicU64::new(1));
     let host = test_host(TEST_PROVIDER_SESSION_ID, SessionPhase::Running);

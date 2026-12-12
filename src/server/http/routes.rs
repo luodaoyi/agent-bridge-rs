@@ -46,6 +46,63 @@ pub(in crate::server) fn handle_web_connection(mut stream: TcpStream, state: Arc
     let path = request.path.as_str();
     let bridge_header = request.bridge_header;
     match (method, path) {
+        ("GET", "/api/server") => match serde_json::to_string(&state.server_info()) {
+            Ok(body) => {
+                let _ = write_http(&mut stream, "200 OK", "application/json", &body);
+            }
+            Err(error) => {
+                let _ = write_http(
+                    &mut stream,
+                    "500 Internal Server Error",
+                    "text/plain; charset=utf-8",
+                    &error.to_string(),
+                );
+            }
+        },
+        ("POST", "/api/server/restart") => {
+            if !bridge_header
+                || !super::web_origin_allowed(request.origin.as_deref(), request.host.as_deref())
+            {
+                let _ = write_http(
+                    &mut stream,
+                    "403 Forbidden",
+                    "text/plain; charset=utf-8",
+                    "a same-origin WebUI request is required",
+                );
+                return;
+            }
+            match state.host.stop_accepting(false) {
+                Ok(true) => {
+                    let body = serde_json::json!({
+                        "restarting": true,
+                        "active_sessions": state.host.active_count(),
+                    });
+                    if let Err(error) =
+                        write_http(&mut stream, "200 OK", "application/json", &body.to_string())
+                    {
+                        eprintln!("agent-bridge server: restart response failed: {error}");
+                    }
+                    drop(stream);
+                    state.finish_shutdown(true);
+                }
+                Ok(false) => {
+                    let _ = write_http(
+                        &mut stream,
+                        "409 Conflict",
+                        "text/plain; charset=utf-8",
+                        "runtime is already stopping",
+                    );
+                }
+                Err(error) => {
+                    let _ = write_http(
+                        &mut stream,
+                        "500 Internal Server Error",
+                        "text/plain; charset=utf-8",
+                        &error.to_string(),
+                    );
+                }
+            }
+        }
         ("POST", HOOK_HTTP_ROUTE) => {
             handle_hook_http_post(&mut stream, &state, request);
         }
