@@ -198,4 +198,11 @@ export default {
   "action.groupClosed":
     "Todas as {count} sessões Grok sob Codex “{owner}” foram fechadas. O canal em tempo real enviará atualizações.",
   "action.failureJoin": ", ",
+
+  "server.restart": "Reiniciar Runtime",
+  "server.restartUpgrade": "Reiniciar e atualizar (v{version})",
+  "server.restartAria": "Reiniciar Runtime em segundo plano",
+  "server.restartConfirm": "{count} sessão(ões) ativa(s) em execução. Reiniciar o Runtime irá encerrá-las. Continuar?",
+  "server.restarting": "Reiniciando Runtime, reconectando em breve…",
+  "server.restartFailed": "Falha ao reiniciar o Runtime: {detail}",
 };

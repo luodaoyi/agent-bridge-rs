@@ -4,6 +4,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
+use semver::Version;
 use serde::Serialize;
 
 pub(crate) const RELEASES_LATEST_URL: &str =
@@ -32,6 +33,7 @@ pub(crate) struct LatestRelease {
 
 #[derive(Debug)]
 struct CacheInner {
+    installed: Option<(SystemTime, u64, String)>,
     latest: Option<String>,
     release_url: String,
     checked_at_ms: Option<u64>,
@@ -40,6 +42,7 @@ struct CacheInner {
 impl Default for CacheInner {
     fn default() -> Self {
         Self {
+            installed: None,
             latest: None,
             release_url: RELEASES_LATEST_URL.to_owned(),
             checked_at_ms: None,
@@ -67,6 +70,41 @@ impl VersionChecker {
             current: current.into(),
             inner: Mutex::new(CacheInner::default()),
         }
+    }
+
+    pub(crate) fn installed_version(&self) -> Result<Option<String>> {
+        let Some(path) = crate::transport::global_binary() else {
+            return Ok(None);
+        };
+        let metadata = path.metadata()?;
+        let modified = metadata.modified()?;
+        let mut cache = self.inner.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some((stamp, size, version)) = &cache.installed
+            && *stamp == modified
+            && *size == metadata.len()
+        {
+            return Ok(Some(version.clone()));
+        }
+        let mut command = std::process::Command::new(&path);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+        }
+        let output = command
+            .arg("--version")
+            .output()
+            .with_context(|| format!("failed to query {}", path.display()))?;
+        if !output.status.success() {
+            bail!("{} --version failed: {}", path.display(), output.status);
+        }
+        let version = std::str::from_utf8(&output.stdout)?
+            .trim()
+            .strip_prefix("agent-bridge ")
+            .context("unexpected agent-bridge --version output")?;
+        let version = Version::parse(version)?.to_string();
+        cache.installed = Some((modified, metadata.len(), version.clone()));
+        Ok(Some(version))
     }
 
     pub(crate) fn status(&self) -> VersionStatus {
@@ -111,6 +149,11 @@ impl VersionChecker {
 
 pub(crate) fn normalize_tag(tag: &str) -> String {
     tag.trim().trim_start_matches(['v', 'V']).trim().to_owned()
+}
+
+pub(crate) fn newer_runtime_version(candidate: &str, running: &str) -> bool {
+    matches!((Version::parse(candidate), Version::parse(running)),
+        (Ok(candidate), Ok(running)) if candidate.cmp_precedence(&running).is_gt())
 }
 
 pub(crate) fn parse_semver(version: &str) -> Option<(u64, u64, u64)> {
@@ -195,6 +238,10 @@ mod tests {
 
     #[test]
     fn normalizes_and_compares_semver_tags() {
+        assert!(newer_runtime_version("1.0.0", "1.0.0-rc.2"));
+        assert!(!newer_runtime_version("1.0.0+new", "1.0.0+old"));
+        assert!(!newer_runtime_version("1.0.0-rc.1", "1.0.0"));
+        assert!(!newer_runtime_version("1.0.0", "invalid"));
         assert_eq!(normalize_tag("v0.6.2"), "0.6.2");
         assert_eq!(parse_semver("v1.2.3"), Some((1, 2, 3)));
         assert!(is_outdated("0.6.1", "0.6.2"));

@@ -179,4 +179,11 @@ export default {
   "action.groupClosed":
     "Codex “{owner}” 아래 Grok 세션 {count}개를 모두 닫았습니다. 실시간 채널이 업데이트를 푸시합니다.",
   "action.failureJoin": ", ",
+
+  "server.restart": "Runtime 재시작",
+  "server.restartUpgrade": "재시작 및 업그레이드 (v{version})",
+  "server.restartAria": "백그라운드 Runtime 재시작",
+  "server.restartConfirm": "활성 세션 {count}개가 실행 중입니다. 재시작하면 종료됩니다. 계속하시겠습니까?",
+  "server.restarting": "Runtime을 재시작하는 중입니다. 곧 다시 연결됩니다…",
+  "server.restartFailed": "Runtime 재시작 실패: {detail}",
 };

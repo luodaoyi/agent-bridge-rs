@@ -183,4 +183,11 @@ export default {
   "action.groupClosed":
     "Закрыты все {count} сессий Grok под Codex «{owner}». Живой канал отправит обновления.",
   "action.failureJoin": ", ",
+
+  "server.restart": "Перезапустить Runtime",
+  "server.restartUpgrade": "Перезапустить и обновить (v{version})",
+  "server.restartAria": "Перезапустить фоновый Runtime",
+  "server.restartConfirm": "Активных сессий: {count}. Перезапуск закроет их. Продолжить?",
+  "server.restarting": "Перезапуск Runtime, скоро переподключимся…",
+  "server.restartFailed": "Не удалось перезапустить Runtime: {detail}",
 };

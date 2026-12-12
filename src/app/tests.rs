@@ -252,6 +252,13 @@ fn parses_terminal_attach_and_create_modes() {
 #[test]
 fn parses_server_run_foreground_command() {
     assert!(matches!(
+        parse_args(vec!["server".into(), "restart".into()]),
+        Ok(Action::Rpc {
+            request: Request::ServerRestart { if_idle: false },
+            auto_start: false,
+        })
+    ));
+    assert!(matches!(
         parse_args(vec!["server".into(), "run".into()]).unwrap(),
         Action::InternalServer
     ));

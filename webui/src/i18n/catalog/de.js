@@ -184,4 +184,11 @@ export default {
   "action.groupClosed":
     "Alle {count} Grok-Sitzungen unter Codex „{owner}“ geschlossen. Live-Kanal pusht Updates.",
   "action.failureJoin": ", ",
+
+  "server.restart": "Runtime neu starten",
+  "server.restartUpgrade": "Neu starten & aktualisieren (v{version})",
+  "server.restartAria": "Hintergrund-Runtime neu starten",
+  "server.restartConfirm": "{count} aktive Sitzung(en) laufen noch. Ein Neustart beendet sie. Fortfahren?",
+  "server.restarting": "Runtime wird neu gestartet, Verbindung wird wiederhergestellt…",
+  "server.restartFailed": "Runtime-Neustart fehlgeschlagen: {detail}",
 };

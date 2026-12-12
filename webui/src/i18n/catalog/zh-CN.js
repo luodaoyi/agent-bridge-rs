@@ -174,4 +174,11 @@ export default {
   "action.groupClosed":
     "已关闭监督者“{owner}”下的全部 {count} 个子代理会话，状态将通过实时通道更新。",
   "action.failureJoin": "、",
+
+  "server.restart": "重启 Runtime",
+  "server.restartUpgrade": "重启并升级 (v{version})",
+  "server.restartAria": "重启后台 Runtime",
+  "server.restartConfirm": "当前仍有 {count} 个活动会话，重启 Runtime 将关闭它们，是否继续？",
+  "server.restarting": "正在重启 Runtime，稍后自动重连…",
+  "server.restartFailed": "重启 Runtime 失败：{detail}",
 };

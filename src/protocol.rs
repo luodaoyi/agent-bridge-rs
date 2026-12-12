@@ -172,6 +172,10 @@ pub(crate) struct RequestEnvelope {
 pub(crate) enum Request {
     ServerStatus,
     ServerStop,
+    ServerRestart {
+        #[serde(default)]
+        if_idle: bool,
+    },
     Heartbeat,
     #[serde(alias = "close_codex")]
     CloseClient,
@@ -370,6 +374,12 @@ pub(crate) struct HookDiagnostics {
 #[serde(deny_unknown_fields)]
 pub(crate) struct ServerInfo {
     pub(crate) version: String,
+    #[serde(default)]
+    pub(crate) instance_id: String,
+    pub(crate) executable_path: Option<String>,
+    pub(crate) installed_version: Option<String>,
+    #[serde(default)]
+    pub(crate) upgrade_available: bool,
     pub(crate) process_id: u32,
     pub(crate) started_at_ms: u64,
     pub(crate) active_sessions: u32,

@@ -30,7 +30,7 @@ use crate::{
     protocol::{ResponseEnvelope, ServerInfo},
     session::{OrphanPolicy, SessionHost},
     transport::{IPC_REJECT_DEADLINE, write_response_with_deadline},
-    version_check::{CHECK_INTERVAL, VersionChecker},
+    version_check::{CHECK_INTERVAL, VersionChecker, newer_runtime_version},
 };
 
 #[cfg(unix)]
@@ -156,9 +156,11 @@ pub(crate) fn run() -> Result<()> {
 
     let web_listener = bind_web_ui()?;
     let hook_token = hook_http::generate_hook_token()?;
-    let _hook_endpoint_guard = if let Some(ref listener) = web_listener
-        && let Ok(address) = listener.local_addr()
-    {
+    let web_address = web_listener
+        .as_ref()
+        .map(|listener| listener.local_addr())
+        .transpose()?;
+    let hook_endpoint_guard = if let Some(address) = web_address {
         match hook_http::HookEndpointGuard::publish(address, &hook_token) {
             Ok(guard) => Some(guard),
             Err(error) => {
@@ -169,24 +171,25 @@ pub(crate) fn run() -> Result<()> {
     } else {
         None
     };
-    let web_url = web_listener
-        .as_ref()
-        .and_then(|listener| listener.local_addr().ok())
-        .map(|address| format!("http://{address}/"));
+    let web_url = web_address.map(|address| format!("http://{address}/"));
+    let mut instance_id = [0_u8; 16];
+    getrandom::fill(&mut instance_id).context("failed to generate runtime ID")?;
     let state = Arc::new(RuntimeState {
         host: SessionHost::new(OrphanPolicy::from_env()?),
+        instance_id: format!("{:032x}", u128::from_le_bytes(instance_id)),
         started_at_ms: now_millis(),
         stopping: AtomicBool::new(false),
+        restart: AtomicBool::new(false),
         web_url,
         hook_token,
         version_checker: Arc::new(VersionChecker::new()),
         web_connections: AtomicUsize::new(0),
         ipc_connections: AtomicUsize::new(0),
     });
-    if let Some(listener) = web_listener {
+    let web_thread = web_listener.map(|listener| {
         let web_state = Arc::clone(&state);
-        thread::spawn(move || run_web_ui(listener, web_state));
-    }
+        thread::spawn(move || run_web_ui(listener, web_state))
+    });
     {
         let reaper_state = Arc::clone(&state);
         thread::spawn(move || run_orphan_reaper(reaper_state));
@@ -239,14 +242,30 @@ pub(crate) fn run() -> Result<()> {
         });
     }
 
-    state.host.shutdown_all()?;
+    let shutdown = state.host.shutdown_all();
+    if let Some((address, handle)) = web_address.zip(web_thread) {
+        if !handle.is_finished() {
+            let _ = std::net::TcpStream::connect(address);
+        }
+        handle
+            .join()
+            .map_err(|_| anyhow::anyhow!("WebUI listener panicked"))?;
+    }
+    drop(hook_endpoint_guard);
+    drop(listener);
+    shutdown?;
+    if state.restart.load(Ordering::Acquire) {
+        crate::transport::start_detached_server().context("failed to restart runtime")?;
+    }
     Ok(())
 }
 
 struct RuntimeState {
     host: SessionHost,
+    instance_id: String,
     started_at_ms: u64,
     stopping: AtomicBool,
+    restart: AtomicBool,
     web_url: Option<String>,
     hook_token: String,
     version_checker: Arc<VersionChecker>,
@@ -313,9 +332,31 @@ fn run_version_checker(state: Arc<RuntimeState>) {
 }
 
 impl RuntimeState {
+    fn finish_shutdown(&self, restart: bool) {
+        self.restart.store(restart, Ordering::Release);
+        self.stopping.store(true, Ordering::Release);
+        listener::wake_listener();
+    }
+
     fn server_info(&self) -> ServerInfo {
+        let installed_version = self
+            .version_checker
+            .installed_version()
+            .unwrap_or_else(|error| {
+                eprintln!("agent-bridge server: installed version unavailable: {error:#}");
+                None
+            });
+        let version = env!("CARGO_PKG_VERSION");
         ServerInfo {
-            version: env!("CARGO_PKG_VERSION").to_owned(),
+            version: version.to_owned(),
+            instance_id: self.instance_id.clone(),
+            executable_path: std::env::current_exe()
+                .ok()
+                .map(|path| path.display().to_string()),
+            upgrade_available: installed_version
+                .as_deref()
+                .is_some_and(|installed| newer_runtime_version(installed, version)),
+            installed_version,
             process_id: std::process::id(),
             started_at_ms: self.started_at_ms,
             active_sessions: self.host.active_count(),

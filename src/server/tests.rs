@@ -146,6 +146,14 @@ fn byte_http_writer_uses_raw_body_length() {
 
 #[test]
 fn close_api_still_requires_webui_header() {
+    for extra in [
+        "Origin: http://localhost",
+        "X-Agent-Bridge-WebUI: 1\r\nOrigin: http://other.example",
+    ] {
+        let request =
+            format!("POST /api/server/restart HTTP/1.1\r\nHost: localhost\r\n{extra}\r\n\r\n");
+        assert!(serve_web_request(request.as_bytes()).starts_with(b"HTTP/1.1 403 Forbidden\r\n"));
+    }
     let response =
         serve_web_request(b"POST /api/sessions/missing/close HTTP/1.1\r\nHost: localhost\r\n\r\n");
     assert!(response.starts_with(b"HTTP/1.1 403 Forbidden\r\n"));
@@ -1069,8 +1077,10 @@ fn serve_web_request_with_host(request: &[u8], host: SessionHost) -> Vec<u8> {
             server,
             Arc::new(RuntimeState {
                 host,
+                instance_id: "test-runtime".to_owned(),
                 started_at_ms: 0,
                 stopping: AtomicBool::new(false),
+                restart: AtomicBool::new(false),
                 web_url: None,
                 hook_token: "test-hook-token".to_owned(),
                 version_checker: Arc::new(VersionChecker::new()),

@@ -5,6 +5,7 @@
 ## 职责与边界
 
 - [src/server.rs](../../src/server.rs)：维护本地 IPC 与 HTTP/WebSocket 服务器（默认仅绑定 loopback `127.0.0.1:47654`，可通过 `AGENT_BRIDGE_WEB_ADDR` 覆写），提供 `/api/sessions`、`/api/events`、`/api/version` 及按会话/按宿主分组关闭接口，内嵌 `webui/dist` 编译产物。
+- `GET /api/server` 返回 [ServerInfo](protocol-and-transport.md)。`POST /api/server/restart` 要求同源 loopback `Origin` 和 `X-Agent-Bridge-WebUI: 1`。服务停止接收新会话后返回 `restarting` 和 `active_sessions`，随后清理会话、释放 Web 与 IPC 监听器，再启动替代实例。并发重启请求在关停期间返回 HTTP 409。
 - [webui/](../../webui/index.html)：基于 Tabler + Bootstrap + xterm.js 的只读优先看板与可切换交互终端，展示 AGY/Codex 宿主徽章与 Codex/Grok 执行器徽章，内置 15 种语言目录及 RTL 支持。
 - [src/terminal_gui.rs](../../src/terminal_gui.rs) & [src/gui_fonts.rs](../../src/gui_fonts.rs)：基于 `eframe`/`egui` 的原生接管终端（关闭窗口只 detach，不终止底层 Worker）；Windows 强制 `Consolas` 英文优先 + `微软雅黑` CJK fallback（支持 `AGENT_BRIDGE_CJK_FONT` 显式覆写）。
 - [src/tui.rs](../../src/tui.rs)：无参数 TTY 启动时的中文配置与安装 TUI。

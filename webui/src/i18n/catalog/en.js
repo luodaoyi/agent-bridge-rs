@@ -177,4 +177,11 @@ export default {
   "action.groupClosed":
     "Closed all {count} subagent sessions under “{owner}”. Live channel will push updates.",
   "action.failureJoin": ", ",
+
+  "server.restart": "Restart Runtime",
+  "server.restartUpgrade": "Restart & Upgrade (v{version})",
+  "server.restartAria": "Restart background Runtime",
+  "server.restartConfirm": "{count} active session(s) are running. Restarting Runtime will close them. Continue?",
+  "server.restarting": "Restarting Runtime, reconnecting shortly…",
+  "server.restartFailed": "Failed to restart Runtime: {detail}",
 };

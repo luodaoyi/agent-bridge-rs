@@ -9,6 +9,7 @@
 
 ## 关键符号与行为契约
 
+- [src/session/registry.rs](../../src/session/registry.rs) 的 `SessionHost::is_idle_for_upgrade` 仅在仍接收会话且登记表为空时返回真。`stop_accepting` 在同一把锁内复核条件并关闭准入，因此并发创建的会话及已退出但尚未移除的会话都会阻止自动升级。
 - **Windows 二进制与 `.cmd` shim 解析**（`resolve_worker_bin`、`parse_windows_node_cmd_shim`、`build_probe_command`）：
   - 当未设置 `CODEX_BIN` / `GROK_BIN` 时，Windows 按 `PATH` 目录顺位查找 `.exe` / `.cmd` / `.bat`，确保 pnpm 安装的新版 `codex.CMD` 优先于桌面端自带旧版 `codex.exe`。
   - 命中 npm/pnpm `.cmd` 包装脚本时直接解析为 `node.exe <script.js>` 离散参数启动，避免 `cmd.exe` 元字符破坏 Prompt；非 node shim 时回退 `cmd.exe /d /c`。

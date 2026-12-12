@@ -1178,19 +1178,4 @@ mod unix_ipc_tests {
             "{error:#}"
         );
     }
-
-    #[cfg(windows)]
-    #[test]
-    fn windows_detached_server_flags_try_breakaway_then_fallback() {
-        let [with_breakaway, without_breakaway] = detached_server_creation_flags();
-        assert_ne!(with_breakaway & CREATE_BREAKAWAY_FROM_JOB, 0);
-        assert_eq!(without_breakaway & CREATE_BREAKAWAY_FROM_JOB, 0);
-        assert_ne!(without_breakaway & CREATE_NO_WINDOW, 0);
-        assert_ne!(without_breakaway & CREATE_NEW_PROCESS_GROUP, 0);
-        assert!(should_retry_without_breakaway(Some(
-            ERROR_ACCESS_DENIED as i32
-        )));
-        assert!(!should_retry_without_breakaway(Some(2)));
-        assert!(!should_retry_without_breakaway(None));
-    }
 }

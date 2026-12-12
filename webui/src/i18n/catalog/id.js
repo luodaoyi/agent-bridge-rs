@@ -177,4 +177,11 @@ export default {
   "action.groupClosed":
     "Semua {count} sesi Grok di bawah Codex “{owner}” ditutup. Saluran langsung akan mengirim pembaruan.",
   "action.failureJoin": ", ",
+
+  "server.restart": "Mulai Ulang Runtime",
+  "server.restartUpgrade": "Mulai Ulang & Tingkatkan (v{version})",
+  "server.restartAria": "Mulai ulang Runtime latar belakang",
+  "server.restartConfirm": "{count} sesi aktif sedang berjalan. Memulai ulang Runtime akan menutupnya. Lanjutkan?",
+  "server.restarting": "Memulai ulang Runtime, menyambung kembali…",
+  "server.restartFailed": "Gagal memulai ulang Runtime: {detail}",
 };
