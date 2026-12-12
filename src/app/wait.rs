@@ -43,10 +43,14 @@ where
     )
 }
 
-fn runtime_restarted_response(
+#[allow(clippy::too_many_arguments)]
+fn wait_outcome_response(
     session: &str,
     condition: WaitCondition,
+    timed_out: bool,
+    stalled: bool,
     progress_revision: u64,
+    runtime_restarted: Option<bool>,
     phase: SessionPhase,
     exit_code: Option<u32>,
     blocked_reason: Option<String>,
@@ -57,10 +61,10 @@ fn runtime_restarted_response(
             session: session.to_owned(),
             condition,
             satisfied: false,
-            timed_out: false,
-            stalled: false,
+            timed_out,
+            stalled,
             progress_revision,
-            runtime_restarted: Some(true),
+            runtime_restarted,
             phase,
             exit_code,
             blocked_reason,
@@ -120,46 +124,24 @@ where
     loop {
         let current = now();
         let slice_ms = match policy {
-            WaitTimeoutPolicy::StallMs(limit) => {
-                let elapsed = current
-                    .saturating_duration_since(last_progress_at)
-                    .as_millis() as u64;
+            WaitTimeoutPolicy::StallMs(limit) | WaitTimeoutPolicy::WallMs(limit) => {
+                let (since, stalled) = match policy {
+                    WaitTimeoutPolicy::StallMs(_) => (last_progress_at, true),
+                    WaitTimeoutPolicy::WallMs(_) => (started_at, false),
+                    WaitTimeoutPolicy::NoTimeout => unreachable!(),
+                };
+                let elapsed = current.saturating_duration_since(since).as_millis() as u64;
                 if elapsed >= limit {
-                    return Ok(ResponseEnvelope::success(
-                        "wait",
-                        ResponseResult::Wait(WaitResult {
-                            session: session.to_owned(),
-                            condition,
-                            satisfied: false,
-                            timed_out: true,
-                            stalled: true,
-                            progress_revision: last_progress_revision,
-                            runtime_restarted: None,
-                            phase: last_phase,
-                            exit_code: last_exit_code,
-                            blocked_reason: last_blocked_reason,
-                        }),
-                    ));
-                }
-                WAIT_SLICE_MS.min(limit - elapsed).max(1)
-            }
-            WaitTimeoutPolicy::WallMs(limit) => {
-                let elapsed = current.saturating_duration_since(started_at).as_millis() as u64;
-                if elapsed >= limit {
-                    return Ok(ResponseEnvelope::success(
-                        "wait",
-                        ResponseResult::Wait(WaitResult {
-                            session: session.to_owned(),
-                            condition,
-                            satisfied: false,
-                            timed_out: true,
-                            stalled: false,
-                            progress_revision: last_progress_revision,
-                            runtime_restarted: None,
-                            phase: last_phase,
-                            exit_code: last_exit_code,
-                            blocked_reason: last_blocked_reason,
-                        }),
+                    return Ok(wait_outcome_response(
+                        session,
+                        condition,
+                        true,
+                        stalled,
+                        last_progress_revision,
+                        None,
+                        last_phase,
+                        last_exit_code,
+                        last_blocked_reason,
                     ));
                 }
                 WAIT_SLICE_MS.min(limit - elapsed).max(1)
@@ -178,10 +160,13 @@ where
             Ok(resp) => resp,
             Err(error) => {
                 if runtime_restarted_since(&mut call, &initial_runtime) {
-                    return Ok(runtime_restarted_response(
+                    return Ok(wait_outcome_response(
                         session,
                         condition,
+                        false,
+                        false,
                         last_progress_revision,
+                        Some(true),
                         last_phase,
                         last_exit_code,
                         last_blocked_reason,
@@ -193,10 +178,13 @@ where
 
         if !wait_resp.ok {
             if runtime_restarted_since(&mut call, &initial_runtime) {
-                return Ok(runtime_restarted_response(
+                return Ok(wait_outcome_response(
                     session,
                     condition,
+                    false,
+                    false,
                     last_progress_revision,
+                    Some(true),
                     last_phase,
                     last_exit_code,
                     last_blocked_reason,
@@ -217,10 +205,14 @@ where
             last_progress_at = now();
         }
 
-        if result.satisfied
+        if !result.timed_out
+            || result.satisfied
             || result.blocked_reason.is_some()
             || result.runtime_restarted == Some(true)
-            || matches!(result.phase, SessionPhase::Exited | SessionPhase::Failed)
+            || matches!(
+                result.phase,
+                SessionPhase::Exited | SessionPhase::Failed | SessionPhase::Stopped
+            )
         {
             return Ok(wait_resp);
         }

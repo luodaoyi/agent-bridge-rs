@@ -879,3 +879,58 @@ fn execute_wait_propagates_error_when_runtime_dies_without_restarting() {
 
     assert!(err.to_string().contains("broken pipe"));
 }
+
+#[test]
+fn execute_wait_returns_immediately_on_non_timeout_early_server_result() {
+    use std::cell::Cell;
+    use std::time::Instant;
+
+    let slices = Cell::new(0_usize);
+    let resp = wait::execute_wait_with(
+        "gbt-1",
+        WaitCondition::TuiIdle,
+        WaitTimeoutPolicy::NoTimeout,
+        |req, _auto| match req {
+            Request::ServerStatus => Ok(ResponseEnvelope::success(
+                "s",
+                ResponseResult::ServerInfo(mock_server_info("inst-1", 10, 100)),
+            )),
+            Request::Show { .. } => Ok(ResponseEnvelope::success(
+                "sh",
+                ResponseResult::Session(Box::new(mock_session_state(2))),
+            )),
+            Request::Wait { .. } => {
+                slices.set(slices.get() + 1);
+                Ok(ResponseEnvelope::success(
+                    "w",
+                    ResponseResult::Wait(crate::protocol::WaitResult {
+                        session: "gbt-1".to_owned(),
+                        condition: WaitCondition::TuiIdle,
+                        satisfied: false,
+                        timed_out: false,
+                        stalled: false,
+                        progress_revision: 2,
+                        runtime_restarted: None,
+                        phase: crate::protocol::SessionPhase::Stopped,
+                        exit_code: None,
+                        blocked_reason: None,
+                    }),
+                ))
+            }
+            other => panic!("unexpected request: {other:?}"),
+        },
+        Instant::now,
+    )
+    .unwrap();
+
+    assert_eq!(slices.get(), 1);
+    assert!(matches!(
+        resp.result,
+        Some(ResponseResult::Wait(crate::protocol::WaitResult {
+            satisfied: false,
+            timed_out: false,
+            phase: crate::protocol::SessionPhase::Stopped,
+            ..
+        }))
+    ));
+}
