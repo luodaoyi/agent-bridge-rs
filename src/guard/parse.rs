@@ -37,7 +37,7 @@ pub(super) fn split_segments(command: &str) -> Vec<String> {
                 in_double = true;
                 current.push(ch);
             }
-            '$' if chars.peek() == Some(&'(') => {
+            '$' | '<' | '>' if chars.peek() == Some(&'(') => {
                 subshell_depth += 1;
                 current.push(ch);
                 if let Some(paren) = chars.next() {
@@ -181,23 +181,10 @@ pub(super) fn extract_command_substitutions(command: &str) -> Vec<String> {
             '\'' if !in_double => in_single = true,
             '"' if !in_double => in_double = true,
             '$' if chars.peek() == Some(&'(') => {
-                chars.next();
-                let mut depth = 1_usize;
-                let mut inner = String::new();
-                for sub_ch in chars.by_ref() {
-                    if sub_ch == '(' {
-                        depth += 1;
-                    } else if sub_ch == ')' {
-                        depth -= 1;
-                        if depth == 0 {
-                            break;
-                        }
-                    }
-                    inner.push(sub_ch);
-                }
-                if !inner.trim().is_empty() {
-                    out.push(inner);
-                }
+                extract_paren_body(&mut chars, &mut out);
+            }
+            '<' | '>' if !in_double && chars.peek() == Some(&'(') => {
+                extract_paren_body(&mut chars, &mut out);
             }
             '`' => {
                 let mut inner = String::new();
@@ -215,4 +202,24 @@ pub(super) fn extract_command_substitutions(command: &str) -> Vec<String> {
         }
     }
     out
+}
+
+fn extract_paren_body(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, out: &mut Vec<String>) {
+    chars.next();
+    let mut depth = 1_usize;
+    let mut inner = String::new();
+    for sub_ch in chars.by_ref() {
+        if sub_ch == '(' {
+            depth += 1;
+        } else if sub_ch == ')' {
+            depth -= 1;
+            if depth == 0 {
+                break;
+            }
+        }
+        inner.push(sub_ch);
+    }
+    if !inner.trim().is_empty() {
+        out.push(inner);
+    }
 }

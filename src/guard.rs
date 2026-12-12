@@ -345,14 +345,14 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
         }
 
         if matches!(cmd.as_str(), "npx" | "pnpx" | "bunx") {
-            return check_package_runner(rest);
+            return check_package_runner(rest, depth);
         }
 
         if matches!(cmd.as_str(), "pnpm" | "npm") {
             let expected_sub = if cmd == "pnpm" { "dlx" } else { "exec" };
             let sub_idx = skip_wrapper_flags(rest, 0, &["-C", "--prefix", "--dir"]);
             if rest.get(sub_idx).is_some_and(|a| a == expected_sub) {
-                return check_package_runner(&rest[sub_idx + 1..]);
+                return check_package_runner(&rest[sub_idx + 1..], depth);
             }
             return GuardDecision::Allow;
         }
@@ -369,11 +369,49 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
     GuardDecision::Allow
 }
 
-fn check_package_runner(args: &[String]) -> GuardDecision {
-    if let Some(pkg_idx) = args.iter().position(|arg| !arg.starts_with('-'))
-        && is_codex_package_spec(&args[pkg_idx])
+fn check_package_runner(args: &[String], depth: usize) -> GuardDecision {
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if arg == "--" {
+            i += 1;
+            break;
+        }
+        if let Some(call_cmd) = arg
+            .strip_prefix("--call=")
+            .or_else(|| arg.strip_prefix("-c="))
+        {
+            return analyze_command(call_cmd, depth + 1);
+        }
+        if matches!(arg, "-c" | "--call") {
+            if let Some(call_cmd) = args.get(i + 1) {
+                return analyze_command(call_cmd, depth + 1);
+            }
+            return GuardDecision::Allow;
+        }
+        if matches!(
+            arg,
+            "-p" | "--package" | "-w" | "--workspace" | "--registry"
+        ) {
+            i += 2;
+            continue;
+        }
+        if arg.starts_with('-') {
+            i += 1;
+            continue;
+        }
+        if is_codex_package_spec(arg) {
+            if is_allowed_codex_version_only(&args[i + 1..]) {
+                return GuardDecision::Allow;
+            }
+            return GuardDecision::Deny(DENY_REASON.to_owned());
+        }
+        return GuardDecision::Allow;
+    }
+    if let Some(pkg) = args.get(i)
+        && is_codex_package_spec(pkg)
     {
-        if is_allowed_codex_version_only(&args[pkg_idx + 1..]) {
+        if is_allowed_codex_version_only(&args[i + 1..]) {
             return GuardDecision::Allow;
         }
         return GuardDecision::Deny(DENY_REASON.to_owned());
