@@ -8,7 +8,7 @@ description: Use Grok Build (or Codex) as a persistent local coding subagent for
 Resolve `<bridge>` once per task from the single global install location (`AGENT_BRIDGE_HOME` if set, otherwise `~/.agent-bridge` / `%USERPROFILE%\.agent-bridge`) and reuse that absolute path for every later command:
 
 - On Unix: `"${AGENT_BRIDGE_HOME:-$HOME/.agent-bridge}/bin/agent-bridge"`
-- On Windows: `Join-Path (if ($env:AGENT_BRIDGE_HOME) { $env:AGENT_BRIDGE_HOME } else { Join-Path $env:USERPROFILE '.agent-bridge' }) 'bin\agent-bridge.exe'`
+- On Windows: `Join-Path $(if ($env:AGENT_BRIDGE_HOME) { $env:AGENT_BRIDGE_HOME } else { Join-Path $env:USERPROFILE '.agent-bridge' }) 'bin\agent-bridge.exe'`
 
 If the global binary is missing, fall back to `agent-bridge` on `PATH` only if installed globally, or stop and instruct the user to run `agent-bridge install`. Do not invoke Python or look for binaries inside `<skill-dir>/bin/`.
 
