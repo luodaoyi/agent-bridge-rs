@@ -47,6 +47,12 @@ pub(super) fn split_segments(command: &str) -> Vec<String> {
                 current.push('\'');
                 in_ansi_c = true;
             }
+            '$' if chars.peek() == Some(&'"') => {
+                chars.next();
+                current.push('$');
+                current.push('"');
+                in_double = true;
+            }
             '\'' => {
                 in_single = true;
                 current.push(ch);
@@ -168,6 +174,11 @@ pub(super) fn tokenize_segment(segment: &str) -> Vec<String> {
             '$' if chars.peek() == Some(&'\'') => {
                 chars.next();
                 in_ansi_c = true;
+                has_token = true;
+            }
+            '$' if chars.peek() == Some(&'"') => {
+                chars.next();
+                in_double = true;
                 has_token = true;
             }
             '\'' => {

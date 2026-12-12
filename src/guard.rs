@@ -246,6 +246,9 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
                         pos_idx += 1;
                     }
                 }
+                if spec.positional_skips > 0 {
+                    pos_idx = skip_wrapper_flags(tokens, pos_idx, spec.value_flags);
+                }
             }
             index = pos_idx;
             continue;
