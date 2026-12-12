@@ -8,6 +8,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 
 use crate::{
+    guard::GuardHost,
     hooks::HooksTarget,
     install::InstallTarget,
     protocol::{CodexSandboxMode, Request, WaitCondition, WorkerKind},
@@ -29,6 +30,7 @@ pub(super) fn parse_args(arguments: Vec<OsString>) -> Result<Action> {
     };
     match command {
         "__hook" => parse_internal_hook(&arguments[1..]),
+        "__guard" => parse_internal_guard(&arguments[1..]),
         "__server" => {
             ensure_no_arguments(&arguments[1..])?;
             Ok(Action::InternalServer)
@@ -121,6 +123,12 @@ fn parse_internal_hook(arguments: &[OsString]) -> Result<Action> {
         None => WorkerKind::Grok,
     };
     Ok(Action::InternalHook(worker))
+}
+
+fn parse_internal_guard(arguments: &[OsString]) -> Result<Action> {
+    let options = parse_options(arguments, &["--host"])?;
+    let host: GuardHost = required(&options, "--host")?.parse()?;
+    Ok(Action::InternalGuard(host))
 }
 
 fn parse_install_action(arguments: &[OsString], uninstall: bool) -> Result<Action> {

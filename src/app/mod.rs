@@ -17,6 +17,7 @@ use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
 use crate::{
+    guard::{self, GuardHost},
     hooks::{self, HooksTarget},
     install::{self, InstallTarget},
     protocol::{
@@ -95,6 +96,7 @@ enum Action {
     InstallStatus,
     Uninstall(InstallTarget),
     InternalHook(WorkerKind),
+    InternalGuard(GuardHost),
     InternalServer,
     #[cfg(windows)]
     InternalWindowsJobChild(Vec<OsString>),
@@ -202,6 +204,7 @@ fn run() -> Result<i32> {
             hooks::run_ingress_fail_open(worker);
             Ok(0)
         }
+        Action::InternalGuard(host) => guard::run_guard(host),
         Action::InternalServer => {
             server::run()?;
             Ok(0)
@@ -419,6 +422,7 @@ fn doctor(target: DoctorTarget) -> Result<i32> {
     {
         write_json(&hook_status)?;
     }
+    print_guard_doctor_status()?;
     match transport::call(Request::ServerStatus, false) {
         Ok(response) => write_json(&response)?,
         Err(_) => println!("runtime_server=stopped"),
@@ -427,6 +431,33 @@ fn doctor(target: DoctorTarget) -> Result<i32> {
         bail!("requested worker CLI was not available");
     }
     Ok(0)
+}
+
+fn print_guard_doctor_status() -> Result<()> {
+    let agy_dry_run_ok = guard::dry_run_check(GuardHost::Agy);
+    let codex_dry_run_ok = guard::dry_run_check(GuardHost::Codex);
+    let (agy_installed, codex_installed) = match install::Paths::discover() {
+        Ok(paths) => {
+            let agy_ok = hooks::agy_guard_status_at_path(
+                &paths.global_binary,
+                &paths.agy_plugin_root.join("hooks.json"),
+            )? && std::fs::metadata(paths.agy_plugin_root.join("rules/AGENTS.md"))
+                .map(|m| m.is_file() && m.len() > 0)
+                .unwrap_or(false);
+            let codex_ok =
+                hooks::status_codex_guard_at_path(&paths.global_binary, &paths.codex_hooks_file)?;
+            (agy_ok, codex_ok)
+        }
+        Err(_) => (false, false),
+    };
+    write_json(&serde_json::json!({
+        "guard": {
+            "agy_installed": agy_installed,
+            "agy_dry_run_ok": agy_dry_run_ok,
+            "codex_installed": codex_installed,
+            "codex_dry_run_ok": codex_dry_run_ok,
+        }
+    }))
 }
 
 fn print_help() {

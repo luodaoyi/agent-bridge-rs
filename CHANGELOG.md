@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added local zero-IPC `agent-bridge __guard --host agy|codex` `PreToolUse` command guard to block direct `codex` CLI invocations on both Antigravity and Codex supervisors (including wrapped/chained shells and full paths while allowing `agent-bridge ...` and `codex --version`/`-V`), deployed AGY `hooks.json` + `rules/AGENTS.md` and non-destructive Codex `hooks.json` guard entries on `install`/`uninstall`, and extended `doctor` with guard status and dry-run verification (Issue #79).
+
 - Replaced fixed wall-clock `wait` timeouts with a default 300s progress-based stall timeout (`--stall-timeout-ms 300000`) plus `--no-timeout` interactive mode (while preserving `--timeout-ms` for bounded waits), executed via 30s long-poll slices that continuously renew client leases and surface `stalled` / `progress_revision` / `runtime_restarted` in `WaitResult`, and increased default client lease (`600s`) and orphan grace (`1800s`) windows (Issue #76).
 
 - Prefer the installed global Runtime on demand and report its instance and installed version through `server status` and `GET /api/server`. `server start` and `create` upgrade an idle runtime when the installed binary is newer. They compare the CLI version only if the installed version is unavailable. Explicit `server restart` and same-origin WebUI restarts close existing sessions. Windows reports when the host denies job breakaway (Issue #78).

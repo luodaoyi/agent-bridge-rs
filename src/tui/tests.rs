@@ -12,6 +12,8 @@ fn empty_status() -> InstallationStatus {
         agy_plugin_installed: false,
         grok_hooks_configured: false,
         codex_hooks_configured: false,
+        agy_guard_configured: false,
+        codex_guard_configured: false,
         legacy_grok_bridge_path: None,
     }
 }

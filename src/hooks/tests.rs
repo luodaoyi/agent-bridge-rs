@@ -489,3 +489,41 @@ fn deliver_hook_event_falls_back_to_loopback_http_when_ipc_fails() {
     assert!(received.contains("\"worker\":\"codex\""));
     assert!(received.contains("\"kind\":\"stop\""));
 }
+
+#[test]
+fn codex_guard_merge_and_uninstall_preserve_foreign_and_worker_hooks() -> Result<()> {
+    let directory = TestDir::new();
+    let codex_path = directory.codex_hook_file();
+    let binary = directory.0.join(".agent-bridge/bin/agent-bridge");
+    fs::create_dir_all(binary.parent().unwrap())?;
+    fs::write(&binary, b"bin")?;
+
+    let foreign = json!({
+        "hooks": {
+            "PreToolUse": [{
+                "matcher": "Bash",
+                "hooks": [{"type": "command", "command": "rtk hook codex"}]
+            }]
+        }
+    });
+    write_document(&codex_path, &foreign)?;
+
+    install_at_path(WorkerKind::Codex, &binary, &codex_path)?;
+    assert!(install_codex_guard_at_path(&binary, &codex_path)?);
+    assert!(!install_codex_guard_at_path(&binary, &codex_path)?);
+    assert!(status_codex_guard_at_path(&binary, &codex_path)?);
+    assert!(status_at_path(WorkerKind::Codex, &binary, &codex_path)?.installed);
+
+    let content = fs::read_to_string(&codex_path)?;
+    assert!(content.contains("rtk hook codex"));
+    assert!(content.contains("__hook --worker codex"));
+    assert!(content.contains("__guard --host codex"));
+
+    assert!(uninstall_codex_guard_at_path(&codex_path)?);
+    assert!(!status_codex_guard_at_path(&binary, &codex_path)?);
+    let after_guard_uninstall = fs::read_to_string(&codex_path)?;
+    assert!(after_guard_uninstall.contains("rtk hook codex"));
+    assert!(after_guard_uninstall.contains("__hook --worker codex"));
+    assert!(!after_guard_uninstall.contains("__guard --host codex"));
+    Ok(())
+}

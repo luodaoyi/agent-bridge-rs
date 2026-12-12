@@ -1,4 +1,5 @@
 mod app;
+mod guard;
 mod gui_fonts;
 mod hooks;
 mod install;

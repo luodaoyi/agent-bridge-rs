@@ -54,13 +54,18 @@ pub struct InstallationStatus {
     pub agy_plugin_installed: bool,
     pub grok_hooks_configured: bool,
     pub codex_hooks_configured: bool,
+    pub agy_guard_configured: bool,
+    pub codex_guard_configured: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub legacy_grok_bridge_path: Option<String>,
 }
 
 impl InstallationStatus {
     pub fn hooks_configured(&self) -> bool {
-        self.grok_hooks_configured && self.codex_hooks_configured
+        self.grok_hooks_configured
+            && self.codex_hooks_configured
+            && self.agy_guard_configured
+            && self.codex_guard_configured
     }
 
     pub fn display(&self) -> &'static str {
@@ -142,11 +147,10 @@ pub fn apply_from(source: &Path, paths: &Paths, target: InstallTarget) -> Result
         extract_codex_skill_files(&paths.codex_skill_root)?;
     }
 
-    if install_agy {
-        extract_agy_plugin_files(&paths.agy_plugin_root)?;
-    }
-
     let hook_binary = &paths.global_binary;
+    if install_agy {
+        extract_agy_plugin_files(&paths.agy_plugin_root, hook_binary)?;
+    }
     let grok_hook_status =
         hooks::install_at_path(WorkerKind::Grok, hook_binary, &paths.grok_hooks_file)?;
     if !grok_hook_status.installed {
@@ -159,6 +163,10 @@ pub fn apply_from(source: &Path, paths: &Paths, target: InstallTarget) -> Result
         if !codex_hook_status.installed {
             bail!("Codex Hooks 安装失败");
         }
+    }
+
+    if install_codex {
+        hooks::install_codex_guard_at_path(hook_binary, &paths.codex_hooks_file)?;
     }
 
     let legacy_grok_bridge_reminder = paths
@@ -174,7 +182,7 @@ pub fn apply_from(source: &Path, paths: &Paths, target: InstallTarget) -> Result
         codex_skill_root: install_codex.then(|| paths.codex_skill_root.clone()),
         agy_plugin_root: install_agy.then(|| paths.agy_plugin_root.clone()),
         grok_hooks: paths.grok_hooks_file.clone(),
-        codex_hooks: install_agy.then(|| paths.codex_hooks_file.clone()),
+        codex_hooks: (install_agy || install_codex).then(|| paths.codex_hooks_file.clone()),
         legacy_grok_bridge_reminder,
     })
 }
@@ -190,6 +198,8 @@ pub fn status(paths: &Paths) -> Result<InstallationStatus> {
 
     let codex_skill_installed = paths.codex_skill_root.join("SKILL.md").is_file();
     let agy_plugin_installed = paths.agy_plugin_root.join("plugin.json").is_file()
+        && paths.agy_plugin_root.join("hooks.json").is_file()
+        && paths.agy_plugin_root.join("rules/AGENTS.md").is_file()
         && paths
             .agy_plugin_root
             .join("skills/codex-worker/SKILL.md")
@@ -209,6 +219,15 @@ pub fn status(paths: &Paths) -> Result<InstallationStatus> {
         &paths.global_binary,
         &paths.codex_hooks_file,
     )?;
+    let agy_guard_configured =
+        hooks::agy_guard_status_at_path(
+            &paths.global_binary,
+            &paths.agy_plugin_root.join("hooks.json"),
+        )? && std::fs::metadata(paths.agy_plugin_root.join("rules/AGENTS.md"))
+            .map(|m| m.is_file() && m.len() > 0)
+            .unwrap_or(false);
+    let codex_guard_configured =
+        hooks::status_codex_guard_at_path(&paths.global_binary, &paths.codex_hooks_file)?;
 
     let legacy_grok_bridge_path = paths
         .legacy_grok_hooks_file
@@ -226,6 +245,8 @@ pub fn status(paths: &Paths) -> Result<InstallationStatus> {
         agy_plugin_installed,
         grok_hooks_configured: grok_hooks_status.installed,
         codex_hooks_configured: codex_hooks_status.installed,
+        agy_guard_configured,
+        codex_guard_configured,
         legacy_grok_bridge_path,
     })
 }
@@ -249,6 +270,14 @@ pub fn uninstall_from(paths: &Paths, target: InstallTarget) -> Result<bool> {
             &paths.codex_hooks_file,
         )?;
         changed |= codex_status.changed;
+        let agy_hooks_file = paths.agy_plugin_root.join("hooks.json");
+        if agy_hooks_file.is_file() {
+            std::fs::remove_file(&agy_hooks_file)?;
+            changed = true;
+        }
+    }
+    if matches!(target, InstallTarget::All | InstallTarget::Codex) {
+        changed |= hooks::uninstall_codex_guard_at_path(&paths.codex_hooks_file)?;
     }
     Ok(changed)
 }

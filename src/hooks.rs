@@ -14,9 +14,13 @@ pub(crate) mod http_fallback;
 #[cfg(test)]
 mod tests;
 
-use config::{hook_command, install_at, status_at, uninstall_at};
+use config::{
+    guard_command, hook_command, install_at, install_codex_guard_at, status_at,
+    status_codex_guard_at, uninstall_at, uninstall_codex_guard_at,
+};
 
 use crate::{
+    guard::GuardHost,
     install::{self, Paths},
     protocol::{HookEvent, HookEventKind, Request, ResponseEnvelope, ResponseResult, WorkerKind},
     transport,
@@ -309,6 +313,74 @@ pub fn status_at_path(
     let mut status = status_at(worker, hook_path, &command)?;
     status.installed &= binary.is_file();
     Ok(status)
+}
+
+pub(crate) fn agy_guard_hooks_json(binary: &Path) -> Result<String> {
+    let command = guard_command(GuardHost::Agy, binary)?;
+    let document = serde_json::json!({
+        "agent-bridge-codex-guard": {
+            "PreToolUse": [{
+                "matcher": "run_command",
+                "hooks": [{
+                    "type": "command",
+                    "command": command,
+                }]
+            }]
+        }
+    });
+    let mut out = serde_json::to_string_pretty(&document)?;
+    out.push('\n');
+    Ok(out)
+}
+
+pub(crate) fn agy_guard_status_at_path(binary: &Path, hooks_path: &Path) -> Result<bool> {
+    if !binary.is_file() {
+        return Ok(false);
+    }
+    let Ok(bytes) = std::fs::read(hooks_path) else {
+        return Ok(false);
+    };
+    let Ok(doc) = serde_json::from_slice::<Value>(&bytes) else {
+        return Ok(false);
+    };
+    let expected_cmd = guard_command(GuardHost::Agy, binary)?;
+    let Some(groups) = doc
+        .get("agent-bridge-codex-guard")
+        .and_then(|v| v.get("PreToolUse"))
+        .and_then(Value::as_array)
+    else {
+        return Ok(false);
+    };
+    Ok(groups.iter().any(|group| {
+        group.get("matcher").and_then(Value::as_str) == Some("run_command")
+            && group
+                .get("hooks")
+                .and_then(Value::as_array)
+                .is_some_and(|handlers| {
+                    handlers.iter().any(|h| {
+                        h.get("type").and_then(Value::as_str) == Some("command")
+                            && h.get("command").and_then(Value::as_str)
+                                == Some(expected_cmd.as_str())
+                    })
+                })
+    }))
+}
+
+pub(crate) fn install_codex_guard_at_path(binary: &Path, hook_path: &Path) -> Result<bool> {
+    let command = guard_command(GuardHost::Codex, binary)?;
+    install_codex_guard_at(hook_path, &command)
+}
+
+pub(crate) fn status_codex_guard_at_path(binary: &Path, hook_path: &Path) -> Result<bool> {
+    if !binary.is_file() {
+        return Ok(false);
+    }
+    let command = guard_command(GuardHost::Codex, binary)?;
+    status_codex_guard_at(hook_path, &command)
+}
+
+pub(crate) fn uninstall_codex_guard_at_path(hook_path: &Path) -> Result<bool> {
+    uninstall_codex_guard_at(hook_path)
 }
 
 pub fn uninstall_at_path(

@@ -15,6 +15,7 @@ const HOOK_UNIX_GROK: &str = include_str!("../../hooks/unix/agent-bridge-grok.js
 const HOOK_WINDOWS_GROK: &str = include_str!("../../hooks/windows/agent-bridge-grok.json");
 const HOOK_UNIX_CODEX: &str = include_str!("../../hooks/unix/agent-bridge-codex.json");
 const HOOK_WINDOWS_CODEX: &str = include_str!("../../hooks/windows/agent-bridge-codex.json");
+const AGY_GUARD_RULE_MD: &str = "# Agent-Bridge Guard Rule\n\nNever invoke `codex` CLI directly via `run_command` (including `codex`, `codex exec`, `codex.exe`, `codex.cmd`, or wrapped shell invocations).\nAlways delegate Codex tasks through `agent-bridge create --worker codex --cwd <path> --prompt <text>` (or the `codex-worker` skill).\n";
 
 pub(super) fn extract_codex_skill_files(skill_root: &Path) -> Result<()> {
     fs::create_dir_all(skill_root)?;
@@ -46,17 +47,23 @@ pub(super) fn extract_codex_skill_files(skill_root: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn extract_agy_plugin_files(plugin_root: &Path) -> Result<()> {
+pub(super) fn extract_agy_plugin_files(plugin_root: &Path, global_binary: &Path) -> Result<()> {
     fs::create_dir_all(plugin_root)?;
     fs::create_dir_all(plugin_root.join("skills/codex-worker"))?;
     fs::create_dir_all(plugin_root.join("skills/grok-worker"))?;
     fs::create_dir_all(plugin_root.join("skills/pi-worker"))?;
     fs::create_dir_all(plugin_root.join("hooks/unix"))?;
     fs::create_dir_all(plugin_root.join("hooks/windows"))?;
+    fs::create_dir_all(plugin_root.join("rules"))?;
 
     fs::write(plugin_root.join("plugin.json"), PLUGIN_JSON)?;
     fs::write(plugin_root.join("README.md"), README_MD)?;
     fs::write(plugin_root.join("README-CN.md"), README_CN_MD)?;
+    fs::write(
+        plugin_root.join("hooks.json"),
+        crate::hooks::agy_guard_hooks_json(global_binary)?,
+    )?;
+    fs::write(plugin_root.join("rules/AGENTS.md"), AGY_GUARD_RULE_MD)?;
     fs::write(
         plugin_root.join("skills/codex-worker/SKILL.md"),
         CODEX_WORKER_SKILL_MD,

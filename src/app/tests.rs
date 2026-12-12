@@ -329,6 +329,20 @@ fn parses_pi_worker_create_doctor_and_internal_hook() {
 }
 
 #[test]
+fn parses_internal_guard_for_agy_and_codex() {
+    assert!(matches!(
+        parse_args(vec!["__guard".into(), "--host".into(), "agy".into()]).unwrap(),
+        Action::InternalGuard(crate::guard::GuardHost::Agy)
+    ));
+    assert!(matches!(
+        parse_args(vec!["__guard".into(), "--host".into(), "codex".into()]).unwrap(),
+        Action::InternalGuard(crate::guard::GuardHost::Codex)
+    ));
+    assert!(parse_args(vec!["__guard".into(), "--host".into(), "grok".into()]).is_err());
+    assert!(parse_args(vec!["__guard".into()]).is_err());
+}
+
+#[test]
 fn parse_wait_supports_stall_wall_no_timeout_and_rejects_invalid_combinations() {
     assert!(matches!(
         parse_args(vec![

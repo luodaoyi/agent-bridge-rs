@@ -65,6 +65,8 @@ fn installs_codex_skill_agy_plugin_and_dual_hooks_idempotently() -> Result<()> {
     assert!(paths.codex_skill_root.join("SKILL.md").is_file());
     assert!(paths.codex_skill_root.join("agents/openai.yaml").is_file());
     assert!(paths.agy_plugin_root.join("plugin.json").is_file());
+    assert!(paths.agy_plugin_root.join("hooks.json").is_file());
+    assert!(paths.agy_plugin_root.join("rules/AGENTS.md").is_file());
     assert!(
         paths
             .agy_plugin_root
@@ -85,11 +87,14 @@ fn installs_codex_skill_agy_plugin_and_dual_hooks_idempotently() -> Result<()> {
     assert!(status_result.agy_plugin_installed);
     assert!(status_result.grok_hooks_configured);
     assert!(status_result.codex_hooks_configured);
+    assert!(status_result.agy_guard_configured);
+    assert!(status_result.codex_guard_configured);
     assert!(status_result.legacy_grok_bridge_path.is_some());
 
-    // Foreign rtk hook must remain intact.
+    // Foreign rtk hook and managed Codex guard must coexist.
     let codex_hooks_content = fs::read_to_string(&paths.codex_hooks_file).unwrap();
     assert!(codex_hooks_content.contains("rtk hook codex"));
+    assert!(codex_hooks_content.contains("__guard --host codex"));
 
     // Second apply is idempotent.
     let first_codex_hooks = fs::read(&paths.codex_hooks_file).unwrap();
@@ -101,10 +106,12 @@ fn installs_codex_skill_agy_plugin_and_dual_hooks_idempotently() -> Result<()> {
     );
     assert_eq!(fs::read(&paths.grok_hooks_file).unwrap(), first_grok_hooks);
 
-    // Uninstall removes only managed hooks and leaves rtk hook intact.
+    // Uninstall removes only managed hooks/guards and leaves rtk hook intact.
     assert!(uninstall_from(&paths, InstallTarget::All).unwrap());
     let after = fs::read_to_string(&paths.codex_hooks_file).unwrap();
     assert!(after.contains("rtk hook codex"));
+    assert!(!after.contains("__guard --host codex"));
+    assert!(!paths.agy_plugin_root.join("hooks.json").exists());
     Ok(())
 }
 
@@ -121,7 +128,8 @@ fn byte_compare_detects_updates() -> Result<()> {
     apply_from(&source_v1, &paths, InstallTarget::Codex)?;
     assert!(!same_file_contents(&source_v2, &paths.global_binary)?);
     assert!(!paths.agy_plugin_root.exists());
-    assert!(!paths.codex_hooks_file.exists());
+    assert!(paths.codex_hooks_file.is_file());
+    assert!(status(&paths)?.codex_guard_configured);
     let grok = fs::read(&paths.grok_hooks_file)?;
 
     apply_from(&source_v2, &paths, InstallTarget::Agy)?;
