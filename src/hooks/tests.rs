@@ -109,6 +109,7 @@ fn bundled_hook_templates_cover_the_current_protocol() {
             assert_eq!(handler["timeout"], HOOK_TIMEOUT_SECONDS);
             assert_eq!(handler["env"][MANAGED_ENV_NAME], MANAGED_ENV_VALUE);
             assert_eq!(handler["env"][PROTOCOL_ENV_NAME], PROTOCOL_ENV_VALUE);
+            assert_global_command(handler, "grok");
         }
     }
 
@@ -128,14 +129,17 @@ fn bundled_hook_templates_cover_the_current_protocol() {
             let handler = &groups[0]["hooks"][0];
             assert_eq!(handler["timeout"], HOOK_TIMEOUT_SECONDS);
             assert!(handler.get("env").is_none());
-            assert!(
-                handler["command"]
-                    .as_str()
-                    .unwrap()
-                    .contains("__hook --worker codex")
-            );
+            assert_global_command(handler, "codex");
         }
     }
+}
+
+fn assert_global_command(handler: &Value, worker: &str) {
+    let command = handler["command"].as_str().unwrap_or_default();
+    assert!(command.contains("AGENT_BRIDGE_HOME"));
+    assert!(command.contains(".agent-bridge"));
+    assert!(command.replace('\\', "/").contains("bin/agent-bridge"));
+    assert!(command.contains(&format!("__hook --worker {worker} --protocol 5")));
 }
 
 #[test]
@@ -338,49 +342,48 @@ fn legacy_grok_bridge_json_is_detected_for_reminder_without_deletion() {
 }
 
 #[test]
-fn status_at_candidates_matches_deployed_binary_when_caller_differs() {
+fn global_hook_migration_and_uninstall_remove_legacy_handlers() -> Result<()> {
     let directory = TestDir::new();
-    let grok_path = directory.0.join("grok-hooks.json");
-    let codex_path = directory.0.join("codex-hooks.json");
-    let caller_bin = directory.0.join("npm").join("agent-bridge");
-    let deployed_bin = directory.0.join("plugin").join("agent-bridge");
-    let caller_grok = hook_command(WorkerKind::Grok, &caller_bin).unwrap();
-    let deployed_grok = hook_command(WorkerKind::Grok, &deployed_bin).unwrap();
-    let caller_codex = hook_command(WorkerKind::Codex, &caller_bin).unwrap();
-    let deployed_codex = hook_command(WorkerKind::Codex, &deployed_bin).unwrap();
-
-    assert!(
-        install_at(WorkerKind::Grok, &grok_path, &deployed_grok)
-            .unwrap()
-            .installed
-    );
-    assert!(
-        install_at(WorkerKind::Codex, &codex_path, &deployed_codex)
-            .unwrap()
-            .installed
-    );
-
-    let grok_status =
-        status_at_candidates(WorkerKind::Grok, &grok_path, &[caller_grok, deployed_grok]).unwrap();
-    assert!(grok_status.installed);
-    assert_eq!(grok_status.events_found, grok_status.events_expected);
-
-    let codex_status = status_at_candidates(
-        WorkerKind::Codex,
-        &codex_path,
-        &[caller_codex, deployed_codex],
-    )
-    .unwrap();
-    assert!(codex_status.installed);
-    assert_eq!(codex_status.events_found, codex_status.events_expected);
+    let global = directory.0.join(".agent-bridge/bin/agent-bridge");
+    for (worker, path, host) in [
+        (
+            WorkerKind::Grok,
+            directory.grok_hook_file(),
+            ".agents/skills",
+        ),
+        (
+            WorkerKind::Codex,
+            directory.codex_hook_file(),
+            ".gemini/config/plugins",
+        ),
+    ] {
+        let legacy = directory
+            .0
+            .join("old home")
+            .join(host)
+            .join("agent-bridge/bin/windows-x86_64/agent-bridge.exe");
+        let old = hook_command(worker, &legacy)?;
+        let new = hook_command(worker, &global)?;
+        let foreign =
+            json!({"hooks":{"Stop":[{"hooks":[{"type":"command","command":"rtk hook codex"}]}]}});
+        write_document(&path, &foreign)?;
+        install_at(worker, &path, &old)?;
+        assert!(!status_at(worker, &path, &new)?.installed);
+        assert!(install_at(worker, &path, &new)?.installed);
+        assert_eq!(status_at(worker, &path, &old)?.events_found, 0);
+        install_at(worker, &path, &old)?;
+        assert!(uninstall_at(worker, &path, &new)?.changed);
+        assert_eq!(load_document(&path)?, Some(foreign));
+    }
+    Ok(())
 }
 
 #[test]
-fn status_at_candidates_rejects_mixed_binaries_as_not_installed() {
+fn status_rejects_mixed_binaries_as_not_installed() -> Result<()> {
     let directory = TestDir::new();
     let codex_path = directory.0.join("codex-hooks.json");
     let caller_bin = directory.0.join("npm").join("agent-bridge");
-    let deployed_bin = directory.0.join("plugin").join("agent-bridge");
+    let deployed_bin = directory.0.join(".agent-bridge/bin/agent-bridge");
     let caller_codex = hook_command(WorkerKind::Codex, &caller_bin).unwrap();
     let deployed_codex = hook_command(WorkerKind::Codex, &deployed_bin).unwrap();
 
@@ -389,14 +392,10 @@ fn status_at_candidates_rejects_mixed_binaries_as_not_installed() {
     document["hooks"]["Stop"][0]["hooks"][0]["command"] = Value::String(caller_codex.clone());
     write_document(&codex_path, &document).unwrap();
 
-    let status = status_at_candidates(
-        WorkerKind::Codex,
-        &codex_path,
-        &[caller_codex, deployed_codex],
-    )
-    .unwrap();
+    let status = status_at(WorkerKind::Codex, &codex_path, &deployed_codex)?;
     assert!(!status.installed);
     assert!(status.events_found < status.events_expected);
+    Ok(())
 }
 
 #[test]

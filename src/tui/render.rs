@@ -74,7 +74,11 @@ pub(super) fn render_menu(
             &hooks_summary,
             status.hooks_configured(),
         )),
-        Line::from(format!("{}：{}", s.target_path, paths.agy_binary.display())),
+        Line::from(format!(
+            "{}：{}",
+            s.target_path,
+            paths.global_binary.display()
+        )),
     ];
     if let Some(legacy) = &status.legacy_grok_bridge_path {
         status_text.push(Line::from(Span::styled(

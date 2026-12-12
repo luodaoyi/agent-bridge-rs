@@ -3,7 +3,6 @@ use std::env;
 use std::{fs, io, path::Path};
 
 use anyhow::{Context, Result, bail};
-#[cfg(any(windows, test))]
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use serde_json::{Map, Value, json};
 
@@ -99,35 +98,11 @@ pub(super) fn status_at(
     path: &Path,
     command: &str,
 ) -> Result<HookInstallStatus> {
-    status_at_candidates(worker, path, &[command.to_owned()])
-}
-
-pub(super) fn status_at_candidates(
-    worker: WorkerKind,
-    path: &Path,
-    commands: &[String],
-) -> Result<HookInstallStatus> {
     let Some(document) = load_document(path)? else {
         return Ok(empty_status(worker, path));
     };
     validate_document(&document)?;
-    let Some(first) = commands.first() else {
-        return Ok(empty_status(worker, path));
-    };
-    let mut best = inspect_document(worker, path, &document, first);
-    if best.installed {
-        return Ok(best);
-    }
-    for command in &commands[1..] {
-        let candidate = inspect_document(worker, path, &document, command);
-        if candidate.installed {
-            return Ok(candidate);
-        }
-        if candidate.events_found > best.events_found {
-            best = candidate;
-        }
-    }
-    Ok(best)
+    Ok(inspect_document(worker, path, &document, command))
 }
 
 pub(super) fn uninstall_at(
@@ -285,15 +260,11 @@ fn command_matches_managed_worker(handler: &Value, worker: WorkerKind) -> bool {
         return false;
     };
     let needle = format!("__hook --worker {}", worker.as_str());
-    #[cfg(any(windows, test))]
-    let encoded_matches =
-        decode_powershell_encoded_command(command).is_some_and(|decoded| decoded.contains(&needle));
-    #[cfg(not(any(windows, test)))]
-    let encoded_matches = false;
-    command.contains(&needle) || encoded_matches
+    command.contains(&needle)
+        || decode_powershell_encoded_command(command)
+            .is_some_and(|decoded| decoded.contains(&needle))
 }
 
-#[cfg(any(windows, test))]
 pub(super) fn decode_powershell_encoded_command(command: &str) -> Option<String> {
     let marker = " -EncodedCommand ";
     let (_, encoded) = command.split_once(marker)?;

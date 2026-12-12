@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Unified single global binary installation under `~/.agent-bridge/bin/` (and versioned staged copies under `~/.agent-bridge/versions/`) via `AGENT_BRIDGE_HOME`, kept `~/.agents/skills/agent-bridge/` and `~/.gemini/config/plugins/agent-bridge/` as thin host integrations without binary copies, pointed Grok and Codex hooks to the single global binary, reported legacy host-local binaries in `status install`, and preserved stdin forwarding in `bin/cli.js` for `__hook` and `__guard` (Issue #75).
+
 ## 0.10.0 - 2026-12-07
 
 - Added `WorkerKind::Pi` (`--worker pi`) for `AGY -> Pi` and `Codex -> Pi` delegation in invoke-only mode (`PI_BIN` / `PATH` discovery, `--model` passthrough, session-scoped `-e` extension hook bridge in `hooks/pi/agent-bridge-pi.mjs` without touching local `~/.pi/` configs, and actionable install hints when `pi` is missing).
