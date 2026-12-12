@@ -214,6 +214,9 @@ fn denies_attached_shell_payloads_and_escaped_wrappers() {
         "exec -a foo codex exec hi",
         "flock /tmp/l -x codex exec hi",
         "$\"codex\" exec hi",
+        "codex>/dev/null",
+        "codex>out exec hi",
+        "codex</in",
     ] {
         assert!(
             matches!(analyze_command(cmd, 0), GuardDecision::Deny(_)),

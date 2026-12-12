@@ -367,6 +367,7 @@ fn extract_paren_body(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, out:
 }
 
 pub(super) fn resolved_command_name(token: &str) -> String {
+    let token = token.split(['>', '<']).next().unwrap_or(token);
     let cmd = command_basename_lower(token);
     if !token.contains('\\') || cmd == "codex" || is_known_dispatch_cmd(&cmd) {
         return cmd;
