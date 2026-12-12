@@ -253,7 +253,7 @@ export const SupervisorGroup = memo(function SupervisorGroup({
                     session={session}
                     heightKey={groupKey}
                     collapsed={collapsedSessions.has(session.session)}
-                    onToggle={(open) => onToggleSession(session.session, open)}
+                    onToggle={onToggleSession}
                     onClose={onCloseSession}
                     busy={busy}
                   />

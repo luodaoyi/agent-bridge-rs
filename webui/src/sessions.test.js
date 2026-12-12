@@ -16,10 +16,12 @@ import {
   lifecycleHintModel,
   optionalDurationMs,
   ownerKey,
+  reconcileGroups,
+  reconcileSessions,
   remainingLabel,
   sessionGroupKey,
+  sessionSignature,
   sessionStats,
-  sessionsSignature,
 } from "./sessions.js";
 
 describe("activityOf", () => {
@@ -231,7 +233,7 @@ describe("lifecycle hint model", () => {
   });
 });
 
-describe("sessionsSignature", () => {
+describe("sessionSignature", () => {
   it("ignores timestamp churn but tracks error and exit_code", () => {
     const base = {
       session: "gbt-1",
@@ -264,13 +266,75 @@ describe("sessionsSignature", () => {
       cols: 120,
     };
 
-    const sig1 = sessionsSignature([base]);
-    const sigNoise = sessionsSignature([
-      { ...base, updated_at_ms: 99999, client_last_seen_at_ms: 88888 },
-    ]);
+    const sig1 = sessionSignature(base);
+    const sigNoise = sessionSignature({
+      ...base,
+      updated_at_ms: 99999,
+      client_last_seen_at_ms: 88888,
+    });
     expect(sigNoise).toBe(sig1);
 
-    expect(sessionsSignature([{ ...base, error: "boom" }])).not.toBe(sig1);
-    expect(sessionsSignature([{ ...base, exit_code: 1 }])).not.toBe(sig1);
+    expect(sessionSignature({ ...base, error: "boom" })).not.toBe(sig1);
+    expect(sessionSignature({ ...base, exit_code: 1 })).not.toBe(sig1);
+  });
+
+  it("reconcileSessions and reconcileGroups preserve unchanged references and fresh timestamps", () => {
+    const a1 = {
+      session: "gbt-a",
+      worker: "codex",
+      client_kind: "agy",
+      owner: "AGY",
+      client_session_id: "ca",
+      client_state: "connected",
+      phase: "running",
+      title: "A",
+      cwd: "D:\\a",
+      process_id: 1,
+      created_at_ms: 50,
+      updated_at_ms: 100,
+      last_output_at_ms: 100,
+      activity: "working",
+      rows: 24,
+      cols: 80,
+    };
+    const b1 = { ...a1, session: "gbt-b", client_session_id: "cb", title: "B" };
+    const prev = [a1, b1];
+
+    // Timestamp-only update: global signature is unchanged -> no state update.
+    const init = reconcileSessions([], prev, null);
+    const tsOnly = reconcileSessions(
+      init.sessions,
+      [{ ...a1, updated_at_ms: 500, last_output_at_ms: 500 }, b1],
+      init.signatures,
+    );
+    expect(tsOnly.changed).toBe(false);
+    expect(tsOnly.sessions).toBe(init.sessions);
+
+    // Global metadata change on b1 while a1's timestamps advanced: a1 gets fresh timestamps (M1),
+    // while another unchanged session keeps its object reference.
+    const nextWithAdvancedTs = [
+      { ...a1, updated_at_ms: 999, last_output_at_ms: 999 },
+      { ...b1, activity: "waiting" },
+    ];
+    const advanced = reconcileSessions(prev, nextWithAdvancedTs, init.signatures);
+    expect(advanced.changed).toBe(true);
+    expect(advanced.sessions[0].updated_at_ms).toBe(999);
+    expect(advanced.sessions[0].last_output_at_ms).toBe(999);
+    expect(advanced.sessions[1]).not.toBe(b1);
+
+    // When a1's metadata AND timestamps are unchanged, its reference is reused.
+    const nextUnchangedA = [
+      { ...a1 },
+      { ...b1, activity: "waiting" },
+    ];
+    const reused = reconcileSessions(prev, nextUnchangedA, init.signatures);
+    expect(reused.sessions[0]).toBe(a1);
+    expect(reused.sessions[1]).not.toBe(b1);
+
+    const g1 = groupSessions(prev, "en");
+    const g2 = groupSessions(reused.sessions, "en");
+    const rg = reconcileGroups(g1, g2);
+    expect(rg[0]).toBe(g1[0]);
+    expect(rg[1]).not.toBe(g1[1]);
   });
 });

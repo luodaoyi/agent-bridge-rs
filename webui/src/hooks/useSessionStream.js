@@ -4,7 +4,7 @@ import {
   normalizeEventsMessage,
 } from "../api.js";
 import { useI18n } from "../i18n/index.js";
-import { sessionsSignature } from "../sessions.js";
+import { reconcileSessions } from "../sessions.js";
 import { decodeBase64ToUint8Array } from "../utils/base64.js";
 import {
   MAX_INPUT_BASE64_LENGTH,
@@ -49,7 +49,11 @@ export function useSessionStream({ setNotice } = {}) {
   const tRef = useRef(t);
   tRef.current = t;
 
-  const [sessions, setSessions] = useState([]);
+  const [sessionSnapshot, setSessionSnapshot] = useState(() => ({
+    sessions: [],
+    signatures: null,
+  }));
+  const sessions = sessionSnapshot.sessions;
   const [loading, setLoading] = useState(false);
   const [connectionState, setConnectionState] = useState(
     /** @type {ConnectionState} */ ("initial"),
@@ -59,7 +63,6 @@ export function useSessionStream({ setNotice } = {}) {
    *  they are never replayed. Exposed so the UI can show a global alert. */
   const [unconfirmedInputs, setUnconfirmedInputs] = useState(0);
   const unconfirmedInputsRef = useRef(0);
-  const signatureRef = useRef(null);
   const loadingRef = useRef(false);
   const mountedRef = useRef(true);
   const reconnectRef = useRef(() => {});
@@ -303,11 +306,15 @@ export function useSessionStream({ setNotice } = {}) {
       const message = normalizeEventsMessage(parsed);
       if (!mountedRef.current || cancelled) return;
 
-      const signature = sessionsSignature(message.sessions);
-      if (signature !== signatureRef.current) {
-        signatureRef.current = signature;
-        setSessions(message.sessions);
-      }
+      setSessionSnapshot((prev) => {
+        const result = reconcileSessions(
+          prev.sessions,
+          message.sessions,
+          prev.signatures,
+        );
+        if (!result.changed) return prev;
+        return { sessions: result.sessions, signatures: result.signatures };
+      });
 
       pushTerminalEntries(message.terminals);
       reconcileTerminalSessions(

@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { catalogs, I18nProvider } from "../i18n/index.js";
@@ -704,5 +704,58 @@ describe("useSessionStream", () => {
     });
     expect(latest.lastUpdated).not.toBe(firstUpdated);
     expect(latest.lastUpdated.getTime()).toBe(Date.now());
+  });
+
+  it("applies consecutive same-ID metadata changes reliably under React StrictMode", async () => {
+    await act(async () => {
+      root.render(
+        <StrictMode>
+          <I18nProvider initialLocale="en">
+            <Probe onState={(state) => { latest = state; }} />
+          </I18nProvider>
+        </StrictMode>,
+      );
+    });
+    const ws = MockWebSocket.instances.at(-1);
+    await act(async () => ws.open());
+
+    const makeSession = (activity, updatedAt) => ({
+      session: "gbt-strict",
+      worker: "codex",
+      client_kind: "agy",
+      owner: "AGY",
+      client_session_id: "c-strict",
+      client_state: "connected",
+      phase: activity === "done" ? "exited" : "running",
+      title: "StrictMode",
+      cwd: "D:\\repo",
+      process_id: 1,
+      created_at_ms: 100,
+      updated_at_ms: updatedAt,
+      last_output_at_ms: updatedAt,
+      activity,
+      rows: 24,
+      cols: 80,
+    });
+
+    await act(async () => {
+      ws.emitMessage({ type: "sessions", sessions: [makeSession("working", 100)], terminals: [] });
+    });
+    expect(latest.sessions[0].activity).toBe("working");
+
+    await act(async () => {
+      ws.emitMessage({ type: "sessions", sessions: [makeSession("waiting", 200)], terminals: [] });
+    });
+    expect(latest.sessions[0].activity).toBe("waiting");
+
+    await act(async () => {
+      ws.emitMessage({ type: "sessions", sessions: [makeSession("waiting", 300)], terminals: [] });
+    });
+    expect(latest.sessions[0].activity).toBe("waiting");
+
+    await act(async () => {
+      ws.emitMessage({ type: "sessions", sessions: [makeSession("done", 400)], terminals: [] });
+    });
+    expect(latest.sessions[0].activity).toBe("done");
   });
 });

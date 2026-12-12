@@ -68,7 +68,7 @@ function isRealSupervisor(sessions) {
 
 export function createInitialAttentionQueueState() {
   return {
-    groups: {}, // key -> { childIds, class, completedAtMs, enteredAttentionAtMs }
+    groups: {}, // key -> { childIds, class, completedAtMs, enteredAttentionAtMs, firstSeenCreatedAtMs }
     collapsed: new Set(),
     manualOpen: new Set(),
     manualClosed: new Set(),
@@ -76,17 +76,18 @@ export function createInitialAttentionQueueState() {
     focusedKey: null,
     hadAttention: false,
     hadGroups: false,
+    interactive: false,
   };
 }
 
 export function attentionQueueReducer(state, action) {
   switch (action.type) {
     case "GROUP_SYNC":
-      return syncGroups(state, action.groups);
+      return syncGroups(state, action.groups, action.interactive);
     case "GROUP_FOCUS":
       return state.focusedKey === action.key ? state : { ...state, focusedKey: action.key };
     case "GROUP_BLUR":
-      return blurGroup(state, action.key);
+      return blurGroup(state, action.key, action.interactive);
     case "GROUP_TOGGLE":
       return setAllGroups(state, [action.key], action.open);
     case "GROUP_EXPAND_ALL":
@@ -101,7 +102,8 @@ export function attentionQueueReducer(state, action) {
   }
 }
 
-function syncGroups(state, groups) {
+function syncGroups(state, groups, interactive = state.interactive) {
+  const nextInteractive = Boolean(interactive);
   const groupsByKey = new Map(groups);
   const nextGroups = {};
   const collapsed = new Set(state.collapsed);
@@ -116,16 +118,21 @@ function syncGroups(state, groups) {
     const childIds = childSetId(sessions);
     const klass = groupClass(sessions);
     const prev = state.groups[key];
+    const firstSeenCreatedAtMs =
+      prev?.firstSeenCreatedAtMs ?? groupCreatedTime(sessions);
     const newCycle =
       prev == null || prev.childIds !== childIds || prev.class !== klass;
     if (klass === GROUP_CLASS.ATTENTION) hasAttention = true;
     if (newCycle) {
-      // New cycle drops cycle-scoped manual intent/deferral; actionable groups re-open.
+      // New cycle drops cycle-scoped manual intent/deferral; actionable groups re-open
+      // unless interactive keyboard mode is active (freeze layout/folds while typing).
       manualOpen.delete(key);
       manualClosed.delete(key);
       deferred.delete(key);
       structureChanged = true;
-      if (klass === GROUP_CLASS.ATTENTION) collapsed.delete(key);
+      if (!nextInteractive && klass === GROUP_CLASS.ATTENTION) {
+        collapsed.delete(key);
+      }
     }
     let completedAtMs =
       klass === GROUP_CLASS.CLEAN_DONE ? prev?.completedAtMs ?? null : null;
@@ -145,6 +152,7 @@ function syncGroups(state, groups) {
       class: klass,
       completedAtMs,
       enteredAttentionAtMs,
+      firstSeenCreatedAtMs,
     };
   }
 
@@ -163,29 +171,43 @@ function syncGroups(state, groups) {
     (key) => nextGroups[key].class === GROUP_CLASS.CLEAN_DONE,
   );
 
-  if (hasAttention) {
-    // Attention wins: fold clean-done groups without manual intent or focus.
-    for (const key of cleanDoneKeys) {
-      if (!manualOpen.has(key) && focusedKey !== key) collapsed.add(key);
-    }
-  } else if (!state.hadGroups || state.hadAttention || structureChanged) {
-    // All done: open only the most recent real supervisor group (unowned can
-    // never be the exemption). Re-evaluate on initial load, when attention
-    // vanishes, or on structural changes, so a blur fold is not undone by
-    // plain non-semantic syncs.
-    const realDone = cleanDoneKeys.filter((key) =>
-      isRealSupervisor(groupsByKey.get(key) ?? []),
-    );
-    if (realDone.length > 0) {
-      const exempt = mostRecent(realDone, nextGroups);
-      if (!manualClosed.has(exempt)) collapsed.delete(exempt);
-      for (const key of cleanDoneKeys) {
-        if (key !== exempt && !manualOpen.has(key) && focusedKey !== key) collapsed.add(key);
+  if (!nextInteractive) {
+    if (state.interactive) {
+      for (const [key, entry] of Object.entries(nextGroups)) {
+        if (entry.class === GROUP_CLASS.ATTENTION && !manualClosed.has(key)) {
+          collapsed.delete(key);
+        }
       }
-    } else {
-      // Unowned groups never become the sole all-done exemption.
+    }
+    if (hasAttention) {
+      // Attention wins: fold clean-done groups without manual intent or focus.
       for (const key of cleanDoneKeys) {
         if (!manualOpen.has(key) && focusedKey !== key) collapsed.add(key);
+      }
+    } else if (
+      !state.hadGroups ||
+      state.hadAttention ||
+      structureChanged ||
+      state.interactive
+    ) {
+      // All done: open only the most recent real supervisor group (unowned can
+      // never be the exemption). Re-evaluate on initial load, when attention
+      // vanishes, on structural changes, or when leaving interactive mode, so
+      // a blur fold is not undone by plain non-semantic syncs.
+      const realDone = cleanDoneKeys.filter((key) =>
+        isRealSupervisor(groupsByKey.get(key) ?? []),
+      );
+      if (realDone.length > 0) {
+        const exempt = mostRecent(realDone, nextGroups);
+        if (!manualClosed.has(exempt)) collapsed.delete(exempt);
+        for (const key of cleanDoneKeys) {
+          if (key !== exempt && !manualOpen.has(key) && focusedKey !== key) collapsed.add(key);
+        }
+      } else {
+        // Unowned groups never become the sole all-done exemption.
+        for (const key of cleanDoneKeys) {
+          if (!manualOpen.has(key) && focusedKey !== key) collapsed.add(key);
+        }
       }
     }
   }
@@ -196,6 +218,7 @@ function syncGroups(state, groups) {
     state.focusedKey === focusedKey &&
     state.hadAttention === hasAttention &&
     state.hadGroups === hadGroups &&
+    state.interactive === nextInteractive &&
     setsEqual(state.collapsed, collapsed) &&
     setsEqual(state.manualOpen, manualOpen) &&
     setsEqual(state.manualClosed, manualClosed) &&
@@ -214,6 +237,7 @@ function syncGroups(state, groups) {
     focusedKey,
     hadAttention: hasAttention,
     hadGroups,
+    interactive: nextInteractive,
   };
 }
 
@@ -238,7 +262,8 @@ function groupsRecordEqual(a, b) {
       entryA.childIds !== entryB.childIds ||
       entryA.class !== entryB.class ||
       entryA.completedAtMs !== entryB.completedAtMs ||
-      entryA.enteredAttentionAtMs !== entryB.enteredAttentionAtMs
+      entryA.enteredAttentionAtMs !== entryB.enteredAttentionAtMs ||
+      entryA.firstSeenCreatedAtMs !== entryB.firstSeenCreatedAtMs
     ) {
       return false;
     }
@@ -254,10 +279,14 @@ function mostRecent(keys, groups) {
   )[0];
 }
 
-function blurGroup(state, key) {
+function blurGroup(state, key, interactive = state.interactive) {
   if (state.focusedKey !== key) return state;
+  const nextInteractive = Boolean(interactive);
   const deferred = new Set(state.deferred);
   const pending = deferred.delete(key);
+  if (nextInteractive) {
+    return { ...state, focusedKey: null, deferred };
+  }
   // Deferred fold applies only while still clean-done and without manual-open.
   if (
     pending &&
@@ -291,12 +320,13 @@ function setAllGroups(state, keys, open) {
   return { ...state, collapsed, manualOpen, manualClosed, deferred };
 }
 
-export function orderGroups(groups, _state) {
+export function orderGroups(groups, state) {
   return groups
     .map(([key, sessions]) => ({
       key,
       sessions,
-      time: groupCreatedTime(sessions),
+      time:
+        state?.groups?.[key]?.firstSeenCreatedAtMs ?? groupCreatedTime(sessions),
     }))
     .sort(compareGroups)
     .map(({ key, sessions }) => [key, sessions]);

@@ -29,7 +29,12 @@ vi.mock("@xterm/addon-fit", () => {
 });
 
 import App from "./App.jsx";
+import * as terminalIOModule from "./context/TerminalIOContext.jsx";
 import { SUPPORTED_LOCALES, catalogs } from "./i18n/index.js";
+import * as sessionsModule from "./sessions.js";
+import { SubagentCard } from "./components/SubagentCard.jsx";
+import { SupervisorGroup } from "./components/SupervisorGroup.jsx";
+import { Terminal } from "./components/Terminal.jsx";
 
 const sessions = [
   {
@@ -972,6 +977,143 @@ describe("App", () => {
         container.querySelector('details.session[data-session="gbt-a2"]').open,
       ).toBe(true);
       expect(group("client:client-a").open).toBe(true);
+    });
+
+    it("freezes auto-fold and preserves focus while interactive mode is active", async () => {
+      const ws = await renderAppAndConnect([sessionOf("a"), sessionOf("b")]);
+      const interactiveBtn = container.querySelector("[data-interactive-toggle]");
+      expect(interactiveBtn).not.toBeNull();
+      await act(async () => {
+        interactiveBtn.click();
+      });
+      await settle();
+      expect(interactiveBtn.getAttribute("aria-checked")).toBe("true");
+
+      const groupA = group("client:client-a");
+      const groupB = group("client:client-b");
+      const tabA = container.querySelector('[data-session-tab="gbt-a"]');
+      await act(async () =>
+        tabA.dispatchEvent(
+          new FocusEvent("focusin", { bubbles: true, relatedTarget: document.body }),
+        ),
+      );
+
+      // Group A completes while focused and interactive: must stay open even after blur.
+      await act(async () =>
+        pushSessions(ws, [
+          doneSession({
+            session: "gbt-a",
+            owner: "Codex A",
+            client_session_id: "client-a",
+          }),
+          sessionOf("b", 500),
+        ]),
+      );
+      await settle();
+      expect(groupA.open).toBe(true);
+      expect(groupB.open).toBe(true);
+
+      await act(async () =>
+        tabA.dispatchEvent(
+          new FocusEvent("focusout", { bubbles: true, relatedTarget: document.body }),
+        ),
+      );
+      await settle();
+      expect(groupA.open).toBe(true);
+      expect(group("client:client-a")).toBe(groupA);
+    });
+
+    it("pins group order and real DOM focus when earliest child exits in a multi-child group", async () => {
+      const a1 = sessionOf("a1", 0, {
+        owner: "Codex A",
+        client_session_id: "client-a",
+        created_at_ms: 100,
+      });
+      const a2 = sessionOf("a2", 0, {
+        owner: "Codex A",
+        client_session_id: "client-a",
+        created_at_ms: 500,
+      });
+      const b = sessionOf("b", 0, {
+        owner: "Codex B",
+        client_session_id: "client-b",
+        created_at_ms: 300,
+      });
+      const ws = await renderAppAndConnect([a1, a2, b]);
+      expect(groupKeys()).toEqual(["client:client-a", "client:client-b"]);
+
+      const groupA = group("client:client-a");
+      const tabA2 = container.querySelector('[data-session-tab="gbt-a2"]');
+      await act(async () => {
+        tabA2.click();
+      });
+      await settle();
+
+      const hostA2 = container.querySelector(
+        '[data-session="gbt-a2"] [data-terminal-host]',
+      );
+      hostA2.tabIndex = 0;
+      await act(async () => {
+        hostA2.focus();
+      });
+      expect(document.activeElement).toBe(hostA2);
+
+      // Earliest child a1 exits and disappears: group A stays pinned before group B and focus stays in hostA2.
+      await act(async () => {
+        pushSessions(ws, [a2, b]);
+      });
+      await settle();
+      expect(groupKeys()).toEqual(["client:client-a", "client:client-b"]);
+      expect(group("client:client-a")).toBe(groupA);
+      expect(document.activeElement).toBe(hostA2);
+    });
+
+    it("memoizes SupervisorGroup, SubagentCard, and Terminal so unrelated updates do not re-render unchanged subtrees", async () => {
+      expect(SupervisorGroup.$$typeof).toBe(Symbol.for("react.memo"));
+      expect(SubagentCard.$$typeof).toBe(Symbol.for("react.memo"));
+      expect(Terminal.$$typeof).toBe(Symbol.for("react.memo"));
+
+      const groupSummarySpy = vi.spyOn(sessionsModule, "groupSummary");
+      const lifecycleHintSpy = vi.spyOn(sessionsModule, "lifecycleHintModel");
+      const terminalIOSpy = vi.spyOn(terminalIOModule, "useTerminalIO");
+
+      const a0 = sessionOf("a");
+      const ws = await renderAppAndConnect([a0, sessionOf("b")]);
+      await settle();
+      const initialXterms = MockXTerm.instances.length;
+      const groupA = group("client:client-a");
+
+      groupSummarySpy.mockClear();
+      lifecycleHintSpy.mockClear();
+      terminalIOSpy.mockClear();
+
+      // Update only session B's activity; SupervisorGroup(A), SubagentCard(A), and both Terminals bail out.
+      await act(async () => {
+        pushSessions(ws, [
+          a0,
+          sessionOf("b", 0, { activity: "waiting" }),
+        ]);
+      });
+      await settle();
+
+      const groupSummarySessions = groupSummarySpy.mock.calls.flatMap(
+        ([list]) => list.map((item) => item.session),
+      );
+      const lifecycleCardIds = lifecycleHintSpy.mock.calls.map(
+        ([session]) => session.session,
+      );
+
+      expect(groupSummarySessions).not.toContain("gbt-a");
+      expect(groupSummarySessions).toContain("gbt-b");
+      expect(lifecycleCardIds).not.toContain("gbt-a");
+      expect(lifecycleCardIds).toContain("gbt-b");
+      expect(terminalIOSpy).not.toHaveBeenCalled();
+      expect(MockXTerm.instances.length).toBe(initialXterms);
+      expect(group("client:client-a")).toBe(groupA);
+
+      groupSummarySpy.mockRestore();
+      lifecycleHintSpy.mockRestore();
+      terminalIOSpy.mockRestore();
     });
   });
 

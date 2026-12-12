@@ -14,11 +14,13 @@ export class MockXTerm {
     /** Ordered operation log: ['write', data] | ['reset'] | ['resize', cols, rows] */
     this.ops = [];
     this.resetCount = 0;
+    this.focusCount = 0;
     this.disposed = false;
     this.opened = false;
     this.handlers = { data: [], key: [] };
     this.addons = [];
     this._host = null;
+    this._textarea = null;
     /** When true, write callbacks are queued until flushWriteCallback(s). */
     this.holdWriteCallbacks = false;
     /** @type {Array<() => void>} */
@@ -29,6 +31,12 @@ export class MockXTerm {
   open(host) {
     this.opened = true;
     this._host = host ?? null;
+    if (host && typeof document !== "undefined") {
+      const textarea = document.createElement("textarea");
+      textarea.className = "xterm-helper-textarea";
+      host.appendChild(textarea);
+      this._textarea = textarea;
+    }
   }
 
   loadAddon(addon) {
@@ -66,6 +74,11 @@ export class MockXTerm {
     this.written = [];
   }
 
+  focus() {
+    this.focusCount += 1;
+    this._textarea?.focus();
+  }
+
   resize(cols, rows) {
     this.cols = cols;
     this.rows = rows;
@@ -74,6 +87,8 @@ export class MockXTerm {
 
   dispose() {
     this.disposed = true;
+    this._textarea?.remove();
+    this._textarea = null;
     this.handlers.data = [];
     this.handlers.key = [];
     for (const addon of this.addons) {

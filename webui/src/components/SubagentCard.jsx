@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { AlertTriangle, Bot, ChevronRight, CircleStop } from "lucide-react";
 import { useI18n } from "../i18n/index.js";
 import { useNow } from "../hooks/useNow.js";
@@ -44,7 +44,7 @@ function workerDisplay(worker) {
   return null;
 }
 
-export function SubagentCard({
+export const SubagentCard = memo(function SubagentCard({
   session,
   heightKey,
   collapsed,
@@ -72,7 +72,9 @@ export function SubagentCard({
       className="session subagent-card"
       data-session={session.session}
       open={!collapsed}
-      onToggle={(event) => onToggle(event.currentTarget.open)}
+      onToggle={(event) =>
+        onToggle(session.session, event.currentTarget.open)
+      }
     >
       <summary className="subagent-summary">
         <ChevronRight
@@ -219,4 +221,4 @@ export function SubagentCard({
       </div>
     </details>
   );
-}
+});

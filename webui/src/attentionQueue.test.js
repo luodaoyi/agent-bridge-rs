@@ -248,3 +248,149 @@ test("reducer owns group folds only; per-child folding is untouched", () => {
   const s = sync(initial(), [["a", [done(), working()]]]);
   expect(s).not.toHaveProperty("collapsedSessions");
 });
+
+describe("interactive mode freeze and pinned group ordering", () => {
+  test("interactive mode freezes auto-fold, attention auto-expand, and blur-fold until exited", () => {
+    let s = attentionQueueReducer(initial(), {
+      type: "GROUP_SYNC",
+      groups: [
+        ["a", [working()]],
+        ["b", [done()]],
+      ],
+      interactive: true,
+    });
+    // Group b stays untouched (not auto-folded) while interactive is true,
+    // even if focus enters and leaves group a or group a completes.
+    expect(s.collapsed.size).toBe(0);
+    s = focus(s, "a");
+    s = attentionQueueReducer(s, {
+      type: "GROUP_SYNC",
+      groups: [
+        ["a", [done()]],
+        ["b", [done()]],
+      ],
+      interactive: true,
+    });
+    expect(s.collapsed.has("a")).toBe(false);
+    expect(s.collapsed.has("b")).toBe(false);
+
+    // GROUP_BLUR while interactive must not auto-fold.
+    s = attentionQueueReducer(s, {
+      type: "GROUP_BLUR",
+      key: "a",
+      interactive: true,
+    });
+    expect(s.collapsed.has("a")).toBe(false);
+
+    // Exiting interactive mode re-evaluates normal folding.
+    s = attentionQueueReducer(s, {
+      type: "GROUP_SYNC",
+      groups: [
+        ["a", [done({ last_output_at_ms: 200 })]],
+        ["b", [done({ last_output_at_ms: 100 })]],
+      ],
+      interactive: false,
+    });
+    expect(s.collapsed.has("b")).toBe(true);
+    expect(s.collapsed.has("a")).toBe(false);
+  });
+
+  test("interactive mode suppresses auto-expand of an initially collapsed group entering attention", () => {
+    // Start outside interactive mode so clean-done group "b" is auto-folded.
+    let s = sync(initial(), [
+      ["a", [working()]],
+      ["b", [done()]],
+    ]);
+    expect(s.collapsed.has("b")).toBe(true);
+
+    // Enter interactive mode, then group "b" transitions into ATTENTION (waiting).
+    s = attentionQueueReducer(s, {
+      type: "GROUP_SYNC",
+      groups: [
+        ["a", [working()]],
+        ["b", [session({ activity: "waiting" })]],
+      ],
+      interactive: true,
+    });
+    expect(s.collapsed.has("b")).toBe(true);
+
+    // Exiting interactive mode re-opens the ATTENTION group.
+    s = attentionQueueReducer(s, {
+      type: "GROUP_SYNC",
+      groups: [
+        ["a", [working()]],
+        ["b", [session({ activity: "waiting" })]],
+      ],
+      interactive: false,
+    });
+    expect(s.collapsed.has("b")).toBe(false);
+  });
+
+  test("interactive blur consumes deferred marker without leaving a stale future collapse", () => {
+    let s = attentionQueueReducer(initial(), {
+      type: "GROUP_SYNC",
+      groups: [["a", [working()]]],
+      interactive: true,
+    });
+    s = focus(s, "a");
+    s = attentionQueueReducer(s, {
+      type: "GROUP_SYNC",
+      groups: [["a", [done()]]],
+      interactive: true,
+    });
+    expect(s.deferred.has("a")).toBe(true);
+
+    s = attentionQueueReducer(s, {
+      type: "GROUP_BLUR",
+      key: "a",
+      interactive: true,
+    });
+    expect(s.collapsed.has("a")).toBe(false);
+    expect(s.deferred.has("a")).toBe(false);
+
+    // Exit interactive mode when "a" is the sole supervisor (stays open), then focus & blur again.
+    s = attentionQueueReducer(s, {
+      type: "GROUP_SYNC",
+      groups: [["a", [done()]]],
+      interactive: false,
+    });
+    expect(s.collapsed.has("a")).toBe(false);
+    s = focus(s, "a");
+    s = blur(s, "a");
+    expect(s.collapsed.has("a")).toBe(false);
+  });
+
+  test("orderGroups pins firstSeenCreatedAtMs across child exits", () => {
+    const g1Early = working({ session: "gbt-1", created_at_ms: 100 });
+    const g1Late = working({ session: "gbt-2", created_at_ms: 500 });
+    const g2 = working({ session: "gbt-3", created_at_ms: 300 });
+    let s = sync(initial(), [
+      ["a", [g1Early, g1Late]],
+      ["b", [g2]],
+    ]);
+    expect(
+      orderGroups(
+        [
+          ["a", [g1Early, g1Late]],
+          ["b", [g2]],
+        ],
+        s,
+      ).map(([k]) => k),
+    ).toEqual(["a", "b"]);
+
+    // Earliest child in group "a" exits and disappears; pinned firstSeenCreatedAtMs (100) keeps "a" before "b" (300).
+    s = sync(s, [
+      ["a", [g1Late]],
+      ["b", [g2]],
+    ]);
+    expect(
+      orderGroups(
+        [
+          ["a", [g1Late]],
+          ["b", [g2]],
+        ],
+        s,
+      ).map(([k]) => k),
+    ).toEqual(["a", "b"]);
+  });
+});
