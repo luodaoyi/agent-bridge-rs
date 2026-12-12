@@ -12,11 +12,7 @@ use super::{
 };
 use crate::{guard::GuardHost, protocol::WorkerKind};
 
-fn build_binary_command(
-    executable: &Path,
-    args: &str,
-    windows_not_found_fallback: &str,
-) -> Result<String> {
+fn build_binary_command(executable: &Path, args: &str) -> Result<String> {
     let executable = executable
         .to_str()
         .context("current executable path is not valid UTF-8")?;
@@ -25,6 +21,8 @@ fn build_binary_command(
     }
     #[cfg(windows)]
     {
+        const WINDOWS_MISSING_BINARY_FALLBACK: &str =
+            "[Console]::In.ReadToEnd() | Out-Null; exit 0";
         let shell_path = executable.replace('\\', "/");
         if shell_path.bytes().all(|byte| {
             byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'/' | b'~' | b'-')
@@ -34,7 +32,7 @@ fn build_binary_command(
 
         let quoted = executable.replace('\'', "''");
         let script = format!(
-            "if (Test-Path -LiteralPath '{quoted}' -PathType Leaf) {{ & '{quoted}' {args}; exit $LASTEXITCODE }}; {windows_not_found_fallback}"
+            "if (Test-Path -LiteralPath '{quoted}' -PathType Leaf) {{ & '{quoted}' {args}; exit $LASTEXITCODE }}; {WINDOWS_MISSING_BINARY_FALLBACK}"
         );
         let mut encoded = Vec::with_capacity(script.len() * 2);
         for unit in script.encode_utf16() {
@@ -57,7 +55,6 @@ fn build_binary_command(
     }
     #[cfg(not(windows))]
     {
-        let _ = windows_not_found_fallback;
         let quoted = executable.replace('\'', r#"'"'"'"#);
         Ok(format!("'{quoted}' {args}"))
     }
@@ -70,16 +67,11 @@ pub(super) fn hook_command(worker: WorkerKind, executable: &Path) -> Result<Stri
             "__hook --worker {} --protocol {PROTOCOL_ENV_VALUE}",
             worker.as_str()
         ),
-        "[Console]::In.ReadToEnd() | Out-Null; exit 0",
     )
 }
 
 pub(super) fn guard_command(host: GuardHost, executable: &Path) -> Result<String> {
-    build_binary_command(
-        executable,
-        &format!("__guard --host {}", host.as_str()),
-        "[Console]::In.ReadToEnd() | Out-Null; exit 0",
-    )
+    build_binary_command(executable, &format!("__guard --host {}", host.as_str()))
 }
 
 pub(super) fn install_at(

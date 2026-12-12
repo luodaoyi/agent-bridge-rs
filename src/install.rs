@@ -165,7 +165,7 @@ pub fn apply_from(source: &Path, paths: &Paths, target: InstallTarget) -> Result
         }
     }
 
-    if install_codex {
+    if install_agy || install_codex {
         hooks::install_codex_guard_at_path(hook_binary, &paths.codex_hooks_file)?;
     }
 
@@ -219,15 +219,7 @@ pub fn status(paths: &Paths) -> Result<InstallationStatus> {
         &paths.global_binary,
         &paths.codex_hooks_file,
     )?;
-    let agy_guard_configured =
-        hooks::agy_guard_status_at_path(
-            &paths.global_binary,
-            &paths.agy_plugin_root.join("hooks.json"),
-        )? && std::fs::metadata(paths.agy_plugin_root.join("rules/AGENTS.md"))
-            .map(|m| m.is_file() && m.len() > 0)
-            .unwrap_or(false);
-    let codex_guard_configured =
-        hooks::status_codex_guard_at_path(&paths.global_binary, &paths.codex_hooks_file)?;
+    let (agy_guard_configured, codex_guard_configured) = guard_status(paths)?;
 
     let legacy_grok_bridge_path = paths
         .legacy_grok_hooks_file
@@ -280,4 +272,17 @@ pub fn uninstall_from(paths: &Paths, target: InstallTarget) -> Result<bool> {
         changed |= hooks::uninstall_codex_guard_at_path(&paths.codex_hooks_file)?;
     }
     Ok(changed)
+}
+
+pub fn guard_status(paths: &Paths) -> Result<(bool, bool)> {
+    let agy_guard_configured =
+        hooks::agy_guard_status_at_path(
+            &paths.global_binary,
+            &paths.agy_plugin_root.join("hooks.json"),
+        )? && std::fs::metadata(paths.agy_plugin_root.join("rules/AGENTS.md"))
+            .map(|m| m.is_file() && m.len() > 0)
+            .unwrap_or(false);
+    let codex_guard_configured =
+        hooks::status_codex_guard_at_path(&paths.global_binary, &paths.codex_hooks_file)?;
+    Ok((agy_guard_configured, codex_guard_configured))
 }

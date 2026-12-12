@@ -197,7 +197,6 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
         if matches!(
             cmd.as_str(),
             "nohup"
-                | "time"
                 | "command"
                 | "exec"
                 | "if"
@@ -209,16 +208,27 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
                 | "done"
                 | "while"
                 | "until"
-                | "sudo"
         ) {
             index += 1;
             continue;
         }
+        if cmd == "sudo" {
+            index = skip_wrapper_flags(
+                tokens,
+                index + 1,
+                &[
+                    "-u", "-g", "-C", "-p", "-r", "-t", "-U", "-a", "-D", "-T", "-h",
+                ],
+            );
+            continue;
+        }
+        if cmd == "time" {
+            index = skip_wrapper_flags(tokens, index + 1, &["-f", "-o"]);
+            continue;
+        }
         if cmd == "timeout" {
-            index += 1;
-            while index < tokens.len() && tokens[index].starts_with('-') {
-                index += 1;
-            }
+            index =
+                skip_wrapper_flags(tokens, index + 1, &["-s", "--signal", "-k", "--kill-after"]);
             if index < tokens.len() {
                 index += 1; // duration
             }
@@ -359,6 +369,20 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
         return GuardDecision::Allow;
     }
     GuardDecision::Allow
+}
+
+fn skip_wrapper_flags(tokens: &[String], mut index: usize, value_flags: &[&str]) -> usize {
+    while index < tokens.len() {
+        let arg = tokens[index].as_str();
+        if arg == "--" {
+            return index + 1;
+        }
+        if !arg.starts_with('-') {
+            break;
+        }
+        index += if value_flags.contains(&arg) { 2 } else { 1 };
+    }
+    index
 }
 
 fn is_allowed_codex_version_only(args: &[String]) -> bool {

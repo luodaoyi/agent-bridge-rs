@@ -436,20 +436,8 @@ fn doctor(target: DoctorTarget) -> Result<i32> {
 fn print_guard_doctor_status() -> Result<()> {
     let agy_dry_run_ok = guard::dry_run_check(GuardHost::Agy);
     let codex_dry_run_ok = guard::dry_run_check(GuardHost::Codex);
-    let (agy_installed, codex_installed) = match install::Paths::discover() {
-        Ok(paths) => {
-            let agy_ok = hooks::agy_guard_status_at_path(
-                &paths.global_binary,
-                &paths.agy_plugin_root.join("hooks.json"),
-            )? && std::fs::metadata(paths.agy_plugin_root.join("rules/AGENTS.md"))
-                .map(|m| m.is_file() && m.len() > 0)
-                .unwrap_or(false);
-            let codex_ok =
-                hooks::status_codex_guard_at_path(&paths.global_binary, &paths.codex_hooks_file)?;
-            (agy_ok, codex_ok)
-        }
-        Err(_) => (false, false),
-    };
+    let paths = install::Paths::discover().context("无法定位安装路径")?;
+    let (agy_installed, codex_installed) = install::guard_status(&paths)?;
     write_json(&serde_json::json!({
         "guard": {
             "agy_installed": agy_installed,
