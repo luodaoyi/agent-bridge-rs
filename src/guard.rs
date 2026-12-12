@@ -239,7 +239,30 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
                 tokens,
                 index + 1,
                 &[
-                    "-u", "-g", "-C", "-p", "-r", "-t", "-U", "-a", "-D", "-T", "-h",
+                    "-u",
+                    "--user",
+                    "-g",
+                    "--group",
+                    "-C",
+                    "--close-from",
+                    "-p",
+                    "--prompt",
+                    "-r",
+                    "--role",
+                    "-t",
+                    "--type",
+                    "-U",
+                    "--other-user",
+                    "-a",
+                    "--auth",
+                    "-D",
+                    "--chdir",
+                    "-R",
+                    "--chroot",
+                    "-T",
+                    "--command-timeout",
+                    "-h",
+                    "--host",
                 ],
             );
             continue;
@@ -302,7 +325,7 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
                     index += 2;
                     continue;
                 }
-                if arg == "-u" || arg == "-C" {
+                if matches!(arg, "-u" | "--unset" | "-C" | "--chdir") {
                     index += 2;
                     continue;
                 }
