@@ -155,6 +155,7 @@ pub(super) fn extract_command_substitutions(command: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut chars = command.chars().peekable();
     let mut in_single = false;
+    let mut in_double = false;
 
     while let Some(ch) = chars.next() {
         if in_single {
@@ -163,8 +164,22 @@ pub(super) fn extract_command_substitutions(command: &str) -> Vec<String> {
             }
             continue;
         }
+        if in_double {
+            if ch == '\\'
+                && let Some(next) = chars.peek().copied()
+                && (next == '"' || next == '\\' || next == '$' || next == '`')
+            {
+                chars.next();
+                continue;
+            }
+            if ch == '"' {
+                in_double = false;
+                continue;
+            }
+        }
         match ch {
-            '\'' => in_single = true,
+            '\'' if !in_double => in_single = true,
+            '"' if !in_double => in_double = true,
             '$' if chars.peek() == Some(&'(') => {
                 chars.next();
                 let mut depth = 1_usize;

@@ -54,7 +54,11 @@ fn blocks_direct_codex_invocations_across_wrappers_and_paths() {
         "env -S 'codex exec hi'",
         "& \"C:\\tools\\codex.exe\" exec hi",
         "echo $(codex exec hi)",
+        "echo \"it's $(codex exec hi)\"",
         "echo `codex exec hi`",
+        "nohup -- codex exec hi",
+        "command -- codex exec hi",
+        "exec -- codex exec hi",
     ];
     for cmd in blocked {
         assert!(

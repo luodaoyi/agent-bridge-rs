@@ -189,7 +189,7 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
         let token = tokens[index]
             .trim_start_matches(['(', '{'])
             .trim_end_matches([')', '}']);
-        if token.is_empty() || token == "&" || is_env_assignment(token) {
+        if token.is_empty() || token == "&" || token == "--" || is_env_assignment(token) {
             index += 1;
             continue;
         }
@@ -209,7 +209,7 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
                 | "while"
                 | "until"
         ) {
-            index += 1;
+            index = skip_wrapper_flags(tokens, index + 1, &[]);
             continue;
         }
         if cmd == "sudo" {
