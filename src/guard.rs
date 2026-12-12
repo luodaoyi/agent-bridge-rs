@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 mod parse;
 #[cfg(test)]
 mod tests;
+mod wrappers;
 
 use parse::{
     command_basename_lower, extract_command_substitutions, extract_posix_dash_c_attached,
@@ -119,7 +120,12 @@ fn read_bounded_stdin(mut reader: impl Read) -> (Vec<u8>, bool) {
         let remaining = (MAX_STDIN_BYTES + 1) - buffer.len();
         let to_read = chunk.len().min(remaining);
         match reader.read(&mut chunk[..to_read]) {
-            Ok(0) | Err(_) => break,
+            Ok(0) => break,
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => {
+                truncated = true;
+                break;
+            }
             Ok(read) => {
                 buffer.extend_from_slice(&chunk[..read]);
                 if buffer.len() > MAX_STDIN_BYTES {
@@ -221,121 +227,24 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
             continue;
         }
         let cmd = resolved_command_name(token);
-        if matches!(
-            cmd.as_str(),
-            "nohup"
-                | "command"
-                | "exec"
-                | "if"
-                | "then"
-                | "elif"
-                | "else"
-                | "fi"
-                | "do"
-                | "done"
-                | "while"
-                | "until"
-        ) {
-            index = skip_wrapper_flags(tokens, index + 1, &[]);
-            continue;
-        }
-        if cmd == "sudo" {
-            index = skip_wrapper_flags(
+        if let Some(spec) = wrappers::find_wrapper_spec(&cmd) {
+            if let Some(decision) = check_wrapper_command_flags(&tokens[index + 1..], spec, depth) {
+                return decision;
+            }
+            let (mut pos_idx, saw_skip_guard_flag) = skip_wrapper_flags_with_trace(
                 tokens,
                 index + 1,
-                &[
-                    "-u",
-                    "--user",
-                    "-g",
-                    "--group",
-                    "-C",
-                    "--close-from",
-                    "-p",
-                    "--prompt",
-                    "-r",
-                    "--role",
-                    "-t",
-                    "--type",
-                    "-U",
-                    "--other-user",
-                    "-a",
-                    "--auth",
-                    "-D",
-                    "--chdir",
-                    "-R",
-                    "--chroot",
-                    "-T",
-                    "--command-timeout",
-                    "-h",
-                    "--host",
-                ],
+                spec.value_flags,
+                spec.skip_unless,
             );
-            continue;
-        }
-        if cmd == "time" {
-            index = skip_wrapper_flags(tokens, index + 1, &["-f", "-o"]);
-            continue;
-        }
-        if cmd == "nice" {
-            index = skip_wrapper_flags(tokens, index + 1, &["-n", "--adjustment"]);
-            continue;
-        }
-        if cmd == "stdbuf" {
-            index = skip_wrapper_flags(
-                tokens,
-                index + 1,
-                &["-i", "--input", "-o", "--output", "-e", "--error"],
-            );
-            continue;
-        }
-        if cmd == "ionice" {
-            index = skip_wrapper_flags(
-                tokens,
-                index + 1,
-                &[
-                    "-c",
-                    "--class",
-                    "-n",
-                    "--classdata",
-                    "-p",
-                    "--pid",
-                    "-P",
-                    "--pgid",
-                    "-u",
-                    "--uid",
-                ],
-            );
-            continue;
-        }
-        if cmd == "setsid" {
-            index = skip_wrapper_flags(tokens, index + 1, &[]);
-            continue;
-        }
-        if cmd == "chroot" {
-            index = skip_wrapper_flags(tokens, index + 1, &["--userspec", "--groups"]);
-            if index < tokens.len() {
-                index += 1; // NEWROOT
+            if !saw_skip_guard_flag {
+                for _ in 0..spec.positional_skips {
+                    if pos_idx < tokens.len() {
+                        pos_idx += 1;
+                    }
+                }
             }
-            continue;
-        }
-        if cmd == "timeout" {
-            index =
-                skip_wrapper_flags(tokens, index + 1, &["-s", "--signal", "-k", "--kill-after"]);
-            if index < tokens.len() {
-                index += 1; // duration
-            }
-            continue;
-        }
-        if cmd == "xargs" {
-            index += 1;
-            while index < tokens.len() && tokens[index].starts_with('-') {
-                let flag = tokens[index].as_str();
-                index += if matches!(flag, "-I" | "-L" | "-n" | "-P" | "-d" | "-a") {
-                    2
-                } else {
-                    1
-                };
-            }
+            index = pos_idx;
             continue;
         }
         if cmd == "eval" {
@@ -440,7 +349,10 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
             return GuardDecision::Allow;
         }
 
-        if matches!(cmd.as_str(), "sh" | "bash" | "zsh" | "dash") {
+        if matches!(
+            cmd.as_str(),
+            "sh" | "bash" | "zsh" | "dash" | "fish" | "ksh" | "csh" | "tcsh"
+        ) {
             for (pos, arg) in rest.iter().enumerate() {
                 if is_posix_dash_c(arg)
                     && let Some(inner) = rest.get(pos + 1)
@@ -530,18 +442,84 @@ fn check_package_runner(args: &[String], depth: usize) -> GuardDecision {
     GuardDecision::Allow
 }
 
-fn skip_wrapper_flags(tokens: &[String], mut index: usize, value_flags: &[&str]) -> usize {
+fn check_wrapper_command_flags(
+    rest: &[String],
+    spec: &wrappers::WrapperSpec,
+    depth: usize,
+) -> Option<GuardDecision> {
+    if spec.command_flags.is_empty() {
+        return None;
+    }
+    let mut i = 0;
+    while i < rest.len() {
+        let arg = rest[i].as_str();
+        if arg == "--" {
+            break;
+        }
+        if spec.command_flags.contains(&arg) {
+            if let Some(cmd_str) = rest.get(i + 1)
+                && let GuardDecision::Deny(reason) = analyze_command(cmd_str, depth + 1)
+            {
+                return Some(GuardDecision::Deny(reason));
+            }
+            i += 2;
+            continue;
+        }
+        if let Some(eq_val) = spec
+            .command_flags
+            .iter()
+            .filter_map(|flag| arg.strip_prefix(flag).and_then(|s| s.strip_prefix('=')))
+            .next()
+            && let GuardDecision::Deny(reason) = analyze_command(eq_val, depth + 1)
+        {
+            return Some(GuardDecision::Deny(reason));
+        }
+        if let Some(attached) = arg.strip_prefix("-c").filter(|s| !s.is_empty())
+            && spec.command_flags.contains(&"-c")
+            && let GuardDecision::Deny(reason) = analyze_command(attached, depth + 1)
+        {
+            return Some(GuardDecision::Deny(reason));
+        }
+        i += if spec.value_flags.contains(&arg) {
+            2
+        } else {
+            1
+        };
+    }
+    None
+}
+
+fn skip_wrapper_flags(tokens: &[String], start: usize, value_flags: &[&str]) -> usize {
+    skip_wrapper_flags_with_trace(tokens, start, value_flags, &[]).0
+}
+
+fn skip_wrapper_flags_with_trace(
+    tokens: &[String],
+    mut index: usize,
+    value_flags: &[&str],
+    skip_unless: &[&str],
+) -> (usize, bool) {
+    let mut saw_unless = false;
     while index < tokens.len() {
         let arg = tokens[index].as_str();
         if arg == "--" {
-            return index + 1;
+            return (index + 1, saw_unless);
+        }
+        if skip_unless.iter().any(|flag| {
+            arg == *flag
+                || (flag.starts_with("--")
+                    && arg.starts_with(flag)
+                    && arg[flag.len()..].starts_with('='))
+                || (flag.len() == 2 && arg.starts_with(flag))
+        }) {
+            saw_unless = true;
         }
         if !arg.starts_with('-') {
             break;
         }
         index += if value_flags.contains(&arg) { 2 } else { 1 };
     }
-    index
+    (index, saw_unless)
 }
 
 fn is_allowed_codex_version_only(args: &[String]) -> bool {

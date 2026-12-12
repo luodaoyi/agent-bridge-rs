@@ -184,6 +184,20 @@ fn denies_attached_shell_payloads_and_escaped_wrappers() {
         "stdbuf -o0 codex exec hi",
         "ionice -c 2 codex exec hi",
         "chroot /mnt codex exec hi",
+        "taskset 0x1 codex exec hi",
+        "taskset -c 0 codex exec hi",
+        "flock /tmp/l codex exec hi",
+        "flock /tmp/l -c 'codex exec hi'",
+        "strace -f codex exec hi",
+        "su -c 'codex exec hi'",
+        "su root -c 'codex exec hi'",
+        "doas codex exec hi",
+        "pkexec codex exec hi",
+        "script -c 'codex exec hi' /dev/null",
+        "fish -c 'codex exec hi'",
+        "busybox sh -c 'codex exec hi'",
+        "bash -c $'codex exec hi'",
+        "$'\\x63odex' exec hi",
     ] {
         assert!(
             matches!(analyze_command(cmd, 0), GuardDecision::Deny(_)),
@@ -194,4 +208,41 @@ fn denies_attached_shell_payloads_and_escaped_wrappers() {
         analyze_command("bash -ce 'echo hi'", 0),
         GuardDecision::Allow
     );
+}
+
+#[test]
+fn read_bounded_stdin_fails_closed_on_read_error_and_retries_interrupted() {
+    struct FailReader;
+    impl std::io::Read for FailReader {
+        fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("boom"))
+        }
+    }
+    let (_, truncated) = read_bounded_stdin(FailReader);
+    assert!(truncated);
+
+    struct InterruptOnceReader {
+        interrupted: bool,
+        done: bool,
+    }
+    impl std::io::Read for InterruptOnceReader {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if !self.interrupted {
+                self.interrupted = true;
+                return Err(std::io::Error::from(std::io::ErrorKind::Interrupted));
+            }
+            if !self.done {
+                self.done = true;
+                buf[..2].copy_from_slice(b"{}");
+                return Ok(2);
+            }
+            Ok(0)
+        }
+    }
+    let (buf, truncated) = read_bounded_stdin(InterruptOnceReader {
+        interrupted: false,
+        done: false,
+    });
+    assert!(!truncated);
+    assert_eq!(buf, b"{}");
 }

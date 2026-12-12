@@ -4,9 +4,21 @@ pub(super) fn split_segments(command: &str) -> Vec<String> {
     let mut chars = command.chars().peekable();
     let mut in_single = false;
     let mut in_double = false;
+    let mut in_ansi_c = false;
     let mut subshell_depth = 0_usize;
 
     while let Some(ch) = chars.next() {
+        if in_ansi_c {
+            current.push(ch);
+            if ch == '\\'
+                && let Some(next) = chars.next()
+            {
+                current.push(next);
+            } else if ch == '\'' {
+                in_ansi_c = false;
+            }
+            continue;
+        }
         if in_single {
             current.push(ch);
             if ch == '\'' {
@@ -29,6 +41,12 @@ pub(super) fn split_segments(command: &str) -> Vec<String> {
         }
 
         match ch {
+            '$' if chars.peek() == Some(&'\'') => {
+                chars.next();
+                current.push('$');
+                current.push('\'');
+                in_ansi_c = true;
+            }
             '\'' => {
                 in_single = true;
                 current.push(ch);
@@ -98,8 +116,20 @@ pub(super) fn tokenize_segment(segment: &str) -> Vec<String> {
     let mut chars = segment.chars().peekable();
     let mut in_single = false;
     let mut in_double = false;
+    let mut in_ansi_c = false;
 
     while let Some(ch) = chars.next() {
+        if in_ansi_c {
+            if ch == '\'' {
+                in_ansi_c = false;
+            } else if ch == '\\' {
+                current.push(decode_ansi_c_escape(&mut chars));
+            } else {
+                current.push(ch);
+            }
+            has_token = true;
+            continue;
+        }
         if in_single {
             if ch == '\'' {
                 in_single = false;
@@ -126,6 +156,11 @@ pub(super) fn tokenize_segment(segment: &str) -> Vec<String> {
         }
 
         match ch {
+            '$' if chars.peek() == Some(&'\'') => {
+                chars.next();
+                in_ansi_c = true;
+                has_token = true;
+            }
             '\'' => {
                 in_single = true;
                 has_token = true;
@@ -151,6 +186,60 @@ pub(super) fn tokenize_segment(segment: &str) -> Vec<String> {
         tokens.push(current);
     }
     tokens
+}
+
+fn decode_ansi_c_escape(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> char {
+    let Some(esc) = chars.next() else {
+        return '\\';
+    };
+    match esc {
+        'a' => '\x07',
+        'b' => '\x08',
+        'e' | 'E' => '\x1b',
+        'f' => '\x0c',
+        'n' => '\n',
+        'r' => '\r',
+        't' => '\t',
+        'v' => '\x0b',
+        '\\' => '\\',
+        '\'' => '\'',
+        '"' => '"',
+        'x' => decode_hex_escape(chars, 2).unwrap_or('x'),
+        'u' => decode_hex_escape(chars, 4).unwrap_or('u'),
+        'U' => decode_hex_escape(chars, 8).unwrap_or('U'),
+        '0'..='7' => {
+            let mut val = (esc as u32) - ('0' as u32);
+            for _ in 0..2 {
+                let Some(&next @ '0'..='7') = chars.peek() else {
+                    break;
+                };
+                chars.next();
+                val = (val << 3) | ((next as u32) - ('0' as u32));
+            }
+            char::from_u32(val & 0xff).unwrap_or(esc)
+        }
+        other => other,
+    }
+}
+
+fn decode_hex_escape(
+    chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
+    max_digits: usize,
+) -> Option<char> {
+    let mut val: u32 = 0;
+    let mut count = 0;
+    while count < max_digits {
+        let Some(&ch) = chars.peek() else {
+            break;
+        };
+        let Some(digit) = ch.to_digit(16) else {
+            break;
+        };
+        chars.next();
+        val = (val << 4) | digit;
+        count += 1;
+    }
+    (count > 0).then(|| char::from_u32(val)).flatten()
 }
 
 pub(super) fn extract_command_substitutions(command: &str) -> Vec<String> {
@@ -255,12 +344,21 @@ fn is_known_dispatch_cmd(cmd: &str) -> bool {
             | "while"
             | "until"
             | "sudo"
+            | "doas"
+            | "pkexec"
+            | "su"
+            | "runuser"
             | "time"
             | "nice"
             | "stdbuf"
             | "ionice"
             | "setsid"
             | "chroot"
+            | "taskset"
+            | "flock"
+            | "strace"
+            | "script"
+            | "busybox"
             | "timeout"
             | "xargs"
             | "eval"
@@ -273,6 +371,10 @@ fn is_known_dispatch_cmd(cmd: &str) -> bool {
             | "bash"
             | "zsh"
             | "dash"
+            | "fish"
+            | "ksh"
+            | "csh"
+            | "tcsh"
             | "npx"
             | "pnpx"
             | "bunx"
