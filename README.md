@@ -80,11 +80,12 @@ cargo build --release
 ```
 
 **What `agent-bridge install` deploys (non-destructive):**
-- **Codex Skill**: `~/.agents/skills/agent-bridge/` (`SKILL.md`, `agents/openai.yaml`, native binary)
-- **Antigravity (AGY) Native Plugin**: `~/.gemini/config/plugins/agent-bridge/` (`plugin.json`, `skills/codex-worker/SKILL.md`, `skills/grok-worker/SKILL.md`, `skills/pi-worker/SKILL.md`, native binary)
+- **Single Global Binary**: `~/.agent-bridge/bin/agent-bridge` (or `AGENT_BRIDGE_HOME/bin/`) — shared across all AGY and Codex sessions
+- **Codex Skill**: `~/.agents/skills/agent-bridge/` (`SKILL.md`, `agents/openai.yaml`)
+- **Antigravity (AGY) Native Plugin**: `~/.gemini/config/plugins/agent-bridge/` (`plugin.json`, `skills/codex-worker/SKILL.md`, `skills/grok-worker/SKILL.md`, `skills/pi-worker/SKILL.md`)
 - **Lifecycle Hooks**:
   - **Grok**: `~/.grok/hooks/agent-bridge.json` (14 lifecycle events; preserves legacy `grok-bridge.json` with a manual cleanup reminder)
-  - **Codex**: non-destructively merged into `~/.codex/hooks.json` (8 events; preserves existing third-party hooks like `rtk hook codex`)
+  - **Codex**: non-destructively merged into `~/.codex/hooks.json` (8 lifecycle events; preserves existing third-party hooks like `rtk hook codex`)
   - **Pi Agent**: session-scoped `-e` extension materialized inside `agent-bridge`'s private runtime directory (never writes to `~/.pi/`)
 
 </details>
@@ -167,9 +168,9 @@ The embedded **Tabler + xterm.js** console (`http://127.0.0.1:47654`) streams li
 - **Single Local PTY Runtime (`Win` / `macOS` / `Linux`)**: Keeps all subagent PTY sessions alive inside one local daemon (`agent-bridge-runtime-v1-*` named pipe / Unix socket) with zero Python servers or cloud relays.
 - **Windows Sandbox &amp; Terminal Hardening**: Resolves `WinSta0\exebox-*` `STATUS_DLL_INIT_FAILED` (`-1073741502`) via `WinSta0\Default` desktop reset and automatic `--no-daemon` injection, unwraps `.cmd` shims directly to `node.exe`, splits Codex `PasteBurst` paste + `\r` with a `200ms` guard, and enforces Job Object process-tree cleanup.
 - **Native Desktop Terminal + Interactive Setup TUI**: `agent-bridge terminal --session <id>` opens a hardware-accelerated `eframe`/`egui` window (`Consolas` + CJK fallback font chain); running `agent-bridge` with no args opens a built-in TUI for install, diagnostics, and server control.
-- **Non-Destructive Dual-Host Install**: `agent-bridge install` deploys both the Codex Skill and Antigravity Native Plugin, safely merging `~/.codex/hooks.json` without clobbering existing hooks (such as `rtk hook codex`).
+- **Non-Destructive Dual-Host Install**: `agent-bridge install` places one global binary in `~/.agent-bridge/bin/`, deploys Codex Skill and Antigravity Native Plugin manifests, and safely merges `~/.codex/hooks.json` without clobbering existing hooks (such as `rtk hook codex`).
 - **Dual-Channel Hook Ingress**: `agent-bridge __hook` prefers local IPC and transparently falls back to an authenticated loopback HTTP endpoint (`POST /api/hooks` guarded by `X-Agent-Bridge-Hook-Token` and owner-only `hook-endpoint.json`), supporting lazy canonical `cwd`-based session binding.
-- **Lease &amp; Orphan Grace Cleanup**: Tracks per-supervisor heartbeats (`120s` default lease, `600s` orphan grace period) and provides `close-client` to tear down every subagent spawned by the current conversation or thread.
+- **Lease, Stall-Timeout & Orphan Grace**: Tracks per-supervisor heartbeats (`600s` default lease, `1800s` orphan grace period), uses a `300s` progress-based stall timeout (or `--no-timeout`) for `wait`, and provides `close-client` to tear down every subagent spawned by the current conversation or thread.
 
 ---
 
@@ -183,8 +184,8 @@ agent-bridge create --worker codex --cwd /path/to/worktree --owner "my-task" --p
 agent-bridge create --worker grok  --cwd /path/to/repo     --owner "my-task" --prompt "Objective: ..." --always-approve
 agent-bridge create --worker pi    --cwd /path/to/repo     --owner "my-task" --prompt "Objective: ..." --always-approve [--model provider/id[:thinking]]
 
-# 2. Wait for idle, inspect incremental output, challenge/rework, and clean up
-agent-bridge wait --session <id> --for tui-idle --timeout-ms 300000
+# 2. Wait for idle (default 300s stall timeout, or pass --no-timeout), inspect output, challenge/rework, and clean up
+agent-bridge wait --session <id> --for tui-idle
 agent-bridge read --session <id> --cursor 0 --limit 4096 --wait-ms 5000
 agent-bridge send --session <id> --text "Challenge round 1: ..."
 agent-bridge close --session <id>
@@ -205,8 +206,8 @@ agent-bridge doctor --worker pi
 | `CODEX_BIN` / `GROK_BIN` / `PI_BIN` | Override worker executable path |
 | `AGENT_BRIDGE_WEB_ADDR` | Loopback WebUI &amp; hook HTTP listen address (default `127.0.0.1:47654`) |
 | `AGENT_BRIDGE_ALLOWED_ROOTS` | Path list restricting accepted `--cwd` roots |
-| `AGENT_BRIDGE_CLIENT_LEASE_SECONDS` | Client heartbeat lease duration (default `120`) |
-| `AGENT_BRIDGE_ORPHAN_GRACE_SECONDS` | Idle orphan cleanup grace period (default `600`) |
+| `AGENT_BRIDGE_CLIENT_LEASE_SECONDS` | Client heartbeat lease duration (default `600`) |
+| `AGENT_BRIDGE_ORPHAN_GRACE_SECONDS` | Idle orphan cleanup grace period (default `1800`) |
 | `AGENT_BRIDGE_CJK_FONT` / `AGENT_BRIDGE_CJK_FONT_INDEX` | Override `egui` CJK fallback font |
 | `AGENT_BRIDGE_DISABLE_UPDATE_CHECK` | Disable GitHub release update check |
 
@@ -250,6 +251,9 @@ Zero telemetry and zero token extraction. `agent-bridge` only invokes your local
 
 ## 📚 Documentation
 
+- [docs/installation.md](docs/installation.md) — Single global install, persistent Runtime, and clean uninstall
+- [docs/usage.md](docs/usage.md) — Supervisor loop, 300s stall timeout vs `--no-timeout`, and diagnostics
+- [docs/migration-v1.md](docs/migration-v1.md) — Upgrading from `0.10.x` to `0.11.0+` without interrupting active sessions
 - [AGENTS.md](AGENTS.md) — Authoritative contributor and AI agent guide
 - [docs/subsystems/README.md](docs/subsystems/README.md) — Architecture and subsystem reference sheets
 - [LESSONS.md](LESSONS.md) — Production postmortems and regression guards

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Overhauled documentation and skill workflows: added `docs/installation.md`, `docs/usage.md`, and `docs/migration-v1.md`, updated `README.md`, `README-CN.md`, and `docs/subsystems/*.md`, and cleaned all `SKILL.md` files to invoke global `agent-bridge` directly with persistent Runtime semantics and 300s stall timeouts / `--no-timeout` (Issue #77).
+
 - Replaced fixed wall-clock `wait` timeouts with a default 300s progress-based stall timeout (`--stall-timeout-ms 300000`) plus `--no-timeout` interactive mode (while preserving `--timeout-ms` for bounded waits), executed via 30s long-poll slices that continuously renew client leases and surface `stalled` / `progress_revision` / `runtime_restarted` in `WaitResult`, and increased default client lease (`600s`) and orphan grace (`1800s`) windows (Issue #76).
 
 - Prefer the installed global Runtime on demand and report its instance and installed version through `server status` and `GET /api/server`. `server start` and `create` upgrade an idle runtime when the installed binary is newer. They compare the CLI version only if the installed version is unavailable. Explicit `server restart` and same-origin WebUI restarts close existing sessions. Windows reports when the host denies job breakaway (Issue #78).

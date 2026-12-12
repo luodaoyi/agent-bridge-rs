@@ -80,11 +80,12 @@ cargo build --release
 ```
 
 **`agent-bridge install` 无损部署内容：**
-- **Codex Skill**：`~/.agents/skills/agent-bridge/`（`SKILL.md`、`agents/openai.yaml`、原生二进制）
-- **Antigravity (AGY) 原生插件**：`~/.gemini/config/plugins/agent-bridge/`（`plugin.json`、`skills/codex-worker/SKILL.md`、`skills/grok-worker/SKILL.md`、`skills/pi-worker/SKILL.md`、原生二进制）
+- **单份全局二进制**：`~/.agent-bridge/bin/agent-bridge`（或 `AGENT_BRIDGE_HOME/bin/`）—— 供所有 AGY 与 Codex 会话共享
+- **Codex Skill**：`~/.agents/skills/agent-bridge/`（`SKILL.md`、`agents/openai.yaml`）
+- **Antigravity (AGY) 原生插件**：`~/.gemini/config/plugins/agent-bridge/`（`plugin.json`、`skills/codex-worker/SKILL.md`、`skills/grok-worker/SKILL.md`、`skills/pi-worker/SKILL.md`）
 - **Lifecycle Hooks**：
   - **Grok**：写入 `~/.grok/hooks/agent-bridge.json`（14 类生命周期事件；检测到旧版 `grok-bridge.json` 仅提醒手动清理）
-  - **Codex**：**无损合并**进 `~/.codex/hooks.json`（8 类事件；完整保留用户已有第三方 Hook，如 `rtk hook codex`）
+  - **Codex**：**无损合并**进 `~/.codex/hooks.json`（8 类生命周期事件；完整保留用户已有第三方 Hook，如 `rtk hook codex`）
   - **Pi Agent**：在 `agent-bridge` 私有运行目录生成会话级 `-e` 扩展桥接事件，绝不写入 `~/.pi/`
 
 </details>
@@ -167,9 +168,9 @@ cargo build --release
 - **单机轻量 PTY 运行时（Win / macOS / Linux）**：单守护进程托管全部 Subagent（`agent-bridge-runtime-v1-*` 命名管道 / Unix Socket），无 Python 服务或云端依赖。
 - **Windows 沙盒与终端深度加固**：自动应对 `WinSta0\exebox-*` 隔离桌面引发的 `-1073741502`（`STATUS_DLL_INIT_FAILED`）、自动附带 `codex --no-daemon`、`.cmd` 包装脚本直接解包为 `node.exe` 启动、Codex `PasteBurst` 粘贴后延迟 `200ms` 提交回车，以及 Job Object 进程树全量兜底清理。
 - **原生桌面接管终端 + 交互式配置 TUI**：`agent-bridge terminal --session <id>` 打开硬件加速 `eframe`/`egui` 窗口（`Consolas` + 中文字体回退链）；终端无参数运行 `agent-bridge` 即进入字符图形菜单完成安装、体检与服务端控制。
-- **双宿主无损部署与 Hook 合并**：`agent-bridge install` 同步部署 Codex Skill 与 Antigravity 原生插件，并**无损合并** `~/.codex/hooks.json`（保留 `rtk hook codex` 等已有 Hook）。
+- **双宿主无损部署与 Hook 合并**：`agent-bridge install` 仅在 `~/.agent-bridge/bin/` 部署单份全局二进制，分发轻量化 Codex Skill 与 Antigravity 原生插件清单，并**无损合并** `~/.codex/hooks.json`（保留 `rtk hook codex` 等已有 Hook）。
 - **双通道高可靠 Hook 投递**：`agent-bridge __hook` 优先走本地 IPC，在受限环境自动回退至带 `X-Agent-Bridge-Hook-Token` 校验的回环 HTTP 接口（`POST /api/hooks`），并支持基于规范化 `cwd` 的延迟会话绑定。
-- **宿主租约与孤儿宽限清理**：内置宿主心跳租约（默认 `120s`）与孤儿宽限期（默认 `600s`），支持 `close-client` 一键销毁当前对话派生的全部子进程。
+- **宿主租约、停滞超时与孤儿清理**：内置宿主心跳租约（默认 `600s`）与孤儿宽限期（默认 `1800s`），`wait` 默认采用 `300s` 基于进展的停滞超时（支持 `--no-timeout`），并提供 `close-client` 一键销毁当前对话派生的全部子进程。
 
 ---
 
@@ -183,8 +184,8 @@ agent-bridge create --worker codex --cwd /path/to/worktree --owner "任务标题
 agent-bridge create --worker grok  --cwd /path/to/repo     --owner "任务标题" --prompt "Objective: ..." --always-approve
 agent-bridge create --worker pi    --cwd /path/to/repo     --owner "任务标题" --prompt "Objective: ..." --always-approve [--model provider/id[:thinking]]
 
-# 2. 等待空闲、增量读取输出、对抗式打回与清理
-agent-bridge wait --session <id> --for tui-idle --timeout-ms 300000
+# 2. 等待空闲（默认 300s 停滞超时，也可用 --no-timeout）、增量读取、打回与清理
+agent-bridge wait --session <id> --for tui-idle
 agent-bridge read --session <id> --cursor 0 --limit 4096 --wait-ms 5000
 agent-bridge send --session <id> --text "Challenge round 1: ..."
 agent-bridge close --session <id>
@@ -205,8 +206,8 @@ agent-bridge doctor --worker pi
 | `CODEX_BIN` / `GROK_BIN` / `PI_BIN` | 覆盖默认执行器可执行文件路径 |
 | `AGENT_BRIDGE_WEB_ADDR` | WebUI 与 Hook 回环监听地址（默认 `127.0.0.1:47654`） |
 | `AGENT_BRIDGE_ALLOWED_ROOTS` | 限制允许的 `--cwd` 根目录列表 |
-| `AGENT_BRIDGE_CLIENT_LEASE_SECONDS` | 宿主租约超时秒数（默认 `120`） |
-| `AGENT_BRIDGE_ORPHAN_GRACE_SECONDS` | 空闲孤儿宽限期秒数（默认 `600`） |
+| `AGENT_BRIDGE_CLIENT_LEASE_SECONDS` | 宿主租约超时秒数（默认 `600`） |
+| `AGENT_BRIDGE_ORPHAN_GRACE_SECONDS` | 空闲孤儿宽限期秒数（默认 `1800`） |
 | `AGENT_BRIDGE_CJK_FONT` / `AGENT_BRIDGE_CJK_FONT_INDEX` | 覆盖 `egui` 中文字体回退路径 |
 | `AGENT_BRIDGE_DISABLE_UPDATE_CHECK` | 禁用 GitHub Release 更新检查 |
 
@@ -250,6 +251,9 @@ Antigravity 的工具 shell 运行在受限桌面 `WinSta0\exebox-*` 上，会�
 
 ## 📚 相关文档
 
+- [docs/installation.md](docs/installation.md) — 单份全局安装、常驻 Runtime 与无损卸载指南
+- [docs/usage.md](docs/usage.md) — 日常调度闭环、300s 停滞超时与 `--no-timeout`、诊断排查
+- [docs/migration-v1.md](docs/migration-v1.md) — 从 `0.10.x` 平滑升级至 `0.11.0+` 迁移指南
 - [AGENTS.md](AGENTS.md) — 仓库唯一权威 AI Agent 与贡献者入口
 - [docs/subsystems/README.md](docs/subsystems/README.md) — 子系统参考卡总索引
 - [LESSONS.md](LESSONS.md) — 线上踩坑复盘与自动化守卫规则
