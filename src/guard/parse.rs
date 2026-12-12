@@ -384,43 +384,15 @@ fn extract_paren_body(
 pub(super) fn resolved_command_name(token: &str) -> String {
     let token = token.split(['>', '<']).next().unwrap_or(token);
     let cmd = command_basename_lower(token);
-    if !token.contains('\\') || cmd == "codex" || is_known_dispatch_cmd(&cmd) {
+    if !token.contains('\\') || cmd == "codex" || super::wrappers::is_known_dispatch_cmd(&cmd) {
         return cmd;
     }
     let unescaped = unescaped_command_basename_lower(token);
-    if unescaped == "codex" || is_known_dispatch_cmd(&unescaped) {
+    if unescaped == "codex" || super::wrappers::is_known_dispatch_cmd(&unescaped) {
         unescaped
     } else {
         cmd
     }
-}
-
-fn is_known_dispatch_cmd(cmd: &str) -> bool {
-    super::wrappers::find_wrapper_spec(cmd).is_some()
-        || matches!(
-            cmd,
-            "eval"
-                | "env"
-                | "agent-bridge"
-                | "cmd"
-                | "powershell"
-                | "pwsh"
-                | "sh"
-                | "bash"
-                | "zsh"
-                | "dash"
-                | "fish"
-                | "ksh"
-                | "csh"
-                | "tcsh"
-                | "npx"
-                | "pnpx"
-                | "bunx"
-                | "pnpm"
-                | "npm"
-                | "yarn"
-                | "find"
-        )
 }
 
 pub(super) fn strip_prefix_ignore_ascii_case<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {

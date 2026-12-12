@@ -165,9 +165,7 @@ pub fn apply_from(source: &Path, paths: &Paths, target: InstallTarget) -> Result
         }
     }
 
-    if install_agy || install_codex {
-        hooks::install_codex_guard_at_path(hook_binary, &paths.codex_hooks_file)?;
-    }
+    hooks::install_codex_guard_at_path(hook_binary, &paths.codex_hooks_file)?;
 
     let legacy_grok_bridge_reminder = paths
         .legacy_grok_hooks_file

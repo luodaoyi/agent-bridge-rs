@@ -219,6 +219,9 @@ fn denies_attached_shell_payloads_and_escaped_wrappers() {
         "codex>/dev/null",
         "codex>out exec hi",
         "codex</in",
+        "f() { codex exec hi; }; f",
+        "f () { codex exec hi; }; f",
+        "function f { codex exec hi; }; f",
     ] {
         assert!(
             matches!(analyze_command(cmd, 0), GuardDecision::Deny(_)),

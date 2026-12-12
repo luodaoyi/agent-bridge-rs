@@ -189,6 +189,28 @@ pub(super) const WRAPPER_SPECS: &[WrapperSpec] = &[
     },
 ];
 
+pub(super) const POSIX_SHELLS: &[&str] =
+    &["sh", "bash", "zsh", "dash", "fish", "ksh", "csh", "tcsh"];
+pub(super) const PACKAGE_RUNNERS: &[&str] = &["npx", "pnpx", "bunx"];
+pub(super) const PACKAGE_MANAGERS: &[&str] = &["pnpm", "npm", "yarn"];
+const BUILTIN_DISPATCH_CMDS: &[&str] = &[
+    "eval",
+    "env",
+    "agent-bridge",
+    "cmd",
+    "powershell",
+    "pwsh",
+    "find",
+];
+
+pub(super) fn is_known_dispatch_cmd(cmd: &str) -> bool {
+    find_wrapper_spec(cmd).is_some()
+        || POSIX_SHELLS.contains(&cmd)
+        || PACKAGE_RUNNERS.contains(&cmd)
+        || PACKAGE_MANAGERS.contains(&cmd)
+        || BUILTIN_DISPATCH_CMDS.contains(&cmd)
+}
+
 pub(super) fn find_wrapper_spec(cmd: &str) -> Option<&'static WrapperSpec> {
     WRAPPER_SPECS.iter().find(|spec| spec.names.contains(&cmd))
 }

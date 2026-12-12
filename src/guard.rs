@@ -215,7 +215,21 @@ fn analyze_command(command: &str, depth: usize) -> GuardDecision {
 fn analyze_tokens(tokens: &[String], depth: usize, pipe_src: Option<&str>) -> GuardDecision {
     let mut index = 0;
     while index < tokens.len() {
-        let token = tokens[index]
+        let raw_token = tokens[index].as_str();
+        if raw_token.ends_with("()")
+            || raw_token.ends_with("(){")
+            || tokens
+                .get(index + 1)
+                .is_some_and(|next| next == "()" || next == "(){")
+        {
+            index += if raw_token.ends_with("()") || raw_token.ends_with("(){") {
+                1
+            } else {
+                2
+            };
+            continue;
+        }
+        let token = raw_token
             .trim_start_matches(['(', '{'])
             .trim_end_matches([')', '}']);
         if token.is_empty()
@@ -233,6 +247,10 @@ fn analyze_tokens(tokens: &[String], depth: usize, pipe_src: Option<&str>) -> Gu
             continue;
         }
         let cmd = resolved_command_name(token);
+        if cmd == "function" {
+            index += if index + 1 < tokens.len() { 2 } else { 1 };
+            continue;
+        }
         if let Some(spec) = wrappers::find_wrapper_spec(&cmd) {
             if let Some(decision) = check_wrapper_command_flags(&tokens[index + 1..], spec, depth) {
                 return decision;
@@ -358,10 +376,7 @@ fn analyze_tokens(tokens: &[String], depth: usize, pipe_src: Option<&str>) -> Gu
             return GuardDecision::Allow;
         }
 
-        if matches!(
-            cmd.as_str(),
-            "sh" | "bash" | "zsh" | "dash" | "fish" | "ksh" | "csh" | "tcsh"
-        ) {
+        if wrappers::POSIX_SHELLS.contains(&cmd.as_str()) {
             for (pos, arg) in rest.iter().enumerate() {
                 if is_posix_dash_c(arg)
                     && let Some(inner) = rest.get(pos + 1)
@@ -397,11 +412,11 @@ fn analyze_tokens(tokens: &[String], depth: usize, pipe_src: Option<&str>) -> Gu
             return GuardDecision::Allow;
         }
 
-        if matches!(cmd.as_str(), "npx" | "pnpx" | "bunx") {
+        if wrappers::PACKAGE_RUNNERS.contains(&cmd.as_str()) {
             return check_package_runner(rest, depth);
         }
 
-        if matches!(cmd.as_str(), "pnpm" | "npm" | "yarn") {
+        if wrappers::PACKAGE_MANAGERS.contains(&cmd.as_str()) {
             let selector_flags: &[&str] = match cmd.as_str() {
                 "pnpm" => &["-C", "--dir", "-F", "--filter", "--prefix"],
                 "npm" => &["-C", "--prefix", "--dir", "-w", "--workspace"],
