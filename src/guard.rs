@@ -345,28 +345,14 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
         }
 
         if matches!(cmd.as_str(), "npx" | "pnpx" | "bunx") {
-            if let Some(pkg_idx) = rest.iter().position(|arg| !arg.starts_with('-'))
-                && is_codex_package_spec(&rest[pkg_idx])
-            {
-                if is_allowed_codex_version_only(&rest[pkg_idx + 1..]) {
-                    return GuardDecision::Allow;
-                }
-                return GuardDecision::Deny(DENY_REASON.to_owned());
-            }
-            return GuardDecision::Allow;
+            return check_package_runner(rest);
         }
 
-        if (cmd == "pnpm" && rest.first().is_some_and(|a| a == "dlx"))
-            || (cmd == "npm" && rest.first().is_some_and(|a| a == "exec"))
-        {
-            if let Some(pkg_idx) = rest[1..].iter().position(|arg| !arg.starts_with('-')) {
-                let abs_idx = 1 + pkg_idx;
-                if is_codex_package_spec(&rest[abs_idx]) {
-                    if is_allowed_codex_version_only(&rest[abs_idx + 1..]) {
-                        return GuardDecision::Allow;
-                    }
-                    return GuardDecision::Deny(DENY_REASON.to_owned());
-                }
+        if matches!(cmd.as_str(), "pnpm" | "npm") {
+            let expected_sub = if cmd == "pnpm" { "dlx" } else { "exec" };
+            let sub_idx = skip_wrapper_flags(rest, 0, &["-C", "--prefix", "--dir"]);
+            if rest.get(sub_idx).is_some_and(|a| a == expected_sub) {
+                return check_package_runner(&rest[sub_idx + 1..]);
             }
             return GuardDecision::Allow;
         }
@@ -379,6 +365,18 @@ fn analyze_tokens(tokens: &[String], depth: usize) -> GuardDecision {
         }
 
         return GuardDecision::Allow;
+    }
+    GuardDecision::Allow
+}
+
+fn check_package_runner(args: &[String]) -> GuardDecision {
+    if let Some(pkg_idx) = args.iter().position(|arg| !arg.starts_with('-'))
+        && is_codex_package_spec(&args[pkg_idx])
+    {
+        if is_allowed_codex_version_only(&args[pkg_idx + 1..]) {
+            return GuardDecision::Allow;
+        }
+        return GuardDecision::Deny(DENY_REASON.to_owned());
     }
     GuardDecision::Allow
 }
