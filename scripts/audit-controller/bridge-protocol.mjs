@@ -171,6 +171,12 @@ export async function collectTurnReport({
   if (totalBytes !== null && (totalBytes < offset || totalBytes > maxBytes)) {
     throw new BridgeProtocolError('invalid_collection_checkpoint', 'saved collection total is invalid');
   }
+  if (totalBytes !== null && offset === totalBytes) {
+    if (offset === 0 || pages < 1 || pages > 100_000) {
+      throw new BridgeProtocolError('invalid_collection_checkpoint', 'saved EOF checkpoint is invalid');
+    }
+    return { sessionId, turn, source: TURN_OUTPUT_SOURCE, text, totalBytes, pages };
+  }
   let source = null;
   while (true) {
     if (pages >= 100_000) {

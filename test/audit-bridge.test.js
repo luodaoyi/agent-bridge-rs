@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -549,6 +550,50 @@ test('structured report requires exact schema, request/snapshot binding and expl
   );
 });
 
+test('a saved EOF checkpoint resumes without a worker query', async () => {
+  const text = '完整报告';
+  const totalBytes = Buffer.byteLength(text);
+  let saved;
+  await assert.rejects(collectTurnReport({
+    sessionId: 'sess-1', turn: 1,
+    requestPage: async () => ({
+      session: 'sess-1', turn: 1, source: 'pi_turn_transcript', offset: 0,
+      text, next_offset: totalBytes, total_bytes: totalBytes, eof: true,
+    }),
+    onPage: (checkpoint) => {
+      saved = checkpoint;
+      throw new Error('interrupted after checkpoint write');
+    },
+  }), /interrupted after checkpoint write/);
+  assert.deepEqual(await collectTurnReport({
+    sessionId: 'sess-1', turn: 1, initial: saved,
+    requestPage: async () => assert.fail('worker must not be queried after EOF'),
+  }), { sessionId: 'sess-1', turn: 1, source: 'pi_turn_transcript', text, totalBytes, pages: 1 });
+});
+
+test('close requires a positive acknowledgment and can be retried', async (t) => {
+  const { root, runtime, controller } = createScenario(t);
+  runtime.onCreate = (session, _options, rt) => {
+    rt.setOutput(session, 1, makeReport({ requestId: 'req-1', snapshotId: 'snap-1' }));
+  };
+  const replies = [
+    { type: 'session', value: {} },
+    { type: 'accepted', value: { accepted: false } },
+    { type: 'accepted', value: {} },
+  ];
+  runtime.handlers.close = () => runtime.raw(runtime.ok(replies.shift()));
+  const result = await controller.executeRequest(baseParams(root));
+  assert.equal(result.adopted, true);
+  assert.equal(result.closed, false);
+  assert.equal((await controller.closeOwnedSession('req-1')).closed, false);
+  assert.equal((await controller.closeOwnedSession('req-1')).closed, false);
+  assert.equal(runtime.sessions.has('sess-1'), true);
+  delete runtime.handlers.close;
+  assert.equal((await controller.closeOwnedSession('req-1')).closed, true);
+  assert.equal((await controller.closeOwnedSession('req-1')).alreadyClosed, true);
+  assert.deepEqual(runtime.closed, ['sess-1']);
+});
+
 test('restricted Pi uses config model without prompt, validates ready ack, sends once, exact turn, and closes only owned session', async (t) => {
   const scenario = createScenario(t);
   const { root, runtime, controller, policyDir } = scenario;
@@ -574,6 +619,9 @@ test('restricted Pi uses config model without prompt, validates ready ack, sends
   assert.equal(createOpts['--cwd'], root);
   assert.match(createOpts['--owner'], /^bridge:policy-req-1-/);
   assert.ok(createOpts['--pi-policy'].startsWith(policyDir));
+  if (process.platform !== 'win32') {
+    assert.equal(statSync(policyDir).mode & 0o077, 0, 'policy directory is private before use');
+  }
   assert.equal(Object.prototype.hasOwnProperty.call(createOpts, '--prompt'), false);
   assert.equal(Object.prototype.hasOwnProperty.call(createOpts, '--sandbox'), false);
 

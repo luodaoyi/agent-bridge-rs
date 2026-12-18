@@ -1,3 +1,5 @@
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { acquireLock } from './store.mjs';
 import { failure } from './bridge-support.mjs';
 
@@ -5,6 +7,8 @@ export function createDriverOps({
   prepareRequest, driveRequest, readState, stateError, sessionOps, requestIdPattern,
 }) {
   function acquireDriver(record) {
+    // The lock helper otherwise creates this directory with the default mode.
+    mkdirSync(dirname(record.policyPath), { recursive: true, mode: 0o700 });
     return acquireLock(`${record.policyPath}.driver.lock`, { timeoutMs: 0 });
   }
 

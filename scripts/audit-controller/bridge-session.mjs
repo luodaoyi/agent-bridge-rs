@@ -1,7 +1,6 @@
 import {
   existsSync,
   lstatSync,
-  mkdirSync,
   readFileSync,
   realpathSync,
   writeFileSync,
@@ -56,7 +55,6 @@ export function createSessionOps({ call, limits, now, sleep, readState, updateSt
     if (isBeneath(record.cwd, policyDir) || policyDir === record.cwd) {
       throw new BridgeProtocolError('policy_inside_replica', 'policy directory must be outside replica');
     }
-    mkdirSync(policyDir, { recursive: true, mode: 0o700 });
     const canonicalPolicyDir = realpathSync(policyDir);
     if (isBeneath(record.cwd, canonicalPolicyDir) || canonicalPolicyDir === record.cwd) {
       throw new BridgeProtocolError('policy_inside_replica', 'policy directory resolves inside replica');
@@ -181,7 +179,9 @@ export function createSessionOps({ call, limits, now, sleep, readState, updateSt
     }
     if (!closeEnv.ok) return { closed: false, reason: closeEnv.error?.code || 'close_failed' };
     const accepted = closeEnv.result.type === 'accepted' ? closeEnv.result.value?.accepted : undefined;
-    if (accepted === false) return { closed: false, reason: 'close_rejected' };
+    if (accepted !== true) {
+      return { closed: false, reason: accepted === false ? 'close_rejected' : 'invalid_close_response' };
+    }
     await updateState((persistState) => {
       const rec = persistState.requests[record.requestId];
       if (rec) {
