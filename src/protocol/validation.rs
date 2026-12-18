@@ -21,13 +21,54 @@ pub(crate) fn encode_frame<T: Serialize>(value: &T) -> Result<Vec<u8>> {
     Ok(frame)
 }
 
+pub(crate) struct DecodeRequestError {
+    pub(crate) request_id: Option<String>,
+    pub(crate) error: anyhow::Error,
+}
+
+#[cfg(test)]
 pub(crate) fn decode_request(frame: &[u8]) -> Result<RequestEnvelope> {
-    let envelope: RequestEnvelope = decode_frame(frame)?;
-    validate_identifier(&envelope.id, "request id")?;
-    if let Some(client_session_id) = envelope.client_session_id.as_deref() {
-        validate_client_session_id(client_session_id)?;
+    decode_request_preserving_id(frame).map_err(|err| err.error)
+}
+
+pub(crate) fn decode_request_preserving_id(
+    frame: &[u8],
+) -> std::result::Result<RequestEnvelope, DecodeRequestError> {
+    let payload = single_frame_payload(frame).map_err(|error| DecodeRequestError {
+        request_id: None,
+        error,
+    })?;
+    let envelope: RequestEnvelope = match serde_json::from_slice(payload) {
+        Ok(envelope) => envelope,
+        Err(error) => {
+            let fallback_id = serde_json::from_slice::<serde_json::Value>(payload)
+                .ok()
+                .and_then(|value| value.get("id").and_then(|v| v.as_str()).map(str::to_owned))
+                .filter(|id| validate_identifier(id, "request id").is_ok());
+            return Err(DecodeRequestError {
+                request_id: fallback_id,
+                error: anyhow::Error::new(error).context("invalid JSON protocol frame"),
+            });
+        }
+    };
+    validate_identifier(&envelope.id, "request id").map_err(|error| DecodeRequestError {
+        request_id: None,
+        error,
+    })?;
+    if let Some(client_session_id) = envelope.client_session_id.as_deref()
+        && let Err(error) = validate_client_session_id(client_session_id)
+    {
+        return Err(DecodeRequestError {
+            request_id: Some(envelope.id),
+            error,
+        });
     }
-    validate_request(&envelope.request)?;
+    if let Err(error) = validate_request(&envelope.request) {
+        return Err(DecodeRequestError {
+            request_id: Some(envelope.id),
+            error,
+        });
+    }
     Ok(envelope)
 }
 
@@ -124,6 +165,7 @@ fn validate_request(request: &Request) -> Result<()> {
         }
         Request::Show { session }
         | Request::Read { session, .. }
+        | Request::Output { session, .. }
         | Request::Send { session, .. }
         | Request::Write { session, .. }
         | Request::Resize { session, .. }
@@ -136,6 +178,16 @@ fn validate_request(request: &Request) -> Result<()> {
                 && (*limit == 0 || *limit > MAX_READ_LIMIT)
             {
                 bail!("read limit must be between 1 and {MAX_READ_LIMIT}");
+            }
+            if let Request::Output { turn, limit, .. } = request {
+                if *turn == Some(0) {
+                    bail!("output turn must be at least 1");
+                }
+                if let Some(limit) = limit
+                    && (*limit == 0 || *limit > MAX_READ_LIMIT)
+                {
+                    bail!("output limit must be between 1 and {MAX_READ_LIMIT}");
+                }
             }
             if let Request::Send { input, .. } = request
                 && input.is_empty()
@@ -199,6 +251,30 @@ fn validate_response_result(result: &ResponseResult) -> Result<()> {
                 .context("read cursor overflowed")?;
             if read.next_cursor != expected_next_cursor {
                 bail!("read next_cursor must equal cursor plus the returned byte count");
+            }
+            if let (Some(requested), Some(dropped)) = (read.requested_cursor, read.dropped_bytes) {
+                let expected_cursor = requested
+                    .checked_add(dropped)
+                    .context("read dropped_bytes overflowed")?;
+                if expected_cursor != read.cursor {
+                    bail!("read requested_cursor plus dropped_bytes must equal cursor");
+                }
+            }
+            Ok(())
+        }
+        ResponseResult::TurnOutput(output) => {
+            validate_identifier(&output.session, "session handle")?;
+            if output.turn == 0 {
+                bail!("output turn must be at least 1");
+            }
+            if output.next_offset < output.offset || output.next_offset > output.total_bytes {
+                bail!("output offsets are out of range");
+            }
+            if output.next_offset - output.offset != output.text.len() as u64 {
+                bail!("output next_offset must equal offset plus the returned byte count");
+            }
+            if output.eof != (output.next_offset == output.total_bytes) {
+                bail!("output eof must match whether next_offset reached total_bytes");
             }
             Ok(())
         }

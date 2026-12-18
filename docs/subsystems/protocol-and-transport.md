@@ -18,7 +18,9 @@
   - `WorkerKind`（`Grok` / `Codex` / `Pi`）：要求 `Request::Create` 与创建态 `terminal` 显式声明。
   - `ClientKind`（`Codex` / `Agy` / `Unknown`）与 `CodexSandboxMode`（`ReadOnly` / `WorkspaceWrite` / `DangerFullAccess`）。
   - `Request::CloseClient`（保留 `close_codex` serde 别名向后兼容）。
-  - `validate_create` 等参数边界校验（禁止为 Grok 传 `--sandbox` / `--dangerously-bypass`）。
+  - `Request::Output` / `TurnOutputResult`：按轮次读取 Pi 纯文本答复（`offset`/`limit` UTF-8 字符边界分页，`limit` 范围为 `1..=65536` 字节）。
+  - `ReadResult`：在 `truncated == true` 时附带 `requested_cursor` 与 `dropped_bytes`（向后兼容可选字段），明确告知因超过 512 KiB 保留窗口而淘汰的字节范围。
+  - `validate_create` 与 `decode_request_preserving_id`：禁止为 Grok 传 `--sandbox` / `--dangerously-bypass`；当请求帧 JSON 与 `id` 合法但参数校验失败时，保留原 `request_id` 返回 `invalid_request` 错误，不再用 `"invalid-request"` 掩盖真实校验原因（同时保留客户端对真正 ID 不匹配的校验）。
 - [src/transport.rs](../../src/transport.rs)：
   - 首次启动和重启都优先使用全局安装目录下的 `bin/agent-bridge`（Windows 为 `agent-bridge.exe`），未安装时使用当前程序。Windows 在宿主允许时脱离 Job，拒绝时会提示运行时仍可能随宿主退出。无需计划任务。
   - `current_client_identity()` / `client_identity_from()`：按 `AGENT_BRIDGE_CLIENT_*` → `CODEX_THREAD_ID`/`CODEX_SESSION_ID` → `ANTIGRAVITY_CONVERSATION_ID`/`ANTIGRAVITY_TRAJECTORY_ID` 优先级推导身份，生成 `codex:<id>`、`agy:<id>` 或 `unknown:<id>` 租约键。

@@ -934,3 +934,200 @@ fn execute_wait_returns_immediately_on_non_timeout_early_server_result() {
         }))
     ));
 }
+
+#[test]
+fn read_validates_limit_bounds_and_supports_help() {
+    for bad in ["0", "65537", "200000"] {
+        let err = parse_args(vec![
+            "read".into(),
+            "--session".into(),
+            "gbt-1".into(),
+            "--cursor".into(),
+            "0".into(),
+            "--limit".into(),
+            bad.into(),
+        ])
+        .err()
+        .expect("out-of-range limit must fail");
+        let msg = format!("{err:#}");
+        assert!(msg.contains("1") && msg.contains("65536"), "{bad}: {msg}");
+    }
+
+    for ok in ["1", "65536"] {
+        let action = parse_args(vec![
+            "read".into(),
+            "--session".into(),
+            "gbt-1".into(),
+            "--cursor".into(),
+            "0".into(),
+            "--limit".into(),
+            ok.into(),
+        ])
+        .unwrap();
+        assert!(matches!(
+            action,
+            Action::Rpc {
+                request: Request::Read {
+                    limit: Some(limit),
+                    ..
+                },
+                ..
+            } if limit.to_string() == ok
+        ));
+    }
+
+    assert!(matches!(
+        parse_args(vec!["read".into(), "--help".into()]).unwrap(),
+        Action::CommandHelp(cmd) if cmd == "read"
+    ));
+    assert!(matches!(
+        parse_args(vec!["output".into(), "--help".into()]).unwrap(),
+        Action::CommandHelp(cmd) if cmd == "output"
+    ));
+}
+
+#[test]
+fn output_command_parses_turn_pagination_and_export_flags() {
+    let latest = parse_args(vec![
+        "output".into(),
+        "--session".into(),
+        "gbt-1".into(),
+        "--turn".into(),
+        "latest".into(),
+        "--offset".into(),
+        "128".into(),
+        "--limit".into(),
+        "65536".into(),
+    ])
+    .unwrap();
+    assert!(matches!(
+        latest,
+        Action::Output(OutputCommandOptions {
+            session,
+            turn: None,
+            offset: Some(128),
+            limit: Some(65536),
+            out_path: None,
+        }) if session == "gbt-1"
+    ));
+
+    let export = parse_args(vec![
+        "output".into(),
+        "--session".into(),
+        "gbt-1".into(),
+        "--turn".into(),
+        "2".into(),
+        "--out".into(),
+        "report.txt".into(),
+    ])
+    .unwrap();
+    assert!(matches!(
+        export,
+        Action::Output(OutputCommandOptions {
+            turn: Some(2),
+            out_path: Some(path),
+            ..
+        }) if path == "report.txt"
+    ));
+
+    assert!(
+        parse_args(vec![
+            "output".into(),
+            "--session".into(),
+            "gbt-1".into(),
+            "--out".into(),
+            "report.txt".into(),
+            "--limit".into(),
+            "1024".into(),
+        ])
+        .is_err()
+    );
+    assert!(
+        parse_args(vec![
+            "output".into(),
+            "--session".into(),
+            "gbt-1".into(),
+            "--turn".into(),
+            "0".into(),
+        ])
+        .is_err()
+    );
+}
+
+#[test]
+fn output_export_assembles_multipage_utf8_report_with_compact_stdout_summary() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let export_path = temp.path().join("pi-report.txt");
+    let mut full_report = String::from("BEGIN-TURN-2\n");
+    for i in 1..=700 {
+        full_report.push_str(&format!(
+            "[{i}] 第2轮审计条目：中文多字节文本与编号完整性回归验证，确保超过64KiB时导出不丢字不乱码。\n"
+        ));
+    }
+    full_report.push_str("END-TURN-2\n");
+    assert!(full_report.len() > 65_536);
+
+    let result = output::execute_output_with(
+        OutputCommandOptions {
+            session: "gbt-pi-87".to_owned(),
+            turn: None,
+            offset: None,
+            limit: None,
+            out_path: Some(export_path.to_string_lossy().into_owned()),
+        },
+        |request| match request {
+            Request::Output {
+                session,
+                turn,
+                offset,
+                limit,
+            } => {
+                assert_eq!(session, "gbt-pi-87");
+                let start = offset.unwrap_or(0) as usize;
+                let max_bytes = limit.unwrap_or(16_384) as usize;
+                let mut end = (start + max_bytes).min(full_report.len());
+                while end > start && !full_report.is_char_boundary(end) {
+                    end -= 1;
+                }
+                if end == start && start < full_report.len() {
+                    end = start + full_report[start..].chars().next().unwrap().len_utf8();
+                }
+                let eof = end == full_report.len();
+                // Simulate concurrent turn=2 resolved on page 1 and locked on subsequent pages.
+                let resolved = turn.unwrap_or(2);
+                assert_eq!(resolved, 2);
+                Ok(ResponseEnvelope::success(
+                    "req-out",
+                    ResponseResult::TurnOutput(crate::protocol::TurnOutputResult {
+                        session,
+                        turn: resolved,
+                        available_turns: vec![1, 2],
+                        source: crate::protocol::TURN_OUTPUT_SOURCE_PI.to_owned(),
+                        offset: start as u64,
+                        next_offset: end as u64,
+                        total_bytes: full_report.len() as u64,
+                        text: full_report[start..end].to_owned(),
+                        eof,
+                    }),
+                ))
+            }
+            other => panic!("unexpected request: {other:?}"),
+        },
+    )
+    .unwrap();
+
+    assert!(result.is_ok());
+    let summary_json = serde_json::to_string(&result).unwrap();
+    assert!(
+        summary_json.len() < 4096,
+        "summary json should stay compact, got {} bytes",
+        summary_json.len()
+    );
+    let written = std::fs::read_to_string(&export_path).unwrap();
+    assert_eq!(written, full_report);
+    assert!(written.starts_with("BEGIN-TURN-2\n"));
+    assert!(written.ends_with("END-TURN-2\n"));
+    for i in 1..=700 {
+        assert!(written.contains(&format!("[{i}] ")), "missing item {i}");
+    }
+}

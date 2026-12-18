@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed `read --limit` validation and IPC error propagation: CLI now validates `--limit` (`1..=65536` bytes) upfront, supports subcommand `--help` (including `read --help` and `output --help`), and the server preserves valid `request_id` on `invalid_request` errors instead of returning `"invalid-request"` and triggering `response id mismatch`; `ReadResult` now includes `requested_cursor` and `dropped_bytes` when `truncated` is true.
+- Added `agent-bridge output` for reliable per-turn plain-text retrieval of Pi long reports (`--turn <n|latest>`, UTF-8 boundary-safe `--offset`/`--limit` pagination, and `--out <path>` full-file export with compact JSON summary), backed by atomic turn transcript capture in `hooks/pi/agent-bridge-pi.mjs` (Issue #87).
+
 ## 0.11.1 - 2026-12-12
 
 - Prevented WebUI focus loss, unexpected auto-fold/auto-expand jumps, and unnecessary full-page re-renders during interactive keyboard mode by freezing `attentionQueue` fold transitions while interactive mode is active, pinning `firstSeenCreatedAtMs` for group ordering, adding structural sharing (`reconcileSessions` / `reconcileGroups`) and `React.memo` on `SubagentCard` / `Terminal`, and preserving/restoring focus across `term.reset()` and `fit()` when the terminal already held focus (Issue #74).

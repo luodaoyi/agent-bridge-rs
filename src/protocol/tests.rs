@@ -400,6 +400,8 @@ mod tests {
                 plain_text: Some("abc".to_owned()),
                 screen: Some("screen snapshot".to_owned()),
                 truncated: false,
+                requested_cursor: None,
+                dropped_bytes: None,
                 eof: false,
             }),
         );
@@ -423,6 +425,8 @@ mod tests {
                     plain_text: None,
                     screen: None,
                     truncated: false,
+                    requested_cursor: None,
+                    dropped_bytes: None,
                     eof: false,
                 }),
             );
@@ -614,6 +618,8 @@ mod tests {
             plain_text: None,
             screen: None,
             truncated: false,
+            requested_cursor: None,
+            dropped_bytes: None,
             eof: false,
         });
         assert!(!delta.reset);
@@ -750,5 +756,77 @@ mod tests {
                 ..
             }))
         ));
+    }
+
+    #[test]
+    fn decode_request_preserving_id_keeps_valid_id_on_validation_error() {
+        let oversized_read = br#"{"id":"req-check-1","request":{"method":"read","params":{"session":"gbt-1","cursor":0,"limit":200000,"wait_ms":500}}}"#;
+        let err = match decode_request_preserving_id(oversized_read) {
+            Ok(_) => panic!("expected oversized read limit to fail"),
+            Err(err) => err,
+        };
+        assert_eq!(err.request_id.as_deref(), Some("req-check-1"));
+        let msg = format!("{:#}", err.error);
+        assert!(msg.contains("1") && msg.contains("65536"), "{msg}");
+
+        let negative_limit = br#"{"id":"req-check-neg","request":{"method":"read","params":{"session":"gbt-1","cursor":0,"limit":-1,"wait_ms":500}}}"#;
+        let err = match decode_request_preserving_id(negative_limit) {
+            Ok(_) => panic!("expected negative read limit to fail"),
+            Err(err) => err,
+        };
+        assert_eq!(err.request_id.as_deref(), Some("req-check-neg"));
+
+        let malformed = br#"{"id":"req-check-2","request":{"method":"unknown""#;
+        let err = match decode_request_preserving_id(malformed) {
+            Ok(_) => panic!("expected malformed JSON to fail"),
+            Err(err) => err,
+        };
+        assert_eq!(err.request_id, None);
+    }
+
+    #[test]
+    fn output_request_and_response_validation_enforces_bounds() {
+        let valid_req = RequestEnvelope {
+            id: "req-out-1".to_owned(),
+            client_kind: None,
+            client_session_id: None,
+            request: Request::Output {
+                session: "gbt-1".to_owned(),
+                turn: Some(1),
+                offset: Some(0),
+                limit: Some(MAX_READ_LIMIT),
+            },
+        };
+        assert!(decode_request(&encode_frame(&valid_req).unwrap()).is_ok());
+
+        let bad_turn = RequestEnvelope {
+            id: "req-out-bad-turn".to_owned(),
+            client_kind: None,
+            client_session_id: None,
+            request: Request::Output {
+                session: "gbt-1".to_owned(),
+                turn: Some(0),
+                offset: None,
+                limit: None,
+            },
+        };
+        let err = decode_request_preserving_id(&encode_frame(&bad_turn).unwrap()).unwrap_err();
+        assert_eq!(err.request_id.as_deref(), Some("req-out-bad-turn"));
+
+        for bad_limit in [Some(0), Some(MAX_READ_LIMIT + 1)] {
+            let bad = RequestEnvelope {
+                id: "req-out-bad-limit".to_owned(),
+                client_kind: None,
+                client_session_id: None,
+                request: Request::Output {
+                    session: "gbt-1".to_owned(),
+                    turn: None,
+                    offset: None,
+                    limit: bad_limit,
+                },
+            };
+            let err = decode_request_preserving_id(&encode_frame(&bad).unwrap()).unwrap_err();
+            assert_eq!(err.request_id.as_deref(), Some("req-out-bad-limit"));
+        }
     }
 }

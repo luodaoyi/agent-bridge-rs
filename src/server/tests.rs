@@ -1290,3 +1290,126 @@ fn terminal_resize_does_not_refresh_expired_client_lease_while_terminal_input_do
         ClientLeaseState::Connected
     );
 }
+
+#[test]
+fn ipc_preserves_request_id_on_oversized_read_limit_while_keeping_mismatch_guard() {
+    let raw_request = br#"{"id":"req-oversize-9","request":{"method":"read","params":{"session":"gbt-1","cursor":0,"limit":200000,"wait_ms":500}}}"#;
+    let err = crate::protocol::decode_request_preserving_id(raw_request).unwrap_err();
+    let response = crate::protocol::ResponseEnvelope::failure(
+        err.request_id.as_deref().unwrap_or("invalid-request"),
+        "invalid_request",
+        format!("{:#}", err.error),
+    );
+    assert_eq!(response.id, "req-oversize-9");
+    assert!(!response.ok);
+    let error = response.error.as_ref().unwrap();
+    assert_eq!(error.code, "invalid_request");
+    assert!(error.message.contains("1") && error.message.contains("65536"));
+
+    let encoded = crate::protocol::encode_frame(&response).unwrap();
+    let decoded = crate::protocol::decode_response(&encoded).unwrap();
+    assert_eq!(decoded.id, "req-oversize-9");
+    assert_ne!(decoded.id, "req-other");
+}
+
+#[test]
+fn ipc_dispatch_rejects_output_for_missing_session_without_faking_screen_as_full_reply() {
+    let state = RuntimeState {
+        host: crate::session::SessionHost::new(crate::session::OrphanPolicy {
+            lease_ms: 120_000,
+            grace_ms: 600_000,
+        }),
+        instance_id: "test-instance".to_owned(),
+        started_at_ms: 0,
+        stopping: std::sync::atomic::AtomicBool::new(false),
+        restart: std::sync::atomic::AtomicBool::new(false),
+        web_url: None,
+        hook_token: String::new(),
+        version_checker: Arc::new(VersionChecker::new()),
+        web_connections: std::sync::atomic::AtomicUsize::new(0),
+        ipc_connections: std::sync::atomic::AtomicUsize::new(0),
+    };
+    let err = ipc::dispatch(
+        &state,
+        crate::protocol::Request::Output {
+            session: "missing-session".to_owned(),
+            turn: None,
+            offset: None,
+            limit: None,
+        },
+        None,
+        None,
+    )
+    .unwrap_err();
+    assert!(format!("{err:#}").contains("session not found: missing-session"));
+}
+
+#[test]
+fn ipc_dispatch_retrieves_multipage_pi_turn_output_cleanly_despite_ansi_redraw_noise() {
+    let turns_temp = tempfile::TempDir::new().unwrap();
+    let mut turn1 = String::from("BEGIN-TURN-1\n");
+    for i in 1..=700 {
+        turn1.push_str(&format!(
+            "[{i}] 第1轮审计条目：中文报告内容校验，确保超过64KiB且存在ANSI重绘时完整无损。\n"
+        ));
+    }
+    turn1.push_str("END-TURN-1\n");
+    assert!(turn1.len() > 65_536);
+    std::fs::write(turns_temp.path().join("turn-1.txt"), &turn1).unwrap();
+
+    let host = crate::session::SessionHost::new(crate::session::OrphanPolicy {
+        lease_ms: 120_000,
+        grace_ms: 600_000,
+    });
+    host.insert_test_pi_session_with_turns_dir(
+        "gbt-pi-e2e",
+        turns_temp.path().to_path_buf(),
+        b"\x1b[2J\x1b[H\x1b[32mANSI REDRAW NOISE\x1b[0m\r\n",
+    );
+
+    let state = RuntimeState {
+        host,
+        instance_id: "test-instance".to_owned(),
+        started_at_ms: 0,
+        stopping: std::sync::atomic::AtomicBool::new(false),
+        restart: std::sync::atomic::AtomicBool::new(false),
+        web_url: None,
+        hook_token: String::new(),
+        version_checker: Arc::new(VersionChecker::new()),
+        web_connections: std::sync::atomic::AtomicUsize::new(0),
+        ipc_connections: std::sync::atomic::AtomicUsize::new(0),
+    };
+
+    let mut assembled = String::new();
+    let mut offset = 0_u64;
+    loop {
+        let (result, stop) = ipc::dispatch(
+            &state,
+            crate::protocol::Request::Output {
+                session: "gbt-pi-e2e".to_owned(),
+                turn: None,
+                offset: Some(offset),
+                limit: Some(16_384),
+            },
+            None,
+            None,
+        )
+        .unwrap();
+        assert!(!stop);
+        let crate::protocol::ResponseResult::TurnOutput(page) = result else {
+            panic!("expected TurnOutput");
+        };
+        assert_eq!(page.turn, 1);
+        assert_eq!(page.available_turns, vec![1]);
+        assembled.push_str(&page.text);
+        offset = page.next_offset;
+        if page.eof {
+            break;
+        }
+    }
+    assert_eq!(assembled, turn1);
+    assert!(!assembled.contains("\x1b["));
+    for i in 1..=700 {
+        assert!(assembled.contains(&format!("[{i}] ")), "missing item {i}");
+    }
+}

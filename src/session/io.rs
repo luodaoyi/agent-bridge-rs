@@ -81,6 +81,7 @@ impl Session {
             }
         }
         let next_cursor = actual_cursor + output.len() as u64;
+        let truncated = cursor < oldest_cursor;
         Ok(ReadResult {
             session: inner.session.clone(),
             cursor: actual_cursor,
@@ -88,7 +89,9 @@ impl Session {
             data_base64: BASE64.encode(&output),
             plain_text: None,
             screen: Some(inner.parser.screen().contents()),
-            truncated: cursor < oldest_cursor,
+            truncated,
+            requested_cursor: truncated.then_some(cursor),
+            dropped_bytes: truncated.then_some(actual_cursor.saturating_sub(cursor)),
             eof: phase_is_terminal(inner.phase),
         })
     }

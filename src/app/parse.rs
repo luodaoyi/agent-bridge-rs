@@ -10,12 +10,12 @@ use anyhow::{Context, Result, bail};
 use crate::{
     hooks::HooksTarget,
     install::InstallTarget,
-    protocol::{CodexSandboxMode, Request, WaitCondition, WorkerKind},
+    protocol::{CodexSandboxMode, MAX_READ_LIMIT, Request, WaitCondition, WorkerKind},
 };
 
 use super::{
     Action, DoctorTarget, HooksAction, TerminalOptions, WaitTimeoutPolicy,
-    wait::DEFAULT_STALL_TIMEOUT_MS,
+    output::OutputCommandOptions, wait::DEFAULT_STALL_TIMEOUT_MS,
 };
 
 pub(super) fn parse_args(arguments: Vec<OsString>) -> Result<Action> {
@@ -27,6 +27,16 @@ pub(super) fn parse_args(arguments: Vec<OsString>) -> Result<Action> {
             Ok(Action::Help)
         };
     };
+    if !matches!(
+        command,
+        "__hook" | "__server" | "__windows-job-child" | "help" | "--help" | "-h"
+    ) && arguments
+        .iter()
+        .skip(1)
+        .any(|arg| arg.to_str().is_some_and(|s| s == "--help" || s == "-h"))
+    {
+        return Ok(Action::CommandHelp(command.to_owned()));
+    }
     match command {
         "__hook" => parse_internal_hook(&arguments[1..]),
         "__server" => {
@@ -65,6 +75,7 @@ pub(super) fn parse_args(arguments: Vec<OsString>) -> Result<Action> {
             )
         }
         "read" => parse_read(&arguments[1..]),
+        "output" => parse_output(&arguments[1..]),
         "send" => parse_send(&arguments[1..]),
         "write" => parse_write(&arguments[1..]),
         "resize" => parse_resize(&arguments[1..]),
@@ -300,15 +311,59 @@ fn parse_read(arguments: &[OsString]) -> Result<Action> {
         arguments,
         &["--session", "--cursor", "--limit", "--wait-ms"],
     )?;
+    let limit = parse_number::<u32>(&options, "--limit")?;
+    if let Some(limit) = limit
+        && (limit == 0 || limit > MAX_READ_LIMIT)
+    {
+        bail!("invalid value for --limit: {limit}; must be between 1 and {MAX_READ_LIMIT} (bytes)");
+    }
     rpc(
         Request::Read {
             session: required(&options, "--session")?.to_owned(),
             cursor: parse_number(&options, "--cursor")?,
-            limit: parse_number(&options, "--limit")?,
+            limit,
             wait_ms: parse_number(&options, "--wait-ms")?,
         },
         true,
     )
+}
+
+fn parse_output(arguments: &[OsString]) -> Result<Action> {
+    let options = parse_options(
+        arguments,
+        &["--session", "--turn", "--offset", "--limit", "--out"],
+    )?;
+    let turn = match options.get("--turn") {
+        Some(value) if value.eq_ignore_ascii_case("latest") => None,
+        Some(value) => {
+            let parsed: u32 = value
+                .parse()
+                .map_err(|error| anyhow::anyhow!("invalid value for --turn: {value}: {error}"))?;
+            if parsed == 0 {
+                bail!("invalid value for --turn: 0; must be at least 1 or 'latest'");
+            }
+            Some(parsed)
+        }
+        None => None,
+    };
+    let offset = parse_number::<u64>(&options, "--offset")?;
+    let limit = parse_number::<u32>(&options, "--limit")?;
+    if let Some(limit) = limit
+        && (limit == 0 || limit > MAX_READ_LIMIT)
+    {
+        bail!("invalid value for --limit: {limit}; must be between 1 and {MAX_READ_LIMIT} (bytes)");
+    }
+    let out_path = options.get("--out").cloned();
+    if out_path.is_some() && (offset.is_some() || limit.is_some()) {
+        bail!("--out cannot be combined with --offset or --limit");
+    }
+    Ok(Action::Output(OutputCommandOptions {
+        session: required(&options, "--session")?.to_owned(),
+        turn,
+        offset,
+        limit,
+        out_path,
+    }))
 }
 
 fn parse_send(arguments: &[OsString]) -> Result<Action> {

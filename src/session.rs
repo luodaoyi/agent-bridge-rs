@@ -4,6 +4,7 @@ mod registry;
 mod snapshot;
 mod state;
 mod termination;
+mod turns;
 mod web_events;
 
 #[cfg(test)]
@@ -117,6 +118,7 @@ struct LaunchConfig {
     client_lease: Option<Arc<AtomicU64>>,
     orphan_policy: OrphanPolicy,
     pi_extension_path: Option<PathBuf>,
+    pi_turns_dir: Option<PathBuf>,
 }
 
 /// One item handed to the writer thread. `budget` is the number of admission
@@ -164,6 +166,7 @@ struct Session {
     shutdown: AtomicBool,
     cleanup_claimed: AtomicBool,
     cleanup_committed: AtomicBool,
+    turns_dir: Option<PathBuf>,
 }
 
 /// Outcome of one close attempt. `Timeout` and `Failed` retain process and PTY
@@ -244,59 +247,6 @@ struct TitleCallbacks {
 }
 
 impl Session {
-    fn worker(&self) -> WorkerKind {
-        self.inner
-            .lock()
-            .map(|inner| inner.worker)
-            .unwrap_or(WorkerKind::Grok)
-    }
-
-    fn created_at_ms(&self) -> Result<u64> {
-        Ok(self
-            .inner
-            .lock()
-            .map_err(|_| anyhow::anyhow!("session state lock was poisoned"))?
-            .created_at_ms)
-    }
-
-    fn is_active_codex_matching_cwd(&self, expected_cwd: &Path) -> bool {
-        let Ok(inner) = self.inner.lock() else {
-            return false;
-        };
-        inner.worker == WorkerKind::Codex
-            && phase_is_active(inner.phase)
-            && normalize_platform_path(PathBuf::from(&inner.cwd)) == expected_cwd
-    }
-
-    fn has_owner(&self, owner: &str) -> Result<bool> {
-        Ok(self
-            .inner
-            .lock()
-            .map_err(|_| anyhow::anyhow!("session state lock was poisoned"))?
-            .owner
-            .as_deref()
-            == Some(owner))
-    }
-
-    fn has_client(&self, client_session_id: &str) -> Result<bool> {
-        Ok(self
-            .inner
-            .lock()
-            .map_err(|_| anyhow::anyhow!("session state lock was poisoned"))?
-            .client_session_id
-            .as_deref()
-            == Some(client_session_id))
-    }
-
-    fn client_session_id(&self) -> Result<Option<String>> {
-        Ok(self
-            .inner
-            .lock()
-            .map_err(|_| anyhow::anyhow!("session state lock was poisoned"))?
-            .client_session_id
-            .clone())
-    }
-
     fn spawn(
         handle: String,
         provider_session_id: &str,
@@ -331,7 +281,7 @@ impl Session {
             .take_writer()
             .context("failed to take the PTY writer")?;
         #[cfg(not(windows))]
-        let command = worker::build_worker_command(
+        let mut command = worker::build_worker_command(
             config.worker,
             &config.bin,
             &config.cwd,
@@ -343,6 +293,10 @@ impl Session {
             provider_session_id,
             state_dir.as_deref(),
         );
+        #[cfg(not(windows))]
+        if let Some(dir) = config.pi_turns_dir.as_deref() {
+            command.env("AGENT_BRIDGE_TURNS_DIR", dir.as_os_str());
+        }
         #[cfg(windows)]
         let (command, launch_gate, scope_job) =
             build_windows_launcher_command(&config, provider_session_id, state_dir.as_deref())?;
@@ -411,6 +365,7 @@ impl Session {
             shutdown: AtomicBool::new(false),
             cleanup_claimed: AtomicBool::new(false),
             cleanup_committed: AtomicBool::new(false),
+            turns_dir: config.pi_turns_dir,
         });
 
         // Writer first so ConPTY inherit-cursor CSI 6n replies are not lost if

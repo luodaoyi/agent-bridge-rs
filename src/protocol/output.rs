@@ -1,0 +1,32 @@
+use serde::{Deserialize, Serialize};
+
+pub(crate) const DEFAULT_OUTPUT_LIMIT: u32 = 16_384;
+pub(crate) const TURN_OUTPUT_SOURCE_PI: &str = "pi_turn_transcript";
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TurnOutputResult {
+    pub(crate) session: String,
+    pub(crate) turn: u32,
+    pub(crate) available_turns: Vec<u32>,
+    pub(crate) source: String,
+    pub(crate) offset: u64,
+    pub(crate) next_offset: u64,
+    pub(crate) total_bytes: u64,
+    pub(crate) text: String,
+    pub(crate) eof: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TurnOutputExportResult {
+    pub(crate) session: String,
+    pub(crate) turn: u32,
+    pub(crate) available_turns: Vec<u32>,
+    pub(crate) source: String,
+    pub(crate) path: String,
+    pub(crate) total_bytes: u64,
+    pub(crate) truncated: bool,
+    pub(crate) head_preview: String,
+    pub(crate) tail_preview: String,
+}

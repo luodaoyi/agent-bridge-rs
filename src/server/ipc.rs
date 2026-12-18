@@ -6,7 +6,10 @@ use interprocess::local_socket::{Stream, prelude::*};
 #[cfg(windows)]
 use crate::transport::RemapNowaitEmptyRead;
 use crate::{
-    protocol::{Request, ResponseEnvelope, ResponseResult, decode_request, decode_write_data},
+    protocol::{
+        DEFAULT_OUTPUT_LIMIT, Request, ResponseEnvelope, ResponseResult,
+        decode_request_preserving_id, decode_write_data,
+    },
     transport::{IPC_FRAME_READ_DEADLINE, read_frame, write_response},
 };
 
@@ -37,13 +40,13 @@ pub(super) fn handle_connection(stream: Stream, state: Arc<RuntimeState>) {
             return;
         }
     };
-    let envelope = match decode_request(&frame) {
+    let envelope = match decode_request_preserving_id(&frame) {
         Ok(envelope) => envelope,
-        Err(error) => {
+        Err(err) => {
             let response = ResponseEnvelope::failure(
-                "invalid-request",
+                err.request_id.as_deref().unwrap_or("invalid-request"),
                 "invalid_request",
-                format!("{error:#}"),
+                format!("{:#}", err.error),
             );
             let _ = write_response(connection.get_mut(), &response);
             return;
@@ -94,7 +97,7 @@ pub(super) fn handle_connection(stream: Stream, state: Arc<RuntimeState>) {
     }
 }
 
-fn dispatch(
+pub(super) fn dispatch(
     state: &RuntimeState,
     request: Request,
     client_kind: Option<crate::protocol::ClientKind>,
@@ -161,6 +164,17 @@ fn dispatch(
             cursor.unwrap_or(0),
             limit.unwrap_or(4096) as usize,
             wait_ms.unwrap_or(0),
+        )?),
+        Request::Output {
+            session,
+            turn,
+            offset,
+            limit,
+        } => ResponseResult::TurnOutput(state.host.read_turn_output(
+            &session,
+            turn,
+            offset.unwrap_or(0),
+            limit.unwrap_or(DEFAULT_OUTPUT_LIMIT) as usize,
         )?),
         Request::Send { session, input } => {
             ResponseResult::Session(Box::new(state.host.send(&session, input)?))

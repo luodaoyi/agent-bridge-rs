@@ -26,8 +26,10 @@ Invoke `agent-bridge` directly from `PATH` (or from `AGENT_BRIDGE_HOME/bin/agent
    `wait` defaults to a **300s progress-based stall timeout** (or pass `--no-timeout` for unbounded waits):
    ```text
    agent-bridge wait --session <session> --for tui-idle
-   agent-bridge read --session <session> --cursor 0 --limit 4096 --wait-ms 5000
+   agent-bridge output --session <session> --turn latest --out ./pi-report.txt
    ```
+   - `show` only captures the current terminal viewport; use `agent-bridge output --session <session> --turn latest --out <path>` (or paginated `--offset` / `--limit`) to retrieve full, ANSI-free turn transcripts without hitting host stdout preview truncation.
+   - Use `agent-bridge read --session <session> --cursor 0 --limit 65536 --wait-ms 500` only when inspecting raw PTY byte streams (limit range `1..=65536` bytes; server retains the latest 512 KiB).
    - Handle `blocked_reason` (`pi-trust-prompt` or `ui_prompt_start` waiting state), `stalled`, and `runtime_restarted` by inspecting `show` and replying with `send --text`.
    - Independently inspect `git status` / `git diff` and re-run required checks yourself.
 4. **Challenge & Close**:

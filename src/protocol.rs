@@ -7,13 +7,20 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 
+mod output;
 mod validation;
 
+pub(crate) use output::{
+    DEFAULT_OUTPUT_LIMIT, TURN_OUTPUT_SOURCE_PI, TurnOutputExportResult, TurnOutputResult,
+};
+#[cfg(test)]
+pub(crate) use validation::decode_request;
 #[allow(unused_imports)]
 pub(crate) use validation::validate_provider_session_id;
 pub(crate) use validation::{
-    decode_request, decode_response, decode_write_data, encode_frame, validate_client_session_id,
-    validate_hook_request, validate_owner, validate_session_handle, validate_terminal_size,
+    decode_request_preserving_id, decode_response, decode_write_data, encode_frame,
+    validate_client_session_id, validate_hook_request, validate_owner, validate_session_handle,
+    validate_terminal_size,
 };
 
 #[cfg(test)]
@@ -28,7 +35,7 @@ const PROVIDER_SESSION_ID_BYTES: usize = 36;
 const MAX_HOOK_CWD_BYTES: usize = 4096;
 const MAX_HOOK_SHORT_TEXT_BYTES: usize = 128;
 const MAX_HOOK_MESSAGE_BYTES: usize = 1024;
-const MAX_READ_LIMIT: u32 = 65_536;
+pub(crate) const MAX_READ_LIMIT: u32 = 65_536;
 const MIN_TERMINAL_COLS: u16 = 20;
 const MAX_TERMINAL_COLS: u16 = 500;
 const MIN_TERMINAL_ROWS: u16 = 5;
@@ -204,6 +211,12 @@ pub(crate) enum Request {
         limit: Option<u32>,
         wait_ms: Option<u64>,
     },
+    Output {
+        session: String,
+        turn: Option<u32>,
+        offset: Option<u64>,
+        limit: Option<u32>,
+    },
     Send {
         session: String,
         input: String,
@@ -332,6 +345,7 @@ pub(crate) enum ResponseResult {
     Session(Box<SessionState>),
     Sessions { sessions: Vec<SessionState> },
     Read(ReadResult),
+    TurnOutput(TurnOutputResult),
     Wait(WaitResult),
     CloseGroup(CloseGroupResult),
     Accepted { accepted: bool },
@@ -477,6 +491,10 @@ pub(crate) struct ReadResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) screen: Option<String>,
     pub(crate) truncated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) requested_cursor: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) dropped_bytes: Option<u64>,
     pub(crate) eof: bool,
 }
 

@@ -281,6 +281,7 @@ fn test_session_with_revision(phase: SessionPhase, host_revision: Arc<HostRevisi
         shutdown: AtomicBool::new(false),
         cleanup_claimed: AtomicBool::new(false),
         cleanup_committed: AtomicBool::new(false),
+        turns_dir: None,
     }
 }
 
@@ -595,6 +596,7 @@ fn builds_only_interactive_grok_arguments() {
             grace_ms: 600_000,
         },
         pi_extension_path: None,
+        pi_turns_dir: None,
     };
     let grok_home = PathBuf::from(r"C:\repo\.grok-state");
     let command = worker::build_worker_command(
@@ -654,6 +656,7 @@ fn builds_gated_windows_launcher_before_the_worker_command() {
             grace_ms: 600_000,
         },
         pi_extension_path: None,
+        pi_turns_dir: None,
     };
     let grok_home = PathBuf::from(r"C:\repo\.grok-state");
     let (command, gate, job) =
@@ -3486,4 +3489,101 @@ fn progress_revision_advances_on_output_phase_change_and_hook_events() {
         })
         .unwrap();
     assert_eq!(session.state().unwrap().progress_revision, 4);
+}
+
+#[test]
+fn read_reports_dropped_bytes_when_cursor_predates_retained_window() {
+    let session = test_session(SessionPhase::Running);
+    let chunk = vec![b'x'; 128 * 1024];
+    for _ in 0..5 {
+        session.append_output(chunk.clone());
+    }
+    let page = session.read(0, 4096, 0).unwrap();
+    assert!(page.truncated);
+    assert!(page.cursor > 0);
+    assert_eq!(page.requested_cursor, Some(0));
+    assert_eq!(page.dropped_bytes, Some(page.cursor));
+
+    let next = session.read(page.next_cursor, 4096, 0).unwrap();
+    assert!(!next.truncated);
+    assert_eq!(next.requested_cursor, None);
+    assert_eq!(next.dropped_bytes, None);
+}
+
+#[test]
+fn turns_read_paginates_utf8_safely_across_multiple_turns() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let dir = temp.path();
+    let turn1 =
+        "第一轮开始\n".to_owned() + &"中文报告内容1234567890\n".repeat(3000) + "第一轮结束\n";
+    let turn2 = "第二轮开始\n".to_owned() + &"第二轮审计详情\n".repeat(100) + "第二轮结束\n";
+    fs::write(dir.join("turn-1.txt"), &turn1).unwrap();
+    fs::write(dir.join("turn-2.txt"), &turn2).unwrap();
+
+    // Small limit (1 byte) landing on a 3-byte Chinese character fails cleanly without exceeding limit.
+    let too_small = turns::read_turn_output_from_dir(dir, "gbt-pi", Some(1), 0, 1).unwrap_err();
+    assert!(format!("{too_small:#}").contains("smaller than the next UTF-8 character"));
+
+    // Limit = 4 bytes splits inside multi-byte Chinese without exceeding 4 bytes per page.
+    let first_page = turns::read_turn_output_from_dir(dir, "gbt-pi", Some(1), 0, 4).unwrap();
+    assert_eq!(first_page.turn, 1);
+    assert_eq!(first_page.available_turns, vec![1, 2]);
+    assert_eq!(first_page.text, "第");
+    assert!(first_page.text.len() <= 4);
+    assert!(!first_page.eof);
+
+    let mut collected = first_page.text;
+    let mut offset = first_page.next_offset;
+    loop {
+        let page =
+            turns::read_turn_output_from_dir(dir, "gbt-pi", Some(1), offset, 16_384).unwrap();
+        collected.push_str(&page.text);
+        offset = page.next_offset;
+        if page.eof {
+            break;
+        }
+    }
+    assert_eq!(collected, turn1);
+
+    let latest = turns::read_turn_output_from_dir(dir, "gbt-pi", None, 0, 65_536).unwrap();
+    assert_eq!(latest.turn, 2);
+    assert_eq!(latest.text, turn2);
+    assert!(latest.eof);
+
+    let missing_turn =
+        turns::read_turn_output_from_dir(dir, "gbt-pi", Some(3), 0, 1024).unwrap_err();
+    assert!(format!("{missing_turn:#}").contains("available turns: [1, 2]"));
+}
+
+#[test]
+fn non_pi_session_rejects_structured_turn_output_with_clear_message() {
+    let session = test_session(SessionPhase::Idle);
+    let err = session.read_turn_output(None, 0, 4096).unwrap_err();
+    let msg = format!("{err:#}");
+    assert!(msg.contains("only available for pi sessions"), "{msg}");
+    assert!(msg.contains("read"), "{msg}");
+}
+
+impl SessionHost {
+    pub(crate) fn insert_test_pi_session_with_turns_dir(
+        &self,
+        handle: &str,
+        turns_dir: PathBuf,
+        pty_noise: &[u8],
+    ) {
+        let mut session = test_session(SessionPhase::Idle);
+        {
+            let mut inner = session.inner.lock().unwrap();
+            inner.session = handle.to_owned();
+            inner.worker = WorkerKind::Pi;
+        }
+        session.turns_dir = Some(turns_dir);
+        let session = Arc::new(session);
+        session.append_output(pty_noise.to_vec());
+        self.registry
+            .lock()
+            .unwrap()
+            .sessions
+            .insert(handle.to_owned(), session);
+    }
 }

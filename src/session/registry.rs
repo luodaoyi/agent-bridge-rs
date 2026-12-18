@@ -315,7 +315,12 @@ impl SessionHost {
         {
             bail!("generated a duplicate provider session ID");
         }
-        let session = Session::spawn(
+        let pi_turns_dir = if worker == WorkerKind::Pi {
+            Some(turns::create_session_turns_dir(&provider_session_id)?)
+        } else {
+            None
+        };
+        let session = match Session::spawn(
             handle.clone(),
             &provider_session_id,
             LaunchConfig {
@@ -333,9 +338,18 @@ impl SessionHost {
                 client_lease,
                 orphan_policy: self.orphan_policy,
                 pi_extension_path,
+                pi_turns_dir: pi_turns_dir.clone(),
             },
             Arc::clone(&self.revision),
-        )?;
+        ) {
+            Ok(session) => session,
+            Err(error) => {
+                if let Some(dir) = pi_turns_dir {
+                    let _ = std::fs::remove_dir_all(dir);
+                }
+                return Err(error);
+            }
+        };
         let state = session.state()?;
         registry.sessions.insert(handle.clone(), session);
         registry
@@ -372,6 +386,16 @@ impl SessionHost {
         wait_ms: u64,
     ) -> Result<ReadResult> {
         self.get(handle)?.read(cursor, limit, wait_ms)
+    }
+
+    pub(crate) fn read_turn_output(
+        &self,
+        handle: &str,
+        turn: Option<u32>,
+        offset: u64,
+        limit: usize,
+    ) -> Result<crate::protocol::TurnOutputResult> {
+        self.get(handle)?.read_turn_output(turn, offset, limit)
     }
 
     pub(crate) fn send(&self, handle: &str, input: String) -> Result<SessionState> {
