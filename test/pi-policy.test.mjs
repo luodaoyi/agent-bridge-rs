@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync, linkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync, linkSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import restrictedTools, { loadPolicy, operate } from '../hooks/pi-policy.mjs';
@@ -58,7 +58,9 @@ test('symlink, directory junction and hard link cannot escape or overwrite prote
 });
 
 test('extension keeps all tools blocked before policy loads and allowlists read-only tools after initialization', async t => {
-  const { file, root } = fixture(t, 'auditor');
+  const { file, root, dir } = fixture(t, 'auditor');
+  const alias = join(dir, 'replica-alias');
+  symlinkSync(root, alias, process.platform === 'win32' ? 'junction' : 'dir');
   const events = {}, tools = {};
   let active;
   restrictedTools({ registerFlag() {}, getFlag: () => file, registerTool: tool => tools[tool.name] = tool, on: (event, fn) => events[event] = fn, setActiveTools: names => active = names });
@@ -66,7 +68,7 @@ test('extension keeps all tools blocked before policy loads and allowlists read-
   const previousSession = process.env.AGENT_BRIDGE_SESSION_ID;
   process.env.AGENT_BRIDGE_SESSION_ID = 'session-ack-test';
   try {
-    events.session_start({}, { cwd: root });
+    events.session_start({}, { cwd: alias });
   } finally {
     if (previousSession === undefined) delete process.env.AGENT_BRIDGE_SESSION_ID;
     else process.env.AGENT_BRIDGE_SESSION_ID = previousSession;
@@ -75,7 +77,7 @@ test('extension keeps all tools blocked before policy loads and allowlists read-
   assert.equal(ready.version, 1);
   assert.equal(ready.session, 'session-ack-test');
   assert.equal(ready.role, 'auditor');
-  assert.equal(ready.root, root);
+  assert.equal(ready.root, realpathSync(root));
   assert.deepEqual(active, ['audit_read', 'audit_list']);
   for (const toolName of ['bash', 'powershell', 'write', 'audit_write', 'subagent', 'mcp__anything']) assert.equal(events.tool_call({ toolName }).block, true);
   assert.equal(events.tool_call({ toolName: 'audit_read' }), undefined);
