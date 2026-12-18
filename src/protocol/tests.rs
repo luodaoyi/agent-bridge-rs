@@ -10,6 +10,8 @@ mod tests {
             message: None,
             notification_type: None,
             level: None,
+            progress_kind: None,
+            tool_call_id: None,
         }
     }
 
@@ -101,6 +103,8 @@ mod tests {
                 message: Some("需要用户确认".to_owned()),
                 notification_type: Some("permission_prompt".to_owned()),
                 level: Some("info".to_owned()),
+                progress_kind: None,
+                tool_call_id: None,
             },
         );
 
@@ -278,6 +282,8 @@ mod tests {
             message: Some("m".repeat(MAX_HOOK_MESSAGE_BYTES)),
             notification_type: Some("n".repeat(MAX_HOOK_SHORT_TEXT_BYTES)),
             level: Some("l".repeat(MAX_HOOK_SHORT_TEXT_BYTES)),
+            progress_kind: Some(ProgressKind::ToolStarted),
+            tool_call_id: Some("call-1".to_owned()),
         };
         let request = hook_request(valid_provider_session_id(), maximum);
         assert!(decode_request(&encode_frame(&request).unwrap()).is_ok());
@@ -533,6 +539,8 @@ mod tests {
                 screen_ansi_base64: BASE64.encode(b"screen"),
                 last_cursor: 12,
                 progress_revision: 0,
+                last_progress_kind: None,
+                last_progress_at_ms: None,
                 last_output_at_ms: Some(15),
                 created_at_ms: 20,
                 updated_at_ms: 10,
@@ -560,9 +568,36 @@ mod tests {
                 phase: SessionPhase::Idle,
                 exit_code: None,
                 blocked_reason: None,
+                wait_reason: None,
+                last_progress_kind: None,
+                since_last_progress_ms: None,
+                tool_name: None,
+                activity: None,
             }),
         );
         assert!(decode_response(&encode_frame(&invalid_wait).unwrap()).is_err());
+
+        let stalled_without_timeout = ResponseEnvelope::success(
+            "r3",
+            ResponseResult::Wait(WaitResult {
+                session: "session-1".to_owned(),
+                condition: WaitCondition::TuiIdle,
+                satisfied: false,
+                timed_out: false,
+                stalled: true,
+                progress_revision: 0,
+                runtime_restarted: None,
+                phase: SessionPhase::Running,
+                exit_code: None,
+                blocked_reason: None,
+                wait_reason: Some(WaitReason::Stalled),
+                last_progress_kind: None,
+                since_last_progress_ms: None,
+                tool_name: None,
+                activity: None,
+            }),
+        );
+        assert!(decode_response(&encode_frame(&stalled_without_timeout).unwrap()).is_err());
     }
 
     #[test]
@@ -593,6 +628,8 @@ mod tests {
             screen_ansi_base64: BASE64.encode(b"ansi"),
             last_cursor: 7,
             progress_revision: 0,
+            last_progress_kind: None,
+            last_progress_at_ms: None,
             last_output_at_ms: None,
             created_at_ms: 1,
             updated_at_ms: 1,
@@ -697,6 +734,11 @@ mod tests {
                 phase: SessionPhase::Running,
                 exit_code: None,
                 blocked_reason: None,
+                wait_reason: Some(WaitReason::ToolSilent),
+                last_progress_kind: Some(ProgressKind::ToolStarted),
+                since_last_progress_ms: Some(5000),
+                tool_name: Some("bash".to_owned()),
+                activity: Some(HookActivity::Working),
             }),
         );
         let encoded = encode_frame(&envelope).unwrap();

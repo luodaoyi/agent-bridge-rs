@@ -1,10 +1,13 @@
-use crate::protocol::{HookEvent, HookEventKind, SessionPhase, WorkerKind};
+use crate::protocol::{HookEvent, HookEventKind, ProgressKind, SessionPhase, WorkerKind};
 
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum HookEffect {
     Reset,
     Working {
         tool_name: Option<String>,
+    },
+    Progress {
+        kind: ProgressKind,
     },
     Waiting {
         tool_name: Option<String>,
@@ -135,6 +138,9 @@ pub(crate) fn hook_effect(event: &HookEvent) -> HookEffect {
         | HookEventKind::SessionEnd
         | HookEventKind::Interrupt => HookEffect::Done,
         HookEventKind::Notification => notification_effect(event),
+        HookEventKind::Progress => HookEffect::Progress {
+            kind: event.progress_kind.unwrap_or(ProgressKind::TextDelta),
+        },
         HookEventKind::SubagentStart | HookEventKind::SubagentStop => HookEffect::RecordOnly,
     }
 }

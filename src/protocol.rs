@@ -11,7 +11,8 @@ mod output;
 mod validation;
 
 pub(crate) use output::{
-    DEFAULT_OUTPUT_LIMIT, TURN_OUTPUT_SOURCE_PI, TurnOutputExportResult, TurnOutputResult,
+    DEFAULT_OUTPUT_LIMIT, ProgressKind, TURN_OUTPUT_SOURCE_PI, TurnOutputExportResult,
+    TurnOutputResult, WaitReason,
 };
 #[cfg(test)]
 pub(crate) use validation::decode_request;
@@ -265,6 +266,7 @@ pub(crate) enum HookEventKind {
     SubagentStop,
     PreCompact,
     PostCompact,
+    Progress,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -286,6 +288,10 @@ pub(crate) struct HookEvent {
     pub(crate) message: Option<String>,
     pub(crate) notification_type: Option<String>,
     pub(crate) level: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) progress_kind: Option<ProgressKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) tool_call_id: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -464,6 +470,10 @@ pub(crate) struct SessionState {
     pub(crate) last_cursor: u64,
     #[serde(default)]
     pub(crate) progress_revision: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) last_progress_kind: Option<ProgressKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) last_progress_at_ms: Option<u64>,
     pub(crate) last_output_at_ms: Option<u64>,
     pub(crate) created_at_ms: u64,
     pub(crate) updated_at_ms: u64,
@@ -572,4 +582,14 @@ pub(crate) struct WaitResult {
     pub(crate) exit_code: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) blocked_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) wait_reason: Option<WaitReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) last_progress_kind: Option<ProgressKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) since_last_progress_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) tool_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) activity: Option<HookActivity>,
 }

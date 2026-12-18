@@ -2,7 +2,7 @@
 
 const assert = require('node:assert');
 const { spawnSync, spawn } = require('node:child_process');
-const { closeSync, existsSync, mkdtempSync, openSync, readSync, rmSync, writeFileSync } = require('node:fs');
+const { closeSync, chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 
@@ -19,9 +19,9 @@ const binary = process.env.AGENT_BRIDGE_TEST_BINARY
       process.platform === 'win32' ? 'agent-bridge.exe' : 'agent-bridge'
     );
 
-function test(name, fn) {
+async function test(name, fn) {
   try {
-    fn();
+    await fn();
     console.log(`✓ ${name}`);
   } catch (error) {
     console.error(`✗ ${name}`);
@@ -35,7 +35,8 @@ if (!existsSync(binary)) {
   process.exit(0);
 }
 
-test('resolves binary via environment override', () => {
+async function runAll() {
+  await test('resolves binary via environment override', () => {
   const result = spawnSync(process.execPath, [cliJs, '--version'], {
     env: { ...process.env, AGENT_BRIDGE_BINARY: binary },
     encoding: 'utf8',
@@ -43,7 +44,7 @@ test('resolves binary via environment override', () => {
   assert(result.status === 0, `should succeed with AGENT_BRIDGE_BINARY override: ${result.stderr}`);
 });
 
-test('errors when AGENT_BRIDGE_BINARY does not exist', () => {
+  await test('errors when AGENT_BRIDGE_BINARY does not exist', () => {
   const result = spawnSync(process.execPath, [cliJs, '--version'], {
     env: { ...process.env, AGENT_BRIDGE_BINARY: '/nonexistent/agent-bridge' },
     encoding: 'utf8',
@@ -52,7 +53,7 @@ test('errors when AGENT_BRIDGE_BINARY does not exist', () => {
   assert(result.stderr.includes('not found'), 'should mention not found');
 });
 
-test('__hook consumes the entire inherited stdin file', () => {
+  await test('__hook consumes the entire inherited stdin file', () => {
   const home = mkdtempSync(join(tmpdir(), 'agent-bridge-hook-'));
   const input = join(home, 'stdin.json');
   let fd;
@@ -76,7 +77,7 @@ test('__hook consumes the entire inherited stdin file', () => {
   }
 });
 
-test('passes argv to binary', () => {
+  await test('passes argv to binary', () => {
   const result = spawnSync(process.execPath, [cliJs, 'list'], {
     env: { ...process.env, AGENT_BRIDGE_BINARY: binary },
     encoding: 'utf8',
@@ -84,24 +85,29 @@ test('passes argv to binary', () => {
   assert(result.status === 0 || result.stderr.includes('No server'), 'should pass argv to binary');
 });
 
-test('argv invocation does not block when stdin remains open', () => {
-  const child = spawn(process.execPath, [cliJs, 'list'], {
-    stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, AGENT_BRIDGE_BINARY: binary },
-  });
-  let stderr = '';
-  child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
-  const timeout = setTimeout(() => {
-    child.kill();
-    throw new Error('argv invocation blocked while stdin remained open');
-  }, 3000);
-  child.on('exit', (status) => {
-    clearTimeout(timeout);
-    assert(status === 0 || stderr.includes('No server'), `should exit quickly: ${stderr}`);
-  });
-});
+  await test('argv invocation does not block when stdin remains open', () => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [cliJs, 'list'], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, AGENT_BRIDGE_BINARY: binary },
+    });
+    let stderr = '';
+    child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
+    const timeout = setTimeout(() => {
+      child.kill();
+      reject(new Error('argv invocation blocked while stdin remained open'));
+    }, 3000);
+    child.on('exit', (status) => {
+      clearTimeout(timeout);
+      try {
+        assert(status === 0 || stderr.includes('No server'), `should exit quickly: ${stderr}`);
+        resolve();
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }));
 
-test('read validates limit bounds and supports subcommand --help', () => {
+  await test('read validates limit bounds and supports subcommand --help', () => {
   for (const cmd of ['read', 'output']) {
     const help = spawnSync(process.execPath, [cliJs, cmd, '--help'], {
       env: { ...process.env, AGENT_BRIDGE_BINARY: binary },
@@ -128,7 +134,7 @@ test('read validates limit bounds and supports subcommand --help', () => {
   }
 });
 
-test('pi extension captures >64 KiB multi-turn Chinese reports without ANSI corruption', () => {
+  await test('pi extension captures >64 KiB multi-turn Chinese reports without ANSI corruption', () => {
   const { pathToFileURL } = require('node:url');
   const { readFileSync, mkdirSync } = require('node:fs');
   const extUrl = pathToFileURL(join(root, 'hooks', 'pi', 'agent-bridge-pi.mjs')).href;
@@ -228,4 +234,228 @@ test('pi extension captures >64 KiB multi-turn Chinese reports without ANSI corr
   }
 });
 
-console.log('\nAll launcher tests passed.\n');
+  await test('pi-extension unit suite passes', () => {
+  const result = spawnSync(
+    process.execPath,
+    ['--test', join(__dirname, 'pi-extension.test.mjs')],
+    { encoding: 'utf8' }
+  );
+  assert.strictEqual(
+    result.status,
+    0,
+    `pi-extension.test.mjs failed:\n${result.stdout}\n${result.stderr}`
+  );
+});
+
+  await test('binary e2e: Pi extension + PTY Preparing tools redraw triggers stalled and tool_silent accurately', () => {
+  const tmpBase = process.platform === 'win32' ? tmpdir() : '/tmp';
+  const workDir = mkdtempSync(join(tmpBase, 'ab88-'));
+  const homeDir = join(workDir, 'home');
+  const repoDir = join(workDir, 'repo');
+  mkdirSync(homeDir, { recursive: true });
+  mkdirSync(repoDir, { recursive: true });
+  if (process.platform !== 'win32') {
+    chmodSync(workDir, 0o700);
+    chmodSync(homeDir, 0o700);
+  }
+
+  const mockPiJs = join(workDir, 'mock-pi.mjs');
+  writeFileSync(
+    mockPiJs,
+    `
+import { pathToFileURL } from 'node:url';
+
+const args = process.argv.slice(2);
+const eIdx = args.indexOf('-e');
+if (eIdx === -1 || !args[eIdx + 1]) {
+  console.error('missing -e extension arg');
+  process.exit(2);
+}
+const extMod = await import(pathToFileURL(args[eIdx + 1]).href);
+const handlers = new Map();
+extMod.default({
+  on(event, fn) {
+    if (!handlers.has(event)) handlers.set(event, []);
+    handlers.get(event).push(fn);
+  },
+});
+const emitExt = (event, payload) => {
+  for (const fn of handlers.get(event) ?? []) {
+    fn(payload);
+  }
+};
+
+emitExt('session_start', {});
+emitExt('input', {});
+emitExt('agent_start', {});
+emitExt('turn_start', { turnIndex: 0 });
+process.stdout.write('Preparing tools...\\n');
+
+let frame = 0;
+const frames = ['⠋', '⠙', '⠹', '⠸'];
+const timer = setInterval(() => {
+  process.stdout.write('\\x1b[2K\\r' + frames[frame++ % frames.length] + ' Preparing tools...');
+}, 40);
+
+let buf = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => {
+  buf += chunk;
+  if (buf.includes('TOOL_SILENT')) {
+    buf = buf.replace('TOOL_SILENT', '');
+    emitExt('tool_execution_start', { toolCallId: 'call-e2e-1', toolName: 'bash' });
+  }
+  if (buf.includes('FINISH')) {
+    buf = buf.replace('FINISH', '');
+    clearInterval(timer);
+    emitExt('tool_execution_end', { toolCallId: 'call-e2e-1', toolName: 'bash', isError: false });
+    emitExt('agent_end', {
+      messages: [{ role: 'assistant', content: [{ type: 'text', text: 'E2E-FINAL-OK' }] }],
+    });
+    emitExt('agent_settled', { aborted: false });
+  }
+});
+
+setTimeout(() => {
+  clearInterval(timer);
+  process.exit(0);
+}, 30000);
+`,
+    'utf8'
+  );
+
+  let mockPiBin;
+  if (process.platform === 'win32') {
+    mockPiBin = join(workDir, 'mock-pi.cmd');
+    writeFileSync(
+      mockPiBin,
+      `@echo off\r\n"${process.execPath}" "%~dp0mock-pi.mjs" %*\r\n`,
+      'utf8'
+    );
+  } else {
+    mockPiBin = join(workDir, 'mock-pi.sh');
+    writeFileSync(
+      mockPiBin,
+      `#!/usr/bin/env sh\nexec "${process.execPath}" "${mockPiJs}" "$@"\n`,
+      'utf8'
+    );
+    chmodSync(mockPiBin, 0o755);
+  }
+
+  const unique = `${process.pid}-${Date.now()}`;
+  const isoEnv = {
+    ...process.env,
+    HOME: homeDir,
+    USERPROFILE: homeDir,
+    LOCALAPPDATA: homeDir,
+    AGENT_BRIDGE_HOME: join(workDir, 'ab-home'),
+    AGENTS_DIR: join(workDir, 'agents'),
+    AGY_CONFIG_DIR: join(workDir, 'agy'),
+    XDG_RUNTIME_DIR: workDir,
+    USERNAME: `ab88-${unique}`,
+    USERDOMAIN: 'local',
+    AGENT_BRIDGE_WEB_ADDR: '127.0.0.1:0',
+    PI_BIN: mockPiBin,
+  };
+
+  const runBridge = (bridgeArgs, allowFail = false) => {
+    const res = spawnSync(binary, bridgeArgs, {
+      cwd: repoDir,
+      env: isoEnv,
+      encoding: 'utf8',
+    });
+    if (!allowFail && res.status !== 0) {
+      throw new Error(
+        `agent-bridge ${bridgeArgs.join(' ')} failed (${res.status}):\nstdout: ${res.stdout}\nstderr: ${res.stderr}`
+      );
+    }
+    return JSON.parse(res.stdout);
+  };
+
+  try {
+    const created = runBridge(['create', '--worker', 'pi', '--cwd', repoDir]);
+    assert.strictEqual(created.ok, true);
+    const sessionId = created.result.value.session;
+
+    // 1. Pure PTY Preparing tools spinner redraws must trigger wait_reason=stalled.
+    const stalled = runBridge([
+      'wait',
+      '--session',
+      sessionId,
+      '--for',
+      'tui-idle',
+      '--stall-timeout-ms',
+      '1200',
+    ]);
+    assert.strictEqual(stalled.ok, true, `stalled not ok: ${JSON.stringify(stalled)}`);
+    const stalledVal = stalled.result.value;
+    assert.strictEqual(stalledVal.timed_out, true, `stalled expected timed_out=true: ${JSON.stringify(stalledVal)}`);
+    assert.strictEqual(stalledVal.stalled, true, `stalled expected stalled=true: ${JSON.stringify(stalledVal)}`);
+    assert.strictEqual(stalledVal.wait_reason, 'stalled', `stalled expected wait_reason=stalled: ${JSON.stringify(stalledVal)}`);
+
+    // 2. Trigger tool_execution_start(bash) while PTY keeps redrawing -> must report tool_silent without killing session.
+    runBridge(['send', '--session', sessionId, '--text', 'TOOL_SILENT']);
+    const toolSilent = runBridge([
+      'wait',
+      '--session',
+      sessionId,
+      '--for',
+      'tui-idle',
+      '--stall-timeout-ms',
+      '1200',
+    ]);
+    assert.strictEqual(toolSilent.ok, true, `toolSilent not ok: ${JSON.stringify(toolSilent)}`);
+    const toolVal = toolSilent.result.value;
+    assert.strictEqual(toolVal.timed_out, true, `toolSilent expected timed_out=true: ${JSON.stringify(toolVal)}`);
+    assert.strictEqual(toolVal.stalled, true, `toolSilent expected stalled=true: ${JSON.stringify(toolVal)}`);
+    assert.strictEqual(toolVal.wait_reason, 'tool_silent', `toolSilent expected wait_reason=tool_silent: ${JSON.stringify(toolVal)}`);
+    assert.strictEqual(toolVal.tool_name, 'bash', `toolSilent expected tool_name=bash: ${JSON.stringify(toolVal)}`);
+
+    // 3. Finish turn -> wait returns completed and raw read + structured output remain intact.
+    runBridge(['send', '--session', sessionId, '--text', 'FINISH']);
+    const completed = runBridge([
+      'wait',
+      '--session',
+      sessionId,
+      '--for',
+      'tui-idle',
+      '--stall-timeout-ms',
+      '5000',
+    ]);
+    assert.strictEqual(completed.ok, true, `completed not ok: ${JSON.stringify(completed)}`);
+    assert.strictEqual(
+      completed.result.value.satisfied,
+      true,
+      `completed expected satisfied=true: ${JSON.stringify(completed.result.value)}`
+    );
+    assert.strictEqual(
+      completed.result.value.wait_reason,
+      'completed',
+      `completed expected wait_reason=completed: ${JSON.stringify(completed.result.value)}`
+    );
+
+    const rawRead = runBridge(['read', '--session', sessionId, '--cursor', '0', '--limit', '8192']);
+    const rawText = Buffer.from(rawRead.result.value.data_base64, 'base64').toString('utf8');
+    assert(rawText.includes('Preparing tools...'), `expected raw PTY text, got: ${rawText}`);
+
+    const turnOutput = runBridge(['output', '--session', sessionId, '--turn', 'latest']);
+    assert.strictEqual(turnOutput.result.value.text, 'E2E-FINAL-OK');
+
+    runBridge(['close', '--session', sessionId]);
+  } finally {
+    spawnSync(binary, ['server', 'stop'], {
+      cwd: repoDir,
+      env: isoEnv,
+      encoding: 'utf8',
+    });
+    rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+  console.log('\nAll launcher tests passed.\n');
+}
+
+runAll().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

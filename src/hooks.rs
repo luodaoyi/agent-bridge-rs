@@ -18,7 +18,10 @@ use config::{hook_command, install_at, status_at, uninstall_at};
 
 use crate::{
     install::{self, Paths},
-    protocol::{HookEvent, HookEventKind, Request, ResponseEnvelope, ResponseResult, WorkerKind},
+    protocol::{
+        HookEvent, HookEventKind, ProgressKind, Request, ResponseEnvelope, ResponseResult,
+        WorkerKind,
+    },
     transport,
 };
 
@@ -407,8 +410,29 @@ fn parse_event(
                 .get("level")
                 .and_then(Value::as_str)
                 .and_then(|value| sanitize_text(value, MAX_SHORT_TEXT_BYTES)),
+            progress_kind: string_field(object, "progressKind", "progress_kind")
+                .and_then(parse_progress_kind),
+            tool_call_id: string_field(object, "toolCallId", "tool_call_id")
+                .and_then(|value| sanitize_text(value, MAX_SHORT_TEXT_BYTES)),
         },
     ))
+}
+
+fn parse_progress_kind(value: &str) -> Option<ProgressKind> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "turn_started" | "turnstarted" => Some(ProgressKind::TurnStarted),
+        "text_delta" | "textdelta" => Some(ProgressKind::TextDelta),
+        "thinking_delta" | "thinkingdelta" => Some(ProgressKind::ThinkingDelta),
+        "tool_args_delta" | "toolargsdelta" => Some(ProgressKind::ToolArgsDelta),
+        "tool_started" | "toolstarted" => Some(ProgressKind::ToolStarted),
+        "tool_output" | "tooloutput" => Some(ProgressKind::ToolOutput),
+        "tool_finished" | "toolfinished" => Some(ProgressKind::ToolFinished),
+        "turn_completed" | "turncompleted" => Some(ProgressKind::TurnCompleted),
+        "waiting_for_input" | "waitingforinput" => Some(ProgressKind::WaitingForInput),
+        "phase_changed" | "phasechanged" => Some(ProgressKind::PhaseChanged),
+        "terminal_content" | "terminalcontent" => Some(ProgressKind::TerminalContent),
+        _ => None,
+    }
 }
 
 fn string_field<'a>(
@@ -440,6 +464,7 @@ fn parse_event_kind(value: &str) -> Option<HookEventKind> {
         "SubagentStop" | "subagent_stop" => Some(HookEventKind::SubagentStop),
         "PreCompact" | "pre_compact" => Some(HookEventKind::PreCompact),
         "PostCompact" | "post_compact" => Some(HookEventKind::PostCompact),
+        "Progress" | "progress" => Some(HookEventKind::Progress),
         _ => None,
     }
 }

@@ -93,6 +93,8 @@ impl SessionInner {
             screen_ansi_base64,
             last_cursor: self.next_cursor,
             progress_revision: self.progress_revision,
+            last_progress_kind: self.last_progress_kind,
+            last_progress_at_ms: self.last_progress_at_ms,
             last_output_at_ms: self.last_output_at_ms,
             activity: projected_activity(self.phase, self.hook.activity),
             hook_event: self.hook.last_event,
@@ -164,7 +166,10 @@ impl SessionInner {
         satisfied: bool,
         timed_out: bool,
         blocked_reason: Option<&str>,
+        wait_reason: Option<WaitReason>,
     ) -> WaitResult {
+        let now = now_millis();
+        let since_last_progress_ms = self.last_progress_at_ms.map(|at| now.saturating_sub(at));
         WaitResult {
             session: self.session.clone(),
             condition,
@@ -176,6 +181,11 @@ impl SessionInner {
             phase: self.phase,
             exit_code: self.exit_code,
             blocked_reason: blocked_reason.map(str::to_owned),
+            wait_reason,
+            last_progress_kind: self.last_progress_kind,
+            since_last_progress_ms,
+            tool_name: self.hook.tool_name.clone(),
+            activity: Some(projected_activity(self.phase, self.hook.activity)),
         }
     }
 }

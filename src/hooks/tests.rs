@@ -77,6 +77,7 @@ fn parses_all_supported_event_names() {
         ("SubagentStop", HookEventKind::SubagentStop),
         ("PreCompact", HookEventKind::PreCompact),
         ("PostCompact", HookEventKind::PostCompact),
+        ("Progress", HookEventKind::Progress),
     ];
     for (name, expected) in cases {
         let payload = serde_json::to_vec(&json!({
@@ -86,6 +87,18 @@ fn parses_all_supported_event_names() {
         .unwrap();
         assert_eq!(parse_event(&payload, None).unwrap().1.kind, expected);
     }
+    let progress_payload = serde_json::to_vec(&json!({
+        "hook_event_name": "Progress",
+        "progress_kind": "tool_args_delta",
+        "session_id": "019e37f4-5135-7b63-a4ab-6d13aa6bf528",
+    }))
+    .unwrap();
+    let (_, progress_event) = parse_event(&progress_payload, None).unwrap();
+    assert_eq!(progress_event.kind, HookEventKind::Progress);
+    assert_eq!(
+        progress_event.progress_kind,
+        Some(ProgressKind::ToolArgsDelta)
+    );
     assert!(parse_event(br#"{"hookEventName":"UnknownEvent"}"#, None).is_none());
     assert!(parse_event(br#"{"hookEventName":"Stop"}"#, None).is_none());
 }
@@ -474,6 +487,8 @@ fn deliver_hook_event_falls_back_to_loopback_http_when_ipc_fails() {
         message: None,
         notification_type: None,
         level: None,
+        progress_kind: None,
+        tool_call_id: None,
     };
     let delivered = deliver_hook_event_with(
         WorkerKind::Codex,
