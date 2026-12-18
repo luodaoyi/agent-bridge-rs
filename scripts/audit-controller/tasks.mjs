@@ -139,6 +139,7 @@ function getTaskPaths(stateDir, taskId) {
     taskFile: join(taskDir, 'task.json'),
     intentFile: join(taskDir, 'intent.json'),
     replicaDir: join(taskDir, 'replica'),
+    baselineGitDir: join(taskDir, 'baseline.git'),
     patchFile: join(taskDir, 'deliverable.patch'),
     conflictsFile: join(taskDir, 'conflicts.json'),
     tempIndexFile: join(taskDir, 'tmp-diff-index'),
@@ -259,6 +260,7 @@ export function createTask({
       const finalPaths = getTaskPaths(stateDir, taskId);
       const stagingDir = join(stateDir, 'staging', taskId);
       const stagingReplicaDir = join(stagingDir, 'replica');
+      const stagingGitDir = join(stagingDir, 'baseline.git');
       const stagingTaskFile = join(stagingDir, 'task.json');
 
       ensureDir(stagingDir);
@@ -266,6 +268,7 @@ export function createTask({
         const replicaInfo = createIsolatedReplica({
           sourceInfo,
           replicaDir: stagingReplicaDir,
+          gitDir: stagingGitDir,
           scope,
         });
 
@@ -287,6 +290,7 @@ export function createTask({
           },
           baseline: {
             baselineCommit: replicaInfo.baselineCommit,
+            baselineGitDir: finalPaths.baselineGitDir,
             baselineSnapshotId: replicaInfo.baselineSnapshotId,
             stagedFiles: sourceInfo.stagedFiles,
             unstagedFiles: sourceInfo.unstagedFiles,

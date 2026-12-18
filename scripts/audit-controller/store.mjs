@@ -209,22 +209,38 @@ export function acquireLock(lockPath, { timeoutMs = 15000, staleMs = 60000 } = {
         const stat = statSync(lockPath);
         const ageMs = Date.now() - stat.mtimeMs;
         if (ageMs > staleMs) {
-          let shouldReclaim = false;
+          const guardPath = `${lockPath}.reclaim.guard`;
+          let guardFd = null;
           try {
-            const info = JSON.parse(readFileSync(lockPath, 'utf8'));
-            shouldReclaim = !isPidAlive(info.pid);
+            guardFd = openSync(guardPath, 'wx', 0o600);
           } catch {
-            // Malformed or empty lock older than staleMs is abandoned.
-            shouldReclaim = true;
+            guardFd = null;
           }
-          if (shouldReclaim) {
-            const reclaimPath = `${lockPath}.reclaim.${process.pid}.${randomBytes(3).toString('hex')}`;
+          if (guardFd !== null) {
             try {
-              renameSync(lockPath, reclaimPath);
-              unlinkSync(reclaimPath);
-              continue;
+              closeSync(guardFd);
+              const recheckStat = statSync(lockPath);
+              if (Date.now() - recheckStat.mtimeMs > staleMs) {
+                let shouldReclaim = false;
+                try {
+                  const info = JSON.parse(readFileSync(lockPath, 'utf8'));
+                  shouldReclaim = !isPidAlive(info.pid);
+                } catch {
+                  shouldReclaim = true;
+                }
+                if (shouldReclaim) {
+                  unlinkSync(lockPath);
+                  continue;
+                }
+              }
             } catch {
-              // Another contender reclaimed or removed it first.
+              // Lock disappeared or became unreadable while under guard.
+            } finally {
+              try {
+                unlinkSync(guardPath);
+              } catch {
+                // Ignore guard cleanup failure.
+              }
             }
           }
         }

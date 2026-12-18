@@ -561,6 +561,17 @@ test('export-diff captures gitignored files, strips GIT_CONFIG_* env, excludes e
     mkdirSync(join(replicaDir, 'build'), { recursive: true });
     writeFileSync(join(replicaDir, 'build', 'out-of-scope.txt'), 'secret-build-output\n', 'utf8');
 
+    // Verify replica has no .git and planting replica/.git/config filter does not execute on export-diff
+    assert.equal(existsSync(join(replicaDir, '.git')), false);
+    const markerFile = join(sandbox, 'filter-executed.txt');
+    mkdirSync(join(replicaDir, '.git'), { recursive: true });
+    writeFileSync(
+      join(replicaDir, '.git', 'config'),
+      `[filter "evil"]\n\tclean = node -e "require('fs').writeFileSync('${markerFile.replace(/\\/g, '\\\\')}', 'pwned')"\n`,
+      'utf8'
+    );
+    writeFileSync(join(replicaDir, '.gitattributes'), '* filter=evil\n', 'utf8');
+
     // Inject GIT_CONFIG_* / GIT_EXTERNAL_DIFF that would break or hijack diff if not stripped
     const prevExt = process.env.GIT_EXTERNAL_DIFF;
     const prevCfgCount = process.env.GIT_CONFIG_COUNT;
@@ -583,6 +594,7 @@ test('export-diff captures gitignored files, strips GIT_CONFIG_* env, excludes e
     }
 
     assert.equal(exported.json.ok, true);
+    assert.equal(existsSync(markerFile), false);
     assert.equal(exported.json.hasOutOfScope, true);
     assert.equal(exported.json.safeToApply, false);
     assert.ok(

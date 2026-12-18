@@ -284,12 +284,18 @@ export function inspectGitRepo(repoDir) {
   };
 }
 
-export function createIsolatedReplica({ sourceInfo, replicaDir, scope }) {
+export function createIsolatedReplica({ sourceInfo, replicaDir, gitDir, scope }) {
   const sourceRoot = sourceInfo.canonicalRoot;
   if (existsSync(replicaDir)) {
     rmSync(replicaDir, { recursive: true, force: true });
   }
+  if (gitDir && existsSync(gitDir)) {
+    rmSync(gitDir, { recursive: true, force: true });
+  }
   ensureDir(replicaDir);
+  if (gitDir) {
+    ensureDir(gitDir);
+  }
 
   const combinedScope = [...(scope.readPaths || []), ...(scope.writePaths || [])];
   const hasExplicitScope = combinedScope.length > 0;
@@ -331,40 +337,50 @@ export function createIsolatedReplica({ sourceInfo, replicaDir, scope }) {
     }
   }
 
-  runGit(replicaDir, ['init', '--quiet']);
+  const gitEnv = gitDir ? { GIT_DIR: gitDir, GIT_WORK_TREE: replicaDir } : null;
+  runGit(replicaDir, ['init', '--quiet'], { env: gitEnv });
   if (copiedFiles.length > 0) {
-    runGit(replicaDir, ['add', '-A', '-f']);
-    runGit(replicaDir, [
-      '-c',
-      'user.name=audit-controller',
-      '-c',
-      'user.email=audit-controller@local',
-      'commit',
-      '--quiet',
-      '-m',
-      'baseline',
-    ]);
+    runGit(replicaDir, ['add', '-A', '-f'], { env: gitEnv });
+    runGit(
+      replicaDir,
+      [
+        '-c',
+        'user.name=audit-controller',
+        '-c',
+        'user.email=audit-controller@local',
+        'commit',
+        '--quiet',
+        '-m',
+        'baseline',
+      ],
+      { env: gitEnv }
+    );
   } else {
-    runGit(replicaDir, [
-      '-c',
-      'user.name=audit-controller',
-      '-c',
-      'user.email=audit-controller@local',
-      'commit',
-      '--quiet',
-      '--allow-empty',
-      '-m',
-      'baseline',
-    ]);
+    runGit(
+      replicaDir,
+      [
+        '-c',
+        'user.name=audit-controller',
+        '-c',
+        'user.email=audit-controller@local',
+        'commit',
+        '--quiet',
+        '--allow-empty',
+        '-m',
+        'baseline',
+      ],
+      { env: gitEnv }
+    );
   }
 
-  const baselineCommit = runGit(replicaDir, ['rev-parse', 'HEAD']).stdout.trim();
+  const baselineCommit = runGit(replicaDir, ['rev-parse', 'HEAD'], { env: gitEnv }).stdout.trim();
   const snapshotDigest = sha256Buffer(
     Buffer.from(`${baselineCommit}:${JSON.stringify(fileDigests)}`, 'utf8')
   );
 
   return {
     baselineCommit,
+    baselineGitDir: gitDir || join(replicaDir, '.git'),
     baselineSnapshotId: `snap-${snapshotDigest.slice(0, 12)}`,
     copiedFiles,
     fileDigests,
@@ -373,7 +389,12 @@ export function createIsolatedReplica({ sourceInfo, replicaDir, scope }) {
 
 export function exportDeliverableDiff({ sourceRoot, replicaDir, baseline, scope, tempIndexPath }) {
   const baselineCommit = baseline.baselineCommit;
-  const gitEnv = { GIT_INDEX_FILE: tempIndexPath };
+  const gitDir = baseline.baselineGitDir || join(replicaDir, '.git');
+  const gitEnv = {
+    GIT_DIR: gitDir,
+    GIT_WORK_TREE: replicaDir,
+    GIT_INDEX_FILE: tempIndexPath,
+  };
   if (existsSync(tempIndexPath)) {
     unlinkSync(tempIndexPath);
   }
