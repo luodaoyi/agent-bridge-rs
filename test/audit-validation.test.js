@@ -115,7 +115,7 @@ test('a crash during pre-fix replay never publishes a half-verified contract', a
   const program = [
     "import fs from 'node:fs'",
     "const input=fs.readFileSync(0,'utf8').trim()",
-    "if(input==='pause'){const root=process.env.AUDIT_EFFECT_DIR;fs.writeFileSync(root+'/started.json',JSON.stringify({pid:process.pid}));const timer=setInterval(()=>{if(fs.existsSync(root+'/finish')){clearInterval(timer);process.exit(0)}},20);setTimeout(()=>process.exit(0),5000)}else console.log('accepted')",
+    "if(input==='pause'){const root=process.env.AUDIT_EFFECT_DIR;fs.writeFileSync(root+'/started.txt','yes');const timer=setInterval(()=>{if(fs.existsSync(root+'/finish')){clearInterval(timer);process.exit(0)}},20);setTimeout(()=>process.exit(0),5000)}else console.log('accepted')",
   ].join(';');
   const key = createValidationTask(sandbox, program);
   assert.equal(freezeAcceptanceContract({ ...key, cases: [CASE_ACCEPT_GOOD] }).ok, true);
@@ -128,23 +128,20 @@ test('a crash during pre-fix replay never publishes a half-verified contract', a
     new URL('../scripts/audit-controller/validation.mjs', import.meta.url).href, key.stateDir, key.taskId],
   { stdio: 'ignore', windowsHide: true });
   const pause = ms => new Promise(done => setTimeout(done, ms));
-  let startedFile, targetPid;
+  let startedFile;
   try {
     const deadline = Date.now() + 15000;
     const effects = join(key.taskDir, 'validation/effects');
-    while (Date.now() < deadline && !targetPid) {
+    while (Date.now() < deadline && !startedFile) {
       if (existsSync(effects)) {
         for (const name of readdirSync(effects, { recursive: true })) {
-          if (!name.endsWith('started.json')) continue;
-          try {
-            startedFile = join(effects, name);
-            targetPid = JSON.parse(readFileSync(startedFile, 'utf8')).pid;
-          } catch {}
+          if (!name.endsWith('started.txt')) continue;
+          startedFile = join(effects, name);
         }
       }
-      if (!targetPid) await pause(20);
+      if (!startedFile) await pause(20);
     }
-    assert.ok(targetPid, 'The new case actually started before the verifier is killed');
+    assert.ok(startedFile, 'The new case actually started before the verifier is killed');
     assert.equal(child.exitCode, null);
     const exited = new Promise(done => child.once('exit', done));
     child.kill('SIGKILL');
@@ -154,13 +151,7 @@ test('a crash during pre-fix replay never publishes a half-verified contract', a
   } finally {
     if (child.exitCode === null) child.kill('SIGKILL');
     if (startedFile) writeFileSync(join(dirname(startedFile), 'finish'), 'stop');
-    if (targetPid) {
-      const deadline = Date.now() + 6000;
-      while (Date.now() < deadline) {
-        try { process.kill(targetPid, 0); } catch { break; }
-        await pause(20);
-      }
-    }
+
   }
   const old = new Date(Date.now() - 61000);
   utimesSync(join(key.taskDir, 'validation/validation.lock'), old, old);
@@ -270,7 +261,7 @@ const CASE_REJECT_HYPHEN = {
   expect: { stdout: 'rejected\n' },
 };
 
-test('Node permission probe enforces filesystem, network, child, worker, and binding restrictions', () => {
+test('Linux mount isolation and Node permissions both enforce the validation boundary', () => {
   const probe = probeSafeExecution();
   assert.equal(probe.ok, true, JSON.stringify(probe));
   assert.equal(probe.nodeVersion, process.version);
@@ -281,7 +272,7 @@ test('Node permission probe enforces filesystem, network, child, worker, and bin
   assert.equal(probe.checks.processBindingDenied, true);
   assert.equal(probe.checks.networkDenied, true);
   assert.equal(probe.boundary, VALIDATION_RUNTIME_BOUNDARY);
-  assert.match(probe.boundary, /not an OS sandbox/i);
+  assert.match(probe.boundary, /Linux Bubblewrap/);
 });
 
 test('paired tiny program fails before repair, passes after repair, and reject-all regression is caught with stale pass invalidation', () => {
@@ -337,6 +328,14 @@ test('paired tiny program fails before repair, passes after repair, and reject-a
     assert.equal(passFixed.ok, true);
     assert.equal(passFixed.passed, true);
     assert.equal(passFixed.reason, 'current_snapshot_passed');
+
+    const prior = { ...fixedRun.evidence, runtime: { permissionModel: 'node-permission' } };
+    writeFileSync(fixedRun.evidenceFile, JSON.stringify(prior));
+    const staleBoundary = checkValidationPass({ stateDir, taskId });
+    assert.equal(staleBoundary.passed, false);
+    assert.equal(staleBoundary.reason, 'stale_execution_boundary');
+    writeFileSync(fixedRun.evidenceFile, JSON.stringify(fixedRun.evidence));
+
 
     const repairCompare = compareValidationEvidence(beforeRun.evidence, fixedRun.evidence);
     assert.equal(repairCompare.ok, true);

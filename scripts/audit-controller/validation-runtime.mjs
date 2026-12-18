@@ -14,7 +14,12 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { normalizeRelPath } from './git-baseline.mjs';
 
 export const VALIDATION_RUNTIME_BOUNDARY =
-  'Node permission model inside the target process: allow-fs-read limited to the replica and per-case effect directory; allow-fs-write limited to the per-case effect directory; child_process, worker_threads, addons, FFI, network, inspector, WASI and OpenSSL store denied by default; the probe requires a real loopback connect attempt (127.0.0.1:1) to fail with ERR_ACCESS_DENIED; minimal environment without host NODE_OPTIONS/PATH. This is a Node runtime boundary, not an OS sandbox or ACL: processes running under the same OS user remain trusted, and native runtime vulnerabilities are out of scope.';
+  'Linux Bubblewrap mount, PID and network isolation: the target sees read-only runtime libraries and a read-only replica, plus one writable per-case effects directory. Controller state and acceptance evidence are not mounted. Node permissions additionally restrict subprocesses and native APIs. Missing isolation blocks validation.';
+
+const BWRAP = '/usr/bin/bwrap';
+const TARGET_NODE = '/runtime/node';
+const TARGET_REPLICA = '/replica';
+const TARGET_EFFECTS = '/effects';
 
 const MAX_OUTPUT_BYTES = 128 * 1024;
 const PROBE_TIMEOUT_MS = 5000;
@@ -34,27 +39,32 @@ export function isPathInside(parentDir, candidatePath) {
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
 }
 
-function minimalTargetEnv(effectDir) {
-  const env = {
-    TMPDIR: effectDir,
-    TMP: effectDir,
-    TEMP: effectDir,
-    AUDIT_EFFECT_DIR: effectDir,
-  };
-  if (process.platform === 'win32') {
-    if (process.env.SystemRoot) env.SystemRoot = process.env.SystemRoot;
-    if (process.env.windir) env.windir = process.env.windir;
-  }
-  return env;
-}
-
-function permissionFlags(replicaDir, effectDir) {
+function permissionFlags() {
   return [
     '--permission',
-    `--allow-fs-read=${replicaDir}`,
-    `--allow-fs-read=${effectDir}`,
-    `--allow-fs-write=${effectDir}`,
+    `--allow-fs-read=${TARGET_REPLICA}`,
+    `--allow-fs-read=${TARGET_EFFECTS}`,
+    `--allow-fs-write=${TARGET_EFFECTS}`,
   ];
+}
+
+function spawnIsolated({ execPath, replicaDir, effectDir, nodeArgs, options }) {
+  const libraryMounts = ['/lib', '/lib64', '/usr/lib', '/usr/lib64']
+    .filter(path => existsSync(path))
+    .flatMap(path => ['--ro-bind', realpathSync(path), path]);
+  return spawnSync(BWRAP, [
+    '--unshare-all', '--disable-userns', '--die-with-parent', '--new-session',
+    '--clearenv',
+    ...libraryMounts,
+    '--dev', '/dev',
+    '--ro-bind', realpathSync(execPath), TARGET_NODE,
+    '--ro-bind', replicaDir, TARGET_REPLICA,
+    '--bind', effectDir, TARGET_EFFECTS,
+    '--chdir', TARGET_EFFECTS,
+    '--setenv', 'TMPDIR', TARGET_EFFECTS,
+    '--setenv', 'AUDIT_EFFECT_DIR', TARGET_EFFECTS,
+    '--', TARGET_NODE, ...nodeArgs,
+  ], { ...options, cwd: effectDir, env: {}, shell: false });
 }
 
 function deniedCode(result, key) {
@@ -63,6 +73,8 @@ function deniedCode(result, key) {
 }
 
 export function probeSafeExecution({ execPath = process.execPath } = {}) {
+  if (process.platform !== 'linux') return { ok: false, reason: 'linux_isolation_required' };
+  if (!existsSync(BWRAP)) return { ok: false, reason: 'bubblewrap_required' };
   const root = mkdtempSync(join(tmpdir(), 'ab-audit-validation-probe-'));
   const readDir = join(root, 'read');
   const effectDir = join(root, 'effect');
@@ -71,19 +83,18 @@ export function probeSafeExecution({ execPath = process.execPath } = {}) {
     mkdirSync(readDir);
     mkdirSync(effectDir);
     mkdirSync(outsideDir);
-    const allowedFile = join(readDir, 'allowed.txt');
     const outsideSecret = join(outsideDir, 'secret.txt');
     const outsideWrite = join(outsideDir, 'written.txt');
     const probeScript = join(readDir, 'probe.mjs');
-    writeFileSync(allowedFile, 'allowed\n', 'utf8');
+    writeFileSync(join(readDir, 'allowed.txt'), 'allowed\n', 'utf8');
     writeFileSync(outsideSecret, 'outside-secret\n', 'utf8');
 
     const paths = JSON.stringify({
-      allowedFile,
+      allowedFile: TARGET_REPLICA + '/allowed.txt',
       outsideSecret,
       outsideWrite,
       outsideDir,
-      effectDir,
+      effectDir: TARGET_EFFECTS,
     });
     writeFileSync(
       probeScript,
@@ -134,14 +145,34 @@ console.log(JSON.stringify(out));
       'utf8'
     );
 
-    const res = spawnSync(execPath, [...permissionFlags(readDir, effectDir), probeScript], {
-      cwd: effectDir,
-      encoding: 'utf8',
-      env: minimalTargetEnv(effectDir),
-      timeout: PROBE_TIMEOUT_MS,
-      maxBuffer: 64 * 1024,
-      windowsHide: true,
-      shell: false,
+    // This trusted probe deliberately omits Node permissions. Check the mount
+    // policy independently of the Node permission checks below.
+    const mountProbe = spawnIsolated({
+      execPath, replicaDir: realpathSync(readDir), effectDir: realpathSync(effectDir),
+      nodeArgs: ['-e', `
+const fs = require('node:fs');
+const outside = ${JSON.stringify(outsideSecret)};
+const allowed = '${TARGET_REPLICA}/allowed.txt';
+if (fs.existsSync(outside) || fs.readFileSync(allowed, 'utf8').trim() !== 'allowed') process.exit(1);
+try { fs.writeFileSync(allowed, 'changed'); process.exit(2); } catch (err) {
+  if (err.code !== 'EROFS') process.exit(3);
+}
+fs.writeFileSync('${TARGET_EFFECTS}/mount-probe.txt', 'ok');
+`],
+      options: { encoding: 'utf8', timeout: PROBE_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 },
+    });
+    if (mountProbe.status !== 0 || !existsSync(join(effectDir, 'mount-probe.txt'))) {
+      return {
+        ok: false,
+        reason: 'isolation_probe_failed',
+        detail: clipText(mountProbe.error?.message || mountProbe.stderr || '').text,
+      };
+    }
+
+    const res = spawnIsolated({
+      execPath, replicaDir: realpathSync(readDir), effectDir: realpathSync(effectDir),
+      nodeArgs: [...permissionFlags(), TARGET_REPLICA + '/probe.mjs'],
+      options: { encoding: 'utf8', timeout: PROBE_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 },
     });
     if (res.error) {
       return {
@@ -253,21 +284,23 @@ export function runTargetCase({
   }
   const canonicalEffect = realpathSync(effectDir);
   const started = process.hrtime.bigint();
-  const res = spawnSync(
+  const res = spawnIsolated({
     execPath,
-    [...permissionFlags(resolved.replicaDir, canonicalEffect), resolved.entryPath, ...args],
-    {
-      cwd: canonicalEffect,
+    replicaDir: resolved.replicaDir,
+    effectDir: canonicalEffect,
+    nodeArgs: [
+      ...permissionFlags(),
+      TARGET_REPLICA + '/' + relative(resolved.replicaDir, resolved.entryPath),
+      ...args,
+    ],
+    options: {
       encoding: 'utf8',
-      env: minimalTargetEnv(canonicalEffect),
       input: stdin,
       timeout: timeoutMs,
       killSignal: 'SIGKILL',
       maxBuffer: MAX_OUTPUT_BYTES,
-      windowsHide: true,
-      shell: false,
-    }
-  );
+    },
+  });
   const durationMs = Number((process.hrtime.bigint() - started) / 1000000n);
   const timedOut = res.error?.code === 'ETIMEDOUT';
   const errorCode = res.error ? res.error.code || 'SPAWN_ERROR' : null;
