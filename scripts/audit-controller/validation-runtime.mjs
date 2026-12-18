@@ -54,6 +54,7 @@ function spawnIsolated({ execPath, replicaDir, effectDir, nodeArgs, options }) {
     .flatMap(path => ['--ro-bind', realpathSync(path), path]);
   return spawnSync(BWRAP, [
     '--unshare-all', '--unshare-user', '--disable-userns', '--die-with-parent', '--new-session',
+    '--json-status-fd', '3',
     '--clearenv',
     ...libraryMounts,
     '--dev', '/dev',
@@ -64,7 +65,17 @@ function spawnIsolated({ execPath, replicaDir, effectDir, nodeArgs, options }) {
     '--setenv', 'TMPDIR', TARGET_EFFECTS,
     '--setenv', 'AUDIT_EFFECT_DIR', TARGET_EFFECTS,
     '--', TARGET_NODE, ...nodeArgs,
-  ], { ...options, cwd: effectDir, env: {}, shell: false });
+  ], { ...options, stdio: ['pipe', 'pipe', 'pipe', 'pipe'], cwd: effectDir, env: {}, shell: false });
+}
+
+function hasTargetExitReceipt(result) {
+  if (!Number.isInteger(result.status)) return false;
+  try {
+    const lastLine = String(result.output?.[3] ?? '').trim().split('\n').at(-1);
+    return JSON.parse(lastLine)?.['exit-code'] === result.status;
+  } catch {
+    return false;
+  }
 }
 
 function deniedCode(result, key) {
@@ -161,7 +172,7 @@ fs.writeFileSync('${TARGET_EFFECTS}/mount-probe.txt', 'ok');
 `],
       options: { encoding: 'utf8', timeout: PROBE_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 },
     });
-    if (mountProbe.status !== 0 || !existsSync(join(effectDir, 'mount-probe.txt'))) {
+    if (mountProbe.status !== 0 || !hasTargetExitReceipt(mountProbe) || !existsSync(join(effectDir, 'mount-probe.txt'))) {
       return {
         ok: false,
         reason: 'isolation_probe_failed',
@@ -180,7 +191,7 @@ fs.writeFileSync('${TARGET_EFFECTS}/mount-probe.txt', 'ok');
         reason: `probe_spawn_failed:${res.error.code || res.error.message}`,
       };
     }
-    if (res.status !== 0 || typeof res.stdout !== 'string' || !res.stdout.trim()) {
+    if (res.status !== 0 || !hasTargetExitReceipt(res) || typeof res.stdout !== 'string' || !res.stdout.trim()) {
       return {
         ok: false,
         reason: `probe_execution_failed:${res.status ?? 'null'}`,
@@ -304,11 +315,13 @@ export function runTargetCase({
   const durationMs = Number((process.hrtime.bigint() - started) / 1000000n);
   const timedOut = res.error?.code === 'ETIMEDOUT';
   const errorCode = res.error ? res.error.code || 'SPAWN_ERROR' : null;
+  const missingReceipt = !res.error && !res.signal && !hasTargetExitReceipt(res);
   return {
-    spawned: true,
-    failure: null,
+    spawned: !missingReceipt,
+    failure: missingReceipt ? 'no_target_exit_receipt' : null,
+    detail: missingReceipt ? clipText(res.stderr || '').text : null,
     exitCode: typeof res.status === 'number' ? res.status : null,
-    signal: res.signal || null,
+    signal: res.signal || (res.status > 128 ? 'encoded_child_signal' : null),
     timedOut,
     stdout: typeof res.stdout === 'string' ? res.stdout : '',
     stderr: typeof res.stderr === 'string' ? res.stderr : '',

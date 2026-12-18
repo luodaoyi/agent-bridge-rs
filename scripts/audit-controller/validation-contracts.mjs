@@ -91,8 +91,8 @@ function normalizeCase(input, index) {
   }
   const normalizedExpect = { exitCode: 0 };
   if (expected.exitCode !== undefined) {
-    if (!Number.isInteger(expected.exitCode) || expected.exitCode < 0 || expected.exitCode > 255) {
-      throw new Error(`Case ${input.id} expect.exitCode must be an integer 0..255`);
+    if (!Number.isInteger(expected.exitCode) || expected.exitCode < 0 || expected.exitCode > 128) {
+      throw new Error(`Case ${input.id} expect.exitCode must be an integer 0..128; higher statuses cannot distinguish signal termination`);
     }
     normalizedExpect.exitCode = expected.exitCode;
   }

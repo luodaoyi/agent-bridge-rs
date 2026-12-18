@@ -290,6 +290,25 @@ test('Linux mount isolation and Node permissions both enforce the validation bou
   assert.match(probe.boundary, /Linux Bubblewrap/);
 });
 
+test('a target nonzero exit is distinguished from failure to start it', t => {
+  const sandbox = mkdtempSync(join(tmpdir(), 'ab-audit-target-exit-'));
+  t.after(() => rmSync(sandbox, { recursive: true, force: true }));
+  const key = createValidationTask(sandbox, 'process.exit(1);');
+  const effectDir = join(sandbox, 'effects');
+  mkdirSync(effectDir);
+  const args = { replicaDir: key.replicaDir, effectDir, entry: 'src/program.mjs',
+    args: [], stdin: '', timeoutMs: 2000 };
+  const valid = runTargetCase(args);
+  assert.equal(valid.spawned, true, JSON.stringify(valid));
+  assert.equal(valid.exitCode, 1);
+  assert.equal(valid.stdout, '');
+  const unavailable = join(sandbox, 'not-executable');
+  writeFileSync(unavailable, 'disposable file', { mode: 0o600 });
+  const failed = runTargetCase({ ...args, execPath: unavailable });
+  assert.equal(failed.spawned, false, JSON.stringify(failed));
+  assert.equal(failed.failure, 'no_target_exit_receipt');
+});
+
 test('paired tiny program fails before repair, passes after repair, and reject-all regression is caught with stale pass invalidation', () => {
   const sandbox = mkdtempSync(join(tmpdir(), 'ab-audit-validation-pair-'));
   try {
