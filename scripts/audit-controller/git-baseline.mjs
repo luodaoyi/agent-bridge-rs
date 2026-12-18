@@ -159,13 +159,24 @@ export function sha256Buffer(buf) {
   return createHash('sha256').update(buf).digest('hex');
 }
 
-export function readRegularFileWithDigest(absPath) {
+export function readRegularFileWithDigest(absPath, allowedRoot = null) {
   if (!existsSync(absPath)) {
     return { exists: false, sha256: null, size: 0, mode: null, buffer: null };
   }
   const stat = lstatSync(absPath);
   if (stat.isSymbolicLink() || !stat.isFile()) {
     return { exists: true, sha256: null, size: stat.size, mode: stat.mode, nonRegular: true, buffer: null };
+  }
+  if (allowedRoot) {
+    const canonicalBase = realpathSync(allowedRoot);
+    const canonicalTarget = realpathSync(absPath);
+    if (
+      canonicalTarget !== canonicalBase &&
+      !canonicalTarget.startsWith(`${canonicalBase}/`) &&
+      !canonicalTarget.startsWith(`${canonicalBase}\\`)
+    ) {
+      return { exists: true, sha256: null, size: stat.size, mode: stat.mode, nonRegular: true, buffer: null };
+    }
   }
   const buf = readFileSync(absPath);
   return { exists: true, sha256: sha256Buffer(buf), size: buf.length, mode: stat.mode, buffer: buf };
@@ -320,7 +331,7 @@ export function createIsolatedReplica({ sourceInfo, replicaDir, gitDir, scope })
     }
 
     const absSrc = join(sourceRoot, norm);
-    const readRes = readRegularFileWithDigest(absSrc);
+    const readRes = readRegularFileWithDigest(absSrc, sourceRoot);
     if (readRes.nonRegular) {
       continue;
     }
@@ -472,12 +483,12 @@ export function exportDeliverableDiff({ sourceRoot, replicaDir, baseline, scope,
         exists: false,
         sha256: null,
       };
-      const currentSource = readRegularFileWithDigest(join(sourceRoot, relPath));
+      const currentSource = readRegularFileWithDigest(join(sourceRoot, relPath), sourceRoot);
       if (
         currentSource.exists !== expectedBaseline.exists ||
         currentSource.sha256 !== expectedBaseline.sha256
       ) {
-        const currentReplica = readRegularFileWithDigest(join(replicaDir, relPath));
+        const currentReplica = readRegularFileWithDigest(join(replicaDir, relPath), replicaDir);
         conflicts.push({
           path: relPath,
           reason: 'source_modified_concurrently',

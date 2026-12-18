@@ -248,10 +248,13 @@ export function acquireLock(lockPath, { timeoutMs = 15000, staleMs = 60000 } = {
                       const onceFd = openSync(oncePath, 'wx', 0o600);
                       closeSync(onceFd);
                       try {
+                        const recheckStat = statSync(guardPath);
                         const recheck = readFileSync(guardPath, 'utf8');
                         let stillSame = false;
                         if (observedToken === 'empty') {
-                          stillSame = recheck.trim() === '';
+                          stillSame =
+                            recheck.trim() === '' &&
+                            Date.now() - recheckStat.mtimeMs > staleMs;
                         } else {
                           try {
                             stillSame = JSON.parse(recheck).guardToken === observedToken;

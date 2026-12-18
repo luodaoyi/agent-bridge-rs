@@ -10,6 +10,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -274,6 +275,16 @@ test('concurrent create creates only one task, title change/resume returns origi
     assert.equal(resumed.json.recoveredFromBackup, true);
     assert.ok(resumed.json.pendingIntent);
     assert.ok(readdirSync(taskDir).some((name) => name.startsWith('task.json.corrupt.')));
+    // intent.json is cleared after successful resume
+    const showAfterResume = runCli([
+      'show',
+      '--state-dir',
+      stateDir,
+      '--task-id',
+      resA.json.taskId,
+    ]);
+    assert.equal(showAfterResume.json.recoveryNeeded, false);
+    assert.equal(showAfterResume.json.pendingIntent, null);
 
     // If both primary and .bak are corrupted, fail closed without zeroing out
     writeFileSync(taskFile, '{broken', 'utf8');
@@ -640,6 +651,37 @@ test('export-diff captures gitignored files, strips GIT_CONFIG_* env, excludes e
       created.json.taskId,
     ]);
     assert.equal(recoveredAfterGuard.json.ok, true);
+
+    // Symlinked/junction parent directory escaping sourceRoot must not be copied into replica
+    const outsideDir = join(sandbox, 'outside-secret-dir');
+    mkdirSync(outsideDir, { recursive: true });
+    writeFileSync(join(outsideDir, 'leak.txt'), 'top-secret\n', 'utf8');
+    const escRepo = join(sandbox, 'esc-repo');
+    mkdirSync(join(escRepo, 'linked'), { recursive: true });
+    git(escRepo, ['init', '--quiet']);
+    git(escRepo, ['config', 'user.name', 'Test User']);
+    git(escRepo, ['config', 'user.email', 'test@example.com']);
+    writeFileSync(join(escRepo, 'linked', 'leak.txt'), 'safe-placeholder\n', 'utf8');
+    git(escRepo, ['add', '-A']);
+    git(escRepo, ['commit', '--quiet', '-m', 'init']);
+    rmSync(join(escRepo, 'linked'), { recursive: true, force: true });
+    symlinkSync(outsideDir, join(escRepo, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
+    const escState = join(sandbox, 'esc-state');
+    const escCreated = runCli([
+      'create',
+      '--state-dir',
+      escState,
+      '--repo',
+      escRepo,
+      '--goal',
+      'Reject symlinked parent escape',
+      '--read',
+      'linked/**',
+      '--write',
+      'linked/**',
+    ]);
+    assert.equal(escCreated.json.ok, true);
+    assert.equal(existsSync(join(escCreated.json.task.replicaDir, 'linked', 'leak.txt')), false);
   } finally {
     rmSync(sandbox, { recursive: true, force: true });
   }

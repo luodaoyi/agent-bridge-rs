@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, renameSync, rmSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -474,6 +474,9 @@ export function resumeTask({
       task.updatedAt = new Date().toISOString();
       writeJsonAtomic(paths.taskFile, task, isValidTaskSchema);
     }
+    if (pendingIntent.ok && existsSync(paths.intentFile)) {
+      unlinkSync(paths.intentFile);
+    }
 
     return formatHostEnvelope('resume', task, {
       stateDir,
@@ -515,6 +518,11 @@ export function exportTaskDiff({ stateDir = resolveDefaultStateDir(), taskId }) 
     });
 
     ensureDir(paths.taskDir);
+    writeJsonAtomic(paths.intentFile, {
+      action: 'export-diff',
+      taskId: task.taskId,
+      startedAt: new Date().toISOString(),
+    });
     writeFileSyncAtomicRaw(paths.patchFile, diffResult.patchBuffer);
     if (diffResult.hasConflicts) {
       writeJsonAtomic(paths.conflictsFile, {
@@ -528,6 +536,9 @@ export function exportTaskDiff({ stateDir = resolveDefaultStateDir(), taskId }) 
       task.currentSnapshotId = diffResult.currentSnapshotId;
       task.updatedAt = new Date().toISOString();
       writeJsonAtomic(paths.taskFile, task, isValidTaskSchema);
+    }
+    if (existsSync(paths.intentFile)) {
+      unlinkSync(paths.intentFile);
     }
 
     return formatHostEnvelope('export-diff', task, {
