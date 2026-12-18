@@ -669,3 +669,37 @@ test('explicit finding IDs keep idempotent replay and do not collide with later 
     assert.deepEqual(state.roots['root-2'].findings, ['finding-2']);
   });
 });
+
+test('a pending observation does not clear an unresolved confirmed root', () => {
+  withSandbox((stateDir) => {
+    const scope = { stateDir, taskId: TASK_ID };
+    const confirmed = recordFinding({ ...scope, finding: completeEvidence() });
+    assert.equal(confirmed.ok, true);
+
+    const pending = recordFinding({
+      ...scope,
+      finding: completeEvidence({
+        rootId: confirmed.rootId,
+        caseId: 'case-login-adjacent',
+        status: 'pending',
+        reason: 'An adjacent case still needs verification',
+      }),
+    });
+    assert.equal(pending.ok, true);
+    const state = getFindingsState(scope).state;
+    assert.equal(state.roots[confirmed.rootId].status, 'confirmed');
+    assert.equal(state.roots[confirmed.rootId].statusHistory.at(-1).status, 'pending');
+    assert.ok(evaluateFindingsPassGate(state).blockers.some((b) => b.type === 'confirmed_defect'));
+
+    const resolved = recordFinding({
+      ...scope,
+      finding: completeEvidence({
+        rootId: confirmed.rootId,
+        status: 'resolved',
+        reason: 'Independent replay now accepts valid input',
+      }),
+    });
+    assert.equal(resolved.ok, true);
+    assert.equal(evaluateFindingsPassGate(getFindingsState(scope).state).pass, true);
+  });
+});

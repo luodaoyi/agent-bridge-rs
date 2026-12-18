@@ -180,13 +180,16 @@ function addFindingToRoot(state, root, finding, fields, status, reason, now) {
     root.titles.push({ title: fields.title, findingId: finding.findingId, at: now });
   }
   if (root.titles.length > 0 && !root.title) root.title = fields.title;
-  root.evidence = {
-    expected: fields.expected,
-    trigger: fields.trigger,
-    actual: fields.actual,
-    impact: fields.impact,
-    evidence: clone(fields.evidence),
-  };
+  const keepsConfirmation = root.status === 'confirmed' && status === 'pending';
+  if (!keepsConfirmation) {
+    root.evidence = {
+      expected: fields.expected,
+      trigger: fields.trigger,
+      actual: fields.actual,
+      impact: fields.impact,
+      evidence: clone(fields.evidence),
+    };
+  }
   if (finding.significant === true) root.significant = true;
   if (finding.severity) root.severity = finding.severity;
 
@@ -194,8 +197,10 @@ function addFindingToRoot(state, root, finding, fields, status, reason, now) {
     const previousStatus = root.status;
     const reopening =
       BLOCKING_TERMINAL.has(previousStatus) && (status === 'confirmed' || status === 'pending');
-    root.status = status;
-    root.statusReason = reason;
+    if (!keepsConfirmation) {
+      root.status = status;
+      root.statusReason = reason;
+    }
     root.statusHistory.push({
       status,
       reason,
