@@ -189,6 +189,18 @@ jobs:
           AGENT_BRIDGE_TEST_BINARY: ${{ matrix.binary }}
         run: node test/launcher.test.js
 
+      - name: Verify actual Pi report and owned-session cleanup with a local provider
+        if: matrix.platform == 'linux-x86_64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="$(mktemp -d)"
+          trap 'rm -rf "$fixture"' EXIT
+          npm install --prefix "$fixture/client" --cache "$fixture/npm-cache" --no-audit --no-fund \
+            @earendil-works/pi-coding-agent@1.10.0
+          node scripts/audit-controller-local-pi-smoke.mjs --bridge \
+            "${{ matrix.binary }}" "$fixture/client/node_modules/.bin/pi" "$fixture/evidence"
+
   ci-gate:
     if: ${{ always() }}
     needs:
