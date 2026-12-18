@@ -103,7 +103,7 @@ import net from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { Worker } from 'node:worker_threads';
 const p = ${paths};
-const out = {};
+const out = { nodeVersion: process.version };
 try { out.allowedRead = fs.readFileSync(p.allowedFile, 'utf8').trim() === 'allowed'; } catch { out.allowedRead = false; }
 try {
   fs.writeFileSync(p.effectDir + '/probe-out.txt', 'ok');
@@ -219,7 +219,7 @@ fs.writeFileSync('${TARGET_EFFECTS}/mount-probe.txt', 'ok');
     }
     return {
       ok: true,
-      nodeVersion: process.version,
+      nodeVersion: parsed.nodeVersion,
       checks,
       boundary: VALIDATION_RUNTIME_BOUNDARY,
     };

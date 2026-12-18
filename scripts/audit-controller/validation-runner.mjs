@@ -208,7 +208,7 @@ function runValidationUnlocked({ ctx, execPath, now, overrideContract = null, pe
       verdict: 'BLOCKED',
       detail: probe.detail || null,
       checks: probe.checks || null,
-      nodeVersion: process.version,
+      controllerNodeVersion: process.version,
     });
   }
   const beforeSnapshot = computeSnapshotId({ task: ctx.task, paths: ctx.paths });
@@ -288,7 +288,7 @@ function runValidationUnlocked({ ctx, execPath, now, overrideContract = null, pe
     startedAt,
     completedAt,
     runtime: {
-      nodeVersion: process.version,
+      nodeVersion: probe.nodeVersion,
       permissionModel: PERMISSION_MODEL,
       safeExecutionProbe: probe,
       boundary: VALIDATION_RUNTIME_BOUNDARY,

@@ -261,6 +261,21 @@ const CASE_REJECT_HYPHEN = {
   expect: { stdout: 'rejected\n' },
 };
 
+test('freezing preserves a valid side-effect filename that is also an object prototype key', t => {
+  const sandbox = mkdtempSync(join(tmpdir(), 'ab-audit-validation-effect-name-'));
+  t.after(() => rmSync(sandbox, { recursive: true, force: true }));
+  const { stateDir, taskId } = createValidationTask(sandbox, FIXED_V1_PROGRAM);
+  const files = Object.fromEntries([['__proto__', 'expected bytes']]);
+  const frozen = freezeAcceptanceContract({
+    stateDir, taskId, cases: [{ ...CASE_ACCEPT_GOOD, expect: { stdout: 'accepted\n', files } }],
+  });
+  assert.equal(frozen.ok, true, JSON.stringify(frozen));
+  const stored = loadLatestContract({ stateDir, taskId });
+  assert.equal(stored.ok, true, JSON.stringify(stored));
+  assert.deepEqual(Object.entries(stored.contract.cases[0].expect.files),
+    [['__proto__', 'expected bytes']]);
+});
+
 test('Linux mount isolation and Node permissions both enforce the validation boundary', () => {
   const probe = probeSafeExecution();
   assert.equal(probe.ok, true, JSON.stringify(probe));

@@ -107,7 +107,7 @@ function normalizeCase(input, index) {
     if (!expected.files || typeof expected.files !== 'object' || Array.isArray(expected.files)) {
       throw new Error(`Case ${input.id} expect.files must be an object`);
     }
-    const files = {};
+    const files = Object.create(null);
     for (const [relPath, content] of Object.entries(expected.files)) {
       const normalized = normalizeRelPath(relPath);
       if (normalized === '.' || normalized === '.git' || normalized.startsWith('.git/')) {
