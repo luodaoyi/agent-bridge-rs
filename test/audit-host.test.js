@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join, resolve, dirname } from 'node:path';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { hostCommand } from '../scripts/audit-controller.mjs';
 import { createManaged } from '../scripts/audit-controller/host-gates.mjs';
 
@@ -416,4 +416,40 @@ test('packed local install runs managed create and report offline outside source
   assert.equal(blocked.failure, 'spawn_failed');
   assert.equal(blocked.reports[0].sessionId, null);
   assert.equal(cli('report', '--task-id', start.taskId).status, 'INCOMPLETE');
+});
+
+test('finished managed tasks leave active budget matching without releasing active overlaps', async t => {
+  const f = fixture(t, good);
+  const first = await f.start();
+  const changed = { ...config, goal: 'another task over the same files', bridgeBin: join(f.stateDir, 'controlled-cli') };
+  const createChanged = () => f.raw({ command: 'create', config: changed });
+  assert.equal((await createChanged()).errorCode, 'AMBIGUOUS_ACTIVE_TASK');
+
+  const finished = await f.finish();
+  assert.equal(finished.phase, 'terminal');
+  assert.equal(finished.status, 'INCOMPLETE');
+  const second = await createChanged();
+  assert.equal(second.ok, true);
+  assert.notEqual(second.taskId, first.taskId);
+  assert.equal((await createChanged()).taskId, second.taskId);
+
+  f.view = second;
+  await f.finish();
+  const fresh = await f.start();
+  assert.notEqual(fresh.taskId, first.taskId);
+  assert.equal((await f.start()).taskId, fresh.taskId);
+});
+
+
+test('an in-scope nonregular dependency stays blocked without claiming it changed', async t => {
+  const f = fixture(t, good);
+  symlinkSync('view.css', join(f.repoDir, 'view-link.css'));
+  execFileSync('git', ['add', 'view-link.css'], { cwd: f.repoDir });
+  const result = await f.raw({ command: 'create', config: {
+    ...config, readPaths: [...config.readPaths, 'view-link.css'],
+  } });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.conflicts, [
+    { path: 'view-link.css', reason: 'source_dependency_not_isolated' },
+  ]);
 });

@@ -145,7 +145,8 @@ export function checkSource(diff) {
     const current = readRegularFileWithDigest(join(repo.canonicalRoot, path), repo.canonicalRoot);
     const original = baseline.fileDigests[path];
     if ((current.exists && !original) || (original && (current.sha256 !== original.sha256 || current.exists !== original.exists))) {
-      diff.conflicts.push({ path, reason: 'source_dependency_changed' });
+      diff.conflicts.push({ path, reason: current.nonRegular
+        ? 'source_dependency_not_isolated' : 'source_dependency_changed' });
       diff.safeToApply = false;
     }
   }

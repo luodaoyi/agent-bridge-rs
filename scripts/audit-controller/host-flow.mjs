@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { acquireLock, newId, readJsonStrict, writeJsonAtomic } from './store.mjs';
+import { acquireLock, newId, readManagedHost, writeJsonAtomic } from './store.mjs';
 import { exportTaskDiff, showTask, resolveDefaultStateDir } from './tasks.mjs';
 import { createBridgeController, createCliTransport, createTaskBridgePersistence, parseStructuredReport } from './bridge.mjs';
 import { normalizeCases } from './validation-contracts.mjs';
@@ -317,8 +317,7 @@ export async function hostCommand(opts, transport) {
   try {
     const persistence = createTaskBridgePersistence(key);
     const file = join(persistence.taskDir, 'host.json');
-    const h = checked(readJsonStrict(file, o => o?.taskId === taskId && Number.isInteger(o.revision) &&
-      Array.isArray(o.history) && Array.isArray(o.reports) && text(o.phase))).data;
+    const h = checked(readManagedHost(persistence.taskDir, taskId)).data;
     const save = () => { h.revision++; writeJsonAtomic(file, h); };
     const refresh = () => {
       const ledger = ledgers(key);

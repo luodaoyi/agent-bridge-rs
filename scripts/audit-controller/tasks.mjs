@@ -12,7 +12,7 @@ import {
 import {
   acquireLock,
   ensureDir,
-  inspectJsonWithBackup,
+  inspectJsonWithBackup, isTaskActive,
   newId,
   readJsonStrict,
   readJsonWithBackup,
@@ -178,12 +178,12 @@ function scanAllTasks(stateDir) {
       results.push({ taskId, ok: false, reason: 'invalid_task_id', task: null, repoRoot: null });
       continue;
     }
-    const { taskFile } = getTaskPaths(stateDir, taskId);
+    const { taskDir, taskFile } = getTaskPaths(stateDir, taskId);
     const inspected = inspectJsonWithBackup(taskFile, isValidTaskSchema);
     if (inspected.ok) {
       results.push({
         taskId,
-        ok: true,
+        ok: true, active: isTaskActive(taskDir, inspected.data, TERMINAL_PHASES),
         task: inspected.data,
         repoRoot: inspected.data.repo.canonicalRoot,
       });
@@ -263,9 +263,9 @@ export function createTask({
       (item) => !item.ok && (!item.repoRoot || item.repoRoot === sourceInfo.canonicalRoot)
     );
     const activeMatch = existingList.find(
-      (item) => item.ok && item.task.identityKey === identityKey && !TERMINAL_PHASES.has(item.task.phase)
+      (item) => item.ok && item.active && item.task.identityKey === identityKey
     );
-    const overlapping = activeMatch ? [] : existingList.filter((item) => item.ok && !TERMINAL_PHASES.has(item.task.phase) && item.task.repo.canonicalRoot === sourceInfo.canonicalRoot && scopesOverlap(item.task.scope, scope));
+    const overlapping = activeMatch ? [] : existingList.filter((item) => item.ok && item.active && item.task.repo.canonicalRoot === sourceInfo.canonicalRoot && scopesOverlap(item.task.scope, scope));
 
     if (activeMatch) {
       matchedTaskId = activeMatch.taskId;
@@ -437,7 +437,7 @@ export function resumeTask({
       scope,
     });
     const found = scanAllTasks(stateDir).find(
-      (item) => item.ok && item.task.identityKey === identityKey && !TERMINAL_PHASES.has(item.task.phase)
+      (item) => item.ok && item.active && item.task.identityKey === identityKey
     );
     if (!found) {
       return {
