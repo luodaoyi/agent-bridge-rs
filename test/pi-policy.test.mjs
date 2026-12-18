@@ -24,7 +24,7 @@ test('authorized read, exact edit and new file write run real filesystem operati
   operate(policy, 'edit', { path: 'src/main.js', oldText: '1', newText: '2' });
   assert.equal(readFileSync(join(root, 'src/main.js'), 'utf8'), 'return 2;');
   operate(policy, 'write', { path: 'src/nested/new.js', content: 'hello' });
-  assert.deepEqual(operate(policy, 'list', {}), ['src/main.js', 'src/nested/new.js']);
+  assert.deepEqual(operate(policy, 'list', {}).sort(), ['src/main.js', 'src/nested/new.js']);
   assert.throws(() => operate(policy, 'edit', { path: 'src/main.js', oldText: 'missing', newText: 'oops' }));
   assert.equal(readFileSync(join(root, 'src/main.js'), 'utf8'), 'return 2;');
 });
@@ -142,4 +142,33 @@ test('invalid policy or policy stored inside the writable replica prevents initi
   assert.throws(() => loadPolicy(join(root, 'policy.json'), root));
   writeFileSync(file, JSON.stringify({ ...data, read: ['../**'] }));
   assert.throws(() => loadPolicy(file, root));
+});
+
+test('metadata case variants are inaccessible while similarly named authorized directories still work', t => {
+  const { root, policy: scoped } = fixture(t);
+  const policy = { ...scoped, read: ['**'], write: ['**'] };
+  for (const name of ['.git', '.GIT', '.Git', '.pi', '.PI', '.Pi']) {
+    mkdirSync(join(root, name), { recursive: true });
+    const path = name + '/config';
+    writeFileSync(join(root, path), 'protected-metadata');
+    assert.throws(() => operate(policy, 'read', { path }), /Invalid relative path/);
+    assert.throws(() => operate(policy, 'write', { path, content: 'bad' }), /Invalid relative path/);
+    assert.throws(() => operate(policy, 'edit', { path, oldText: 'protected', newText: 'bad' }), /Invalid relative path/);
+    assert.equal(readFileSync(join(root, path), 'utf8'), 'protected-metadata');
+  }
+  operate(policy, 'write', { path: '.github/config', content: 'legitimate' });
+  assert.equal(operate(policy, 'read', { path: '.github/config' }), 'legitimate');
+});
+
+test('edit enforces the read cap before loading or shrinking an oversized file and permits the exact limit', t => {
+  const { root, policy } = fixture(t);
+  const path = 'src/large.txt';
+  const oversized = 'a' + 'x'.repeat(1024 * 1024);
+  writeFileSync(join(root, path), oversized);
+  assert.throws(() => operate(policy, 'edit', { path, oldText: 'a', newText: '' }), /File exceeds 1 MiB/);
+  assert.equal(readFileSync(join(root, path), 'utf8'), oversized);
+  const allowed = 'a' + 'x'.repeat(1024 * 1024 - 1);
+  writeFileSync(join(root, path), allowed);
+  operate(policy, 'edit', { path, oldText: 'a', newText: 'b' });
+  assert.equal(operate(policy, 'read', { path }), 'b' + 'x'.repeat(1024 * 1024 - 1));
 });

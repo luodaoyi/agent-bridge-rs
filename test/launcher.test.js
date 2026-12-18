@@ -451,7 +451,9 @@ setTimeout(() => {
       env: isoEnv,
       encoding: 'utf8',
     });
-    rmSync(workDir, { recursive: true, force: true });
+    assert(resolve(workDir).startsWith(join(resolve(tmpBase), 'ab88-')), 'cleanup must stay in the owned test directory');
+    // Runtime stop is acknowledged before its process releases Windows cwd handles.
+    rmSync(workDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 });
 
