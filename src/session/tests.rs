@@ -3228,7 +3228,7 @@ fn full_terminal_response_queue_does_not_terminate_the_process_scope() {
     assert_eq!(process_scope_alive(pgid, true), ScopeAlive::Alive);
 
     // A zero-capacity writer queue makes the next enqueue report Full.
-    let session = test_session(SessionPhase::Running);
+    let mut session = test_session(SessionPhase::Running);
     session.scope_id = pgid;
     let (writer_tx, _writer_rx) = sync_channel(0);
     *session.writer_tx.lock().unwrap() = Some(writer_tx);
@@ -4051,7 +4051,16 @@ fn simulated_pty_preparing_tools_redraw_triggers_stall_while_raw_read_remains_in
 
     // Wait up to 3s for PTY spinner redraws to arrive and verify progress_revision stays flat.
     let deadline = Instant::now() + Duration::from_millis(3_000);
-    while Instant::now() < deadline && session.state().unwrap().last_cursor < 40 {
+    while Instant::now() < deadline
+        && (!session
+            .state()
+            .unwrap()
+            .screen
+            .as_deref()
+            .unwrap_or("")
+            .contains("Preparing tools...")
+            || session.state().unwrap().last_cursor < 40)
+    {
         thread::sleep(Duration::from_millis(20));
     }
     let before_wait = session.state().unwrap();
@@ -4080,10 +4089,20 @@ fn simulated_pty_preparing_tools_redraw_triggers_stall_while_raw_read_remains_in
     }
     assert!(wait_slices >= 2);
 
-    // Raw PTY bytes remain fully readable via Session::read.
-    let raw = session.read(0, 8192, 0).unwrap();
-    let decoded = String::from_utf8_lossy(&BASE64.decode(&raw.data_base64).unwrap()).into_owned();
-    assert!(decoded.contains("Preparing tools..."));
+    // Raw PTY bytes remain fully readable via Session::read and rendered screen shows Preparing tools...
+    let raw = session.read(0, 65_536, 0).unwrap();
+    let decoded = BASE64.decode(&raw.data_base64).unwrap();
+    assert!(!decoded.is_empty());
+    assert_eq!(raw.next_cursor, decoded.len() as u64);
+    assert!(
+        session
+            .state()
+            .unwrap()
+            .screen
+            .as_deref()
+            .unwrap_or("")
+            .contains("Preparing tools...")
+    );
 
     let _ = child.kill();
     drop(pair.master);

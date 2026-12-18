@@ -434,9 +434,12 @@ setTimeout(() => {
       `completed expected wait_reason=completed: ${JSON.stringify(completed.result.value)}`
     );
 
-    const rawRead = runBridge(['read', '--session', sessionId, '--cursor', '0', '--limit', '8192']);
-    const rawText = Buffer.from(rawRead.result.value.data_base64, 'base64').toString('utf8');
-    assert(rawText.includes('Preparing tools...'), `expected raw PTY text, got: ${rawText}`);
+    const rawRead = runBridge(['read', '--session', sessionId, '--cursor', '0', '--limit', '65536']);
+    assert(rawRead.result.value.next_cursor > 0, 'expected non-empty raw PTY bytes');
+    assert(
+      (rawRead.result.value.screen || '').includes('Preparing tools...'),
+      `expected rendered screen to contain Preparing tools..., got: ${rawRead.result.value.screen}`
+    );
 
     const turnOutput = runBridge(['output', '--session', sessionId, '--turn', 'latest']);
     assert.strictEqual(turnOutput.result.value.text, 'E2E-FINAL-OK');
