@@ -1,6 +1,6 @@
 # 审计控制器独立行为验证
 
-本模块提供冻结契约、受限执行和快照绑定的独立行为验证。主会话通过模块接口调用；完整命令入口与任务接受门禁由 #97 集成。行为验证需要支持文件、进程和网络权限限制的 Node 运行时，当前实测为 Node 26。运行时在实际权限探测不足时返回受阻，不能产生通过证据。
+本模块提供冻结契约、受限执行和快照绑定的独立行为验证。主会话通过模块接口调用；完整命令入口与任务接受门禁由 #97 集成。行为验证需要 Linux、Bubblewrap（`/usr/bin/bwrap`，允许启动非特权命名空间）及支持文件、进程和网络权限限制的 Node 26。运行时在实际权限探测不足时返回受阻，不能产生通过证据。
 
 ## 目标与边界
 
@@ -65,33 +65,13 @@
 - 副作用文件固定相对每案例副作用目录读取；读取时拒绝符号链接、非普通文件和目录逃逸。
 - `timeoutMs` 取值 50..10000；超时、崩溃、进程信号终止、输出超限、入口缺失、缺失案例文件、契约篡改、运行中快照变化都判失败或阻塞，不算通过。
 
-## Node v26 安全执行边界（实测）
+## 验证执行边界
 
-在 Node `v26.13.0`（Windows）上实测，目标子进程以以下参数启动：
+可信控制器与证据写入留在宿主。被测程序通过 Bubblewrap 在独立挂载、进程和网络命名空间执行，只挂载只读的 Node 运行时及依赖、只读副本 `/replica` 和该案例可写目录 `/effects`。不挂载用户目录、验收契约或证据，不继承宿主环境变量；`cwd`、`TMPDIR` 和 `AUDIT_EFFECT_DIR` 指向 `/effects`。不支持的宿主不会回退到无隔离执行。 目标正常退出必须有 Bubblewrap 的独立状态记录，启动失败不是目标的非零退出；退出码断言限 0–128，以免把信号终止误认成预期退出。
 
-```text
-node --permission
-     --allow-fs-read=<replicaDir>
-     --allow-fs-read=<perCaseEffectDir>
-     --allow-fs-write=<perCaseEffectDir>
-     <entry> <args...>
-```
+每次验证先在不启用 Node 权限的情况下探测真实挂载边界：宿主标记不可读取、副本读取正常但不可写、副作用目录可写；然后探测 Node 权限对文件、子进程、Worker、内部绑定和网络连接的限制。任一探测失败返回 `SAFE_EXECUTION_UNAVAILABLE` / `BLOCKED`，不执行被测代码，也不写入通过证据。仅 Node 权限生成的旧证据不能作为当前通过依据。
 
-并显式替代环境变量，不继承宿主 `NODE_OPTIONS`、`PATH`、HOME 等；`cwd`、`TMPDIR`/`TMP`/`TEMP` 和 `AUDIT_EFFECT_DIR` 指向每案例副作用目录。
-
-权限探测 `probeSafeExecution` 会实际尝试并确认：
-
-- 读取副本和写入副作用目录成功；
-- 读取/写入/列出允许目录之外失败（`ERR_ACCESS_DENIED`）；
-- `child_process` 启动失败；
-- `worker_threads` 构造失败；
-- `process.binding('fs')` 被拒绝；
-- 对本地回环 `127.0.0.1:1` 发起真实 `net.connect` 连接尝试，必须以 `ERR_ACCESS_DENIED` 失败（不产生外部网络流量，捕获后销毁 socket）；若旧运行时未限制网络、连接成功或超时，探测失败并阻塞；
-- 允许目录之外没有产生写入。
-
-在 `--permission` 下，以下能力默认被拒绝：`child_process`、`worker_threads`、native addons、FFI、网络、inspector、WASI、OpenSSL store。探测同时实际验证回环网络连接返回 `ERR_ACCESS_DENIED`；若当前 Node 不支持这些参数、旧运行时未拒绝回环连接，或探测中任一限制未生效，`runValidation` 返回 `SAFE_EXECUTION_UNAVAILABLE` 且 `verdict: "BLOCKED"`，不启动目标代码、不写入通过证据。
-
-**精确边界**：这是目标 Node 进程内的权限模型与路径白名单，不是操作系统沙箱、容器或用户 ACL。验收与证据保护来自“文件位于副本之外 + 目标进程只能读取副本/只能写每案例副作用目录 + 禁止子进程/worker/addon/FFI + 契约哈希与快照前后校验”，不是同用户只读文件标记。同一 OS 用户下运行的受信任进程（例如主会话或控制器）仍可读写任务目录；Node 运行时自身漏洞、OS 级同用户恶意进程或物理访问不在保证范围内。因此该模块只隔离被测目标进程对验收/证据的普通 Node 文件与进程操作，不宣称隔离任意本机代码。
+该边界只约束控制器启动的验证目标。外部同用户进程、内核漏洞，以及在副本内预先放入的敏感数据不在保护范围内。普通 Bridge 会话不受影响；Windows/macOS 原生控制器验证尚未支持。
 
 ## 攻击与故障行为记录
 
@@ -120,32 +100,17 @@ node --permission
 
 ## 可复现验证命令与结果
 
-本准备分支实跑：
+在符合上述隔离要求的 Linux 环境、或 GitHub Actions 的 `validate` 作业中运行：
 
 ```sh
 node --test test/audit-validation.test.js
 ```
 
-观察到的结果（Node v26.13.0，Windows）：
-
-- 10 个测试全部通过，0 失败。
-- 通过测试名：
-  - `Node permission probe enforces filesystem, network, child, worker, and binding restrictions`
-  - `paired tiny program fails before repair, passes after repair, and reject-all regression is caught with stale pass invalidation`
-  - `appending confirmed cases is versioned append-only, replays on pre-fix snapshot, and preserves history and denominator`
-  - `target attacks, forged output, timeout, and crash cannot pass; side effects are verified; external contract tamper fails closed`
-  - `validation fails closed when safe execution runtime is unavailable`
-  - `concurrent appends publish complete replayed versions without losing contract parents`
-  - `a crash during pre-fix replay never publishes a half-verified contract`
-  - `target timeout kills a SIGTERM-trapping process while a timely neighbor still succeeds`
-  - `oversized target effects are rejected without loading contents while exact-size effects pass`
-  - `a newer failed execution supersedes a pass even when controller clock moves backward`
-
 证据文件的时间前缀在同一验证锁内至少比已发布前缀加一，时钟回拨或同毫秒运行不会改变发布顺序，无需额外计数文件。真实目标在同一代码快照上先通过、后失败的时钟回拨测试在修复前错误返回通过，修复后正确选择最新失败。
 
 副作用文件在目标退出后按冻结预期字节数限制读取：超过预期长度直接记为不匹配，不载入内容或计算整文件哈希。实际目标创建 2 MiB 文件的测试在修复前失败，修复后拒绝；相邻精确长度的正常文件通过。同用户并发恶意进程仍不在该边界内。
 
-崩溃回归通过公开追加接口启动真实控制器和目标程序，在目标实际运行时终止该控制器，再检查发布版本；旧实现实际暴露 v2，修复后保持 v1。目标超时使用强制终止信号，避免 POSIX 程序忽略 SIGTERM 后无限等待；Windows 本地验证通过，POSIX 行为由 Linux CI 验证。
+崩溃回归通过公开追加接口启动真实控制器和目标程序，在目标实际运行时终止该控制器，再检查发布版本；旧实现实际暴露 v2，修复后保持 v1。目标超时使用强制终止信号，避免 POSIX 程序忽略 SIGTERM 后无限等待；更新后的 Linux 测试通过案例副作用文件确认目标已启动，不把命名空间内的 PID 当作宿主 PID。
 
 数据与限制：
 

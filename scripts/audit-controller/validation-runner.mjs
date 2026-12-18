@@ -21,6 +21,7 @@ import {
 } from './validation-runtime.mjs';
 
 const MAX_CLIP = 4096;
+const PERMISSION_MODEL = 'linux-bubblewrap-node-v1';
 
 function computeSnapshotId({ task, paths }) {
   const tempIndexPath = join(
@@ -207,7 +208,7 @@ function runValidationUnlocked({ ctx, execPath, now, overrideContract = null, pe
       verdict: 'BLOCKED',
       detail: probe.detail || null,
       checks: probe.checks || null,
-      nodeVersion: process.version,
+      controllerNodeVersion: process.version,
     });
   }
   const beforeSnapshot = computeSnapshotId({ task: ctx.task, paths: ctx.paths });
@@ -287,8 +288,8 @@ function runValidationUnlocked({ ctx, execPath, now, overrideContract = null, pe
     startedAt,
     completedAt,
     runtime: {
-      nodeVersion: process.version,
-      permissionModel: 'node-permission',
+      nodeVersion: probe.nodeVersion,
+      permissionModel: PERMISSION_MODEL,
       safeExecutionProbe: probe,
       boundary: VALIDATION_RUNTIME_BOUNDARY,
     },
@@ -402,6 +403,10 @@ export function checkValidationPass({
           currentContractVersion: loaded.version,
           evidenceId: latest.evidenceId || null,
         };
+      }
+      if (latest.runtime?.permissionModel !== PERMISSION_MODEL) {
+        return { ok: true, passed: false, reason: 'stale_execution_boundary',
+          evidenceId: latest.evidenceId };
       }
       const expectedIds = loaded.contract.cases.map((item) => item.id);
       const resultIds = latest.caseResults.map((item) => item.caseId);
