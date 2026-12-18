@@ -132,6 +132,7 @@ pub(super) fn dispatch(
         Request::Create {
             worker,
             cwd,
+            pi_policy,
             prompt,
             model,
             owner,
@@ -149,6 +150,7 @@ pub(super) fn dispatch(
             dangerously_bypass,
             client_kind,
             client_session_id.map(str::to_owned),
+            pi_policy,
         )?)),
         Request::List => ResponseResult::Sessions {
             sessions: state.host.list()?,

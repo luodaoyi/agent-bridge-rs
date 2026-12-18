@@ -2,6 +2,33 @@ use super::*;
 use crate::protocol::WaitCondition;
 
 #[test]
+fn pi_policy_requires_explicit_pi_worker_and_survives_cli_parsing() {
+    let action = parse_args(vec![
+        "create".into(),
+        "--worker".into(),
+        "pi".into(),
+        "--pi-policy".into(),
+        "policy.json".into(),
+    ])
+    .unwrap();
+    assert!(
+        matches!(action, Action::Rpc { request: Request::Create { pi_policy: Some(path), .. }, .. } if path == "policy.json")
+    );
+    for worker in ["grok", "codex"] {
+        assert!(
+            parse_args(vec![
+                "create".into(),
+                "--worker".into(),
+                worker.into(),
+                "--pi-policy".into(),
+                "policy.json".into()
+            ])
+            .is_err()
+        );
+    }
+}
+
+#[test]
 fn idle_upgrade_follows_server_upgrade_available_flag() -> Result<()> {
     let mut info: ServerInfo = serde_json::from_value(serde_json::json!({
         "version": "0.0.1",
@@ -115,6 +142,7 @@ fn create_and_terminal_create_require_explicit_worker_and_enforce_codex_only_fla
         codex_create,
         Action::Rpc {
             request: Request::Create {
+                pi_policy: None,
                 worker: WorkerKind::Codex,
                 always_approve: true,
                 sandbox: Some(CodexSandboxMode::ReadOnly),
@@ -297,6 +325,7 @@ fn parses_pi_worker_create_doctor_and_internal_hook() {
         create,
         Action::Rpc {
             request: Request::Create {
+                pi_policy: None,
                 worker: WorkerKind::Pi,
                 model: Some(model),
                 always_approve: true,

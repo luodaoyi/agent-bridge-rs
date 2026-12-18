@@ -191,6 +191,8 @@ pub(crate) enum Request {
         #[serde(default)]
         worker: WorkerKind,
         cwd: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pi_policy: Option<String>,
         prompt: Option<String>,
         model: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -195,6 +195,7 @@ fn parse_create(arguments: &[OsString]) -> Result<Action> {
         arguments,
         &[
             "--worker",
+            "--pi-policy",
             "--cwd",
             "--prompt",
             "--model",
@@ -205,6 +206,10 @@ fn parse_create(arguments: &[OsString]) -> Result<Action> {
         ],
     )?;
     let worker: WorkerKind = required(&options, "--worker")?.parse()?;
+    let pi_policy = options.get("--pi-policy").cloned();
+    if pi_policy.is_some() && worker != WorkerKind::Pi {
+        bail!("--pi-policy is only supported with --worker pi");
+    }
     let sandbox = options
         .get("--sandbox")
         .map(|value| value.parse::<CodexSandboxMode>())
@@ -224,6 +229,7 @@ fn parse_create(arguments: &[OsString]) -> Result<Action> {
         Request::Create {
             worker,
             cwd,
+            pi_policy,
             prompt: options.get("--prompt").cloned(),
             model: options.get("--model").cloned(),
             owner: options.get("--owner").cloned().or_else(default_owner),

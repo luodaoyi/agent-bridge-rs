@@ -1,4 +1,5 @@
 mod io;
+mod policy;
 mod process;
 mod registry;
 mod snapshot;
@@ -10,6 +11,7 @@ mod web_events;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub(crate) use policy::PiPolicy;
 #[cfg(windows)]
 pub(crate) use process::run_windows_job_child;
 pub(crate) use registry::{CloseError, HostRevision, OrphanPolicy, SessionHost};
@@ -118,6 +120,7 @@ struct LaunchConfig {
     client_lease: Option<Arc<AtomicU64>>,
     orphan_policy: OrphanPolicy,
     pi_extension_path: Option<PathBuf>,
+    pi_policy: Option<PiPolicy>,
     pi_turns_dir: Option<PathBuf>,
 }
 
@@ -166,6 +169,7 @@ struct Session {
     shutdown: AtomicBool,
     cleanup_claimed: AtomicBool,
     cleanup_committed: AtomicBool,
+    pi_policy: Option<PiPolicy>,
     turns_dir: Option<PathBuf>,
 }
 
@@ -299,6 +303,10 @@ impl Session {
             state_dir.as_deref(),
         );
         #[cfg(not(windows))]
+        if let Some(policy) = config.pi_policy.as_ref() {
+            worker::apply_pi_policy(&mut command, policy.path())?;
+        }
+        #[cfg(not(windows))]
         if let Some(dir) = config.pi_turns_dir.as_deref() {
             command.env("AGENT_BRIDGE_TURNS_DIR", dir.as_os_str());
         }
@@ -374,6 +382,7 @@ impl Session {
             shutdown: AtomicBool::new(false),
             cleanup_claimed: AtomicBool::new(false),
             cleanup_committed: AtomicBool::new(false),
+            pi_policy: config.pi_policy,
             turns_dir: config.pi_turns_dir,
         });
 

@@ -298,6 +298,7 @@ fn terminal_session(options: TerminalOptions) -> Result<String> {
     let response = create_session(Request::Create {
         worker,
         cwd,
+        pi_policy: None,
         prompt: options.prompt,
         model: options.model,
         owner: options.owner,

@@ -196,6 +196,35 @@ pub(crate) fn default_pi_bin() -> OsString {
 
 const PI_BRIDGE_EXTENSION: &str = include_str!("../../hooks/pi/agent-bridge-pi.mjs");
 
+pub(crate) fn apply_pi_policy(command: &mut CommandBuilder, policy: &Path) -> Result<()> {
+    let extension = ensure_pi_extension_in(
+        &pi_bridge_extension_dir()?,
+        "agent-bridge-policy.mjs",
+        include_str!("../../hooks/pi-policy.mjs"),
+    )?;
+    append_pi_policy_args(command, policy, &extension);
+    Ok(())
+}
+
+pub(super) fn append_pi_policy_args(command: &mut CommandBuilder, policy: &Path, extension: &Path) {
+    for flag in [
+        "--no-builtin-tools",
+        "--no-extensions",
+        "--no-mcp",
+        "--no-skills",
+        "--no-prompt-templates",
+        "--no-themes",
+        "--no-context-files",
+        "--no-approve",
+    ] {
+        command.arg(flag);
+    }
+    command.arg("-e");
+    command.arg(extension);
+    command.arg("--audit-policy");
+    command.arg(policy);
+}
+
 fn pi_bridge_extension_dir() -> Result<PathBuf> {
     #[cfg(unix)]
     {
@@ -221,6 +250,10 @@ pub(crate) fn ensure_pi_bridge_extension() -> Result<PathBuf> {
 }
 
 pub(crate) fn ensure_pi_bridge_extension_in(dir: &Path) -> Result<PathBuf> {
+    ensure_pi_extension_in(dir, "agent-bridge-pi.mjs", PI_BRIDGE_EXTENSION)
+}
+
+fn ensure_pi_extension_in(dir: &Path, name: &str, content: &str) -> Result<PathBuf> {
     if let Ok(meta) = fs::symlink_metadata(dir) {
         if meta.file_type().is_symlink() || !meta.is_dir() {
             bail!(
@@ -250,7 +283,7 @@ pub(crate) fn ensure_pi_bridge_extension_in(dir: &Path) -> Result<PathBuf> {
         }
     }
 
-    let target = dir.join("agent-bridge-pi.mjs");
+    let target = dir.join(name);
     match fs::symlink_metadata(&target) {
         Ok(meta) => {
             if meta.file_type().is_symlink() || !meta.is_file() {
@@ -260,7 +293,7 @@ pub(crate) fn ensure_pi_bridge_extension_in(dir: &Path) -> Result<PathBuf> {
                 );
             }
             if fs::read_to_string(&target)
-                .map(|existing| existing == PI_BRIDGE_EXTENSION)
+                .map(|existing| existing == content)
                 .unwrap_or(false)
             {
                 return Ok(target);
@@ -294,7 +327,7 @@ pub(crate) fn ensure_pi_bridge_extension_in(dir: &Path) -> Result<PathBuf> {
             }
         };
         let write_result = file
-            .write_all(PI_BRIDGE_EXTENSION.as_bytes())
+            .write_all(content.as_bytes())
             .and_then(|_| file.flush());
         drop(file);
         if let Err(error) = write_result {

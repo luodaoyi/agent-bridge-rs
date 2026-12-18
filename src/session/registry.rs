@@ -270,11 +270,19 @@ impl SessionHost {
         dangerously_bypass: bool,
         client_kind: Option<ClientKind>,
         client_session_id: Option<String>,
+        pi_policy: Option<String>,
     ) -> Result<SessionState> {
         let cwd = canonical_directory(Path::new(cwd))?;
         ensure_allowed_root(&cwd)?;
         validate_prompt(prompt.as_deref())?;
         validate_model(model.as_deref())?;
+        if pi_policy.is_some() && worker != WorkerKind::Pi {
+            bail!("pi_policy requires a Pi worker");
+        }
+        if pi_policy.is_some() && prompt.is_some() {
+            bail!("restricted Pi sessions require a policy handshake before sending a prompt");
+        }
+        let pi_policy_path = pi_policy.map(PathBuf::from);
         if worker != WorkerKind::Codex && (sandbox.is_some() || dangerously_bypass) {
             bail!("--sandbox and --dangerously-bypass are only supported when --worker codex");
         }
@@ -315,6 +323,9 @@ impl SessionHost {
         {
             bail!("generated a duplicate provider session ID");
         }
+        let pi_policy = pi_policy_path
+            .map(|path| PiPolicy::load(&path, &cwd, &provider_session_id))
+            .transpose()?;
         let pi_turns_dir = if worker == WorkerKind::Pi {
             Some(turns::create_session_turns_dir(&provider_session_id)?)
         } else {
@@ -338,6 +349,7 @@ impl SessionHost {
                 client_lease,
                 orphan_policy: self.orphan_policy,
                 pi_extension_path,
+                pi_policy,
                 pi_turns_dir: pi_turns_dir.clone(),
             },
             Arc::clone(&self.revision),

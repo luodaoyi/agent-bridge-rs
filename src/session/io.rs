@@ -158,6 +158,9 @@ impl Session {
         if inner.process_done || phase_is_terminal(inner.phase) || inner.error.is_some() {
             bail!("session is not writable");
         }
+        if let Some(policy) = self.pi_policy.as_ref() {
+            policy.verify_ready()?;
+        }
         let writer_guard = self
             .writer_tx
             .lock()
