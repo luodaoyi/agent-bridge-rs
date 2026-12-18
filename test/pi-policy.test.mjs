@@ -63,12 +63,73 @@ test('extension keeps all tools blocked before policy loads and allowlists read-
   let active;
   restrictedTools({ registerFlag() {}, getFlag: () => file, registerTool: tool => tools[tool.name] = tool, on: (event, fn) => events[event] = fn, setActiveTools: names => active = names });
   assert.equal(events.tool_call({ toolName: 'audit_read' }).block, true);
-  events.session_start({}, { cwd: root });
+  const previousSession = process.env.AGENT_BRIDGE_SESSION_ID;
+  process.env.AGENT_BRIDGE_SESSION_ID = 'session-ack-test';
+  try {
+    events.session_start({}, { cwd: root });
+  } finally {
+    if (previousSession === undefined) delete process.env.AGENT_BRIDGE_SESSION_ID;
+    else process.env.AGENT_BRIDGE_SESSION_ID = previousSession;
+  }
+  const ready = JSON.parse(readFileSync(file + '.ready', 'utf8'));
+  assert.equal(ready.version, 1);
+  assert.equal(ready.session, 'session-ack-test');
+  assert.equal(ready.role, 'auditor');
+  assert.equal(ready.root, root);
   assert.deepEqual(active, ['audit_read', 'audit_list']);
   for (const toolName of ['bash', 'powershell', 'write', 'audit_write', 'subagent', 'mcp__anything']) assert.equal(events.tool_call({ toolName }).block, true);
   assert.equal(events.tool_call({ toolName: 'audit_read' }), undefined);
   assert.equal((await tools.audit_read.execute('id', { path: 'src/main.js' })).content[0].text, 'return 1;');
   await assert.rejects(tools.audit_write.execute('id', { path: 'src/main.js', content: 'evil' }));
+});
+
+test('failed policy initialization keeps tools blocked and does not write an acknowledgement', t => {
+  const { file, root, data } = fixture(t, 'implementer');
+  const events = { session_start: null, tool_call: null }, tools = {};
+  restrictedTools({ registerFlag() {}, getFlag: () => file, registerTool: tool => tools[tool.name] = tool, on: (event, fn) => events[event] = fn, setActiveTools() {} });
+  writeFileSync(file, JSON.stringify({ ...data, role: 'auditor' }));
+  const previousSession = process.env.AGENT_BRIDGE_SESSION_ID;
+  process.env.AGENT_BRIDGE_SESSION_ID = 'session-invalid';
+  try {
+    assert.throws(() => events.session_start({}, { cwd: root }));
+  } finally {
+    if (previousSession === undefined) delete process.env.AGENT_BRIDGE_SESSION_ID;
+    else process.env.AGENT_BRIDGE_SESSION_ID = previousSession;
+  }
+  assert.throws(() => readFileSync(file + '.ready'));
+  assert.equal(events.tool_call({ toolName: 'audit_read' }).block, true);
+});
+
+test('ack write failure leaves tools blocked even after active tools are set', async t => {
+  const { file, root } = fixture(t, 'implementer');
+  const events = { session_start: null, tool_call: null }, tools = {};
+  restrictedTools({ registerFlag() {}, getFlag: () => file, registerTool: tool => tools[tool.name] = tool, on: (event, fn) => events[event] = fn, setActiveTools() {} });
+  writeFileSync(file + '.ready', 'stale');
+  const previousSession = process.env.AGENT_BRIDGE_SESSION_ID;
+  process.env.AGENT_BRIDGE_SESSION_ID = 'session-ack-failure';
+  try {
+    assert.throws(() => events.session_start({}, { cwd: root }));
+  } finally {
+    if (previousSession === undefined) delete process.env.AGENT_BRIDGE_SESSION_ID;
+    else process.env.AGENT_BRIDGE_SESSION_ID = previousSession;
+  }
+  assert.equal(events.tool_call({ toolName: 'audit_read' }).block, true);
+  await assert.rejects(tools.audit_read.execute('id', { path: 'src/main.js' }), /Policy not initialized/);
+});
+
+test('user_bash handler blocks ! and !! shell commands with a handled failure result', t => {
+  const { file, root } = fixture(t, 'auditor');
+  const events = {};
+  restrictedTools({ registerFlag() {}, getFlag: () => file, registerTool() {}, on: (event, fn) => events[event] = fn, setActiveTools() {} });
+  assert.equal(typeof events.user_bash, 'function');
+  for (const excludeFromContext of [false, true]) {
+    const response = events.user_bash({ command: 'node -e "writeFileSync(marker)"', excludeFromContext, cwd: root });
+    assert.equal(response.operations, undefined);
+    assert.equal(response.result.exitCode, 1);
+    assert.equal(response.result.cancelled, false);
+    assert.equal(response.result.truncated, false);
+    assert.match(response.result.output, /forbids user shell commands/);
+  }
 });
 
 test('invalid policy or policy stored inside the writable replica prevents initialization', t => {

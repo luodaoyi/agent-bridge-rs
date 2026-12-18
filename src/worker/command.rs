@@ -208,7 +208,7 @@ pub(crate) fn apply_pi_policy(command: &mut CommandBuilder, policy: &Path) -> Re
 
 pub(super) fn append_pi_policy_args(command: &mut CommandBuilder, policy: &Path, extension: &Path) {
     for flag in [
-        "--no-tools",
+        "--no-builtin-tools",
         "--no-extensions",
         "--no-mcp",
         "--no-skills",

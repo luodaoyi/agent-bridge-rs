@@ -114,12 +114,24 @@ export default function restrictedTools(pi) {
     });
   }
   pi.on('session_start', (_event, context) => {
+    policy = undefined;
     const path = pi.getFlag('audit-policy');
-    policy = loadPolicy(path, context.cwd);
-    pi.setActiveTools(policy.role === 'auditor' ? names.slice(0, 2) : names);
-    writeFileSync(path + '.ready', JSON.stringify({ version: 1, session: process.env.AGENT_BRIDGE_SESSION_ID, role: policy.role, root: policy.root }), { flag: 'wx', mode: 0o600 });
+    const session = (process.env.AGENT_BRIDGE_SESSION_ID || '').trim();
+    if (!path || !session) throw new Error('Policy path and session ID are required');
+    const loaded = loadPolicy(path, context.cwd);
+    pi.setActiveTools(loaded.role === 'auditor' ? names.slice(0, 2) : names);
+    writeFileSync(path + '.ready', JSON.stringify({ version: loaded.version, session, role: loaded.role, root: loaded.root }), { flag: 'wx', mode: 0o600 });
+    policy = loaded;
   });
   pi.on('tool_call', event => {
     if (!policy || !names.includes(event.toolName) || (policy.role === 'auditor' && !names.slice(0, 2).includes(event.toolName))) return { block: true, reason: 'Role policy forbids this tool' };
   });
+  pi.on('user_bash', () => ({
+    result: {
+      output: 'Role policy forbids user shell commands (! and !!)',
+      exitCode: 1,
+      cancelled: false,
+      truncated: false,
+    },
+  }));
 }

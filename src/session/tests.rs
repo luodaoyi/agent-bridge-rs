@@ -287,6 +287,7 @@ fn test_session_with_revision(phase: SessionPhase, host_revision: Arc<HostRevisi
         shutdown: AtomicBool::new(false),
         cleanup_claimed: AtomicBool::new(false),
         cleanup_committed: AtomicBool::new(false),
+        pi_policy: None,
         turns_dir: None,
     }
 }
@@ -1185,6 +1186,285 @@ fn writer_test_session(
         .get_mut()
         .map_err(|_| anyhow::anyhow!("test lock poisoned"))? = Some(writer_tx);
     Ok((Arc::new(session), writer_rx))
+}
+
+fn pi_policy_test_fixture(label: &str) -> (PathBuf, PathBuf, PathBuf) {
+    let directory = temporary_test_directory(label);
+    let root = directory.join("replica");
+    fs::create_dir_all(root.join("src")).unwrap();
+    let directory = directory.canonicalize().unwrap();
+    let root = canonical_directory(&root).unwrap();
+    let policy = directory.join("policy.json");
+    fs::write(
+        &policy,
+        serde_json::json!({
+            "version": 1,
+            "role": "implementer",
+            "root": root.to_string_lossy(),
+            "read": ["src/**"],
+            "write": ["src/**"]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    (directory, root, policy)
+}
+
+fn pi_policy_ready_path(policy: &Path) -> PathBuf {
+    let mut path = policy.as_os_str().to_os_string();
+    path.push(".ready");
+    PathBuf::from(path)
+}
+
+fn write_pi_policy_ack(policy: &Path, version: u64, session: &str, role: &str, root: &Path) {
+    fs::write(
+        pi_policy_ready_path(policy),
+        serde_json::json!({
+            "version": version,
+            "session": session,
+            "role": role,
+            "root": root.to_string_lossy()
+        })
+        .to_string(),
+    )
+    .unwrap();
+}
+
+fn restricted_writer_test_session(
+    policy: PiPolicy,
+) -> Result<(Arc<Session>, std::sync::mpsc::Receiver<WriterItem>)> {
+    let mut session = test_session(SessionPhase::Idle);
+    session
+        .inner
+        .get_mut()
+        .map_err(|_| anyhow::anyhow!("test lock poisoned"))?
+        .worker = WorkerKind::Pi;
+    session.pi_policy = Some(policy);
+    let (writer_tx, writer_rx) = sync_channel(8);
+    *session
+        .writer_tx
+        .get_mut()
+        .map_err(|_| anyhow::anyhow!("test lock poisoned"))? = Some(writer_tx);
+    Ok((Arc::new(session), writer_rx))
+}
+
+#[test]
+fn restricted_pi_dispatch_requires_matching_ack_and_blocks_raw_write_bypass() -> Result<()> {
+    let (directory, root, policy_path) = pi_policy_test_fixture("pi-policy-handshake");
+    let policy = PiPolicy::load(&policy_path, &root, TEST_PROVIDER_SESSION_ID)?;
+    let (session, writer_rx) = restricted_writer_test_session(policy.clone())?;
+
+    let send_error = session.send("hello".to_owned()).unwrap_err();
+    assert!(format!("{send_error:#}").contains("missing Pi policy acknowledgement"));
+    let raw_error = session.write_raw(b"raw\r".to_vec()).unwrap_err();
+    assert!(format!("{raw_error:#}").contains("missing Pi policy acknowledgement"));
+    assert!(matches!(
+        writer_rx.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty)
+    ));
+
+    let other_root = directory.join("other-replica");
+    fs::create_dir_all(&other_root).unwrap();
+    let other_root = canonical_directory(&other_root)?;
+    let invalid_cases = [
+        ("malformed JSON", "{not-json".to_owned()),
+        (
+            "wrong version",
+            serde_json::json!({
+                "version": 2,
+                "session": TEST_PROVIDER_SESSION_ID,
+                "role": "implementer",
+                "root": root.to_string_lossy()
+            })
+            .to_string(),
+        ),
+        (
+            "wrong role",
+            serde_json::json!({
+                "version": 1,
+                "session": TEST_PROVIDER_SESSION_ID,
+                "role": "auditor",
+                "root": root.to_string_lossy()
+            })
+            .to_string(),
+        ),
+        (
+            "wrong root",
+            serde_json::json!({
+                "version": 1,
+                "session": TEST_PROVIDER_SESSION_ID,
+                "role": "implementer",
+                "root": other_root.to_string_lossy()
+            })
+            .to_string(),
+        ),
+        (
+            "wrong session",
+            serde_json::json!({
+                "version": 1,
+                "session": "another-session",
+                "role": "implementer",
+                "root": root.to_string_lossy()
+            })
+            .to_string(),
+        ),
+        (
+            "missing session",
+            serde_json::json!({
+                "version": 1,
+                "role": "implementer",
+                "root": root.to_string_lossy()
+            })
+            .to_string(),
+        ),
+        (
+            "wrong field type",
+            serde_json::json!({
+                "version": 1,
+                "session": 7,
+                "role": "implementer",
+                "root": root.to_string_lossy()
+            })
+            .to_string(),
+        ),
+    ];
+    for (label, content) in invalid_cases {
+        fs::write(pi_policy_ready_path(&policy_path), &content).unwrap();
+        for error in [
+            session.send("hello".to_owned()).unwrap_err(),
+            session.write_raw(b"raw\r".to_vec()).unwrap_err(),
+        ] {
+            assert!(
+                format!("{error:#}").contains("Pi policy acknowledgement"),
+                "{label} should reject input: {error:#}"
+            );
+        }
+        assert!(matches!(
+            writer_rx.try_recv(),
+            Err(std::sync::mpsc::TryRecvError::Empty)
+        ));
+    }
+
+    let (stale_directory, stale_root, stale_policy_path) =
+        pi_policy_test_fixture("pi-policy-stale-ready");
+    fs::write(pi_policy_ready_path(&stale_policy_path), b"stale").unwrap();
+    let stale_error = PiPolicy::load(&stale_policy_path, &stale_root, TEST_PROVIDER_SESSION_ID)
+        .err()
+        .expect("existing ready file must reject policy reuse");
+    assert!(
+        format!("{stale_error:#}").contains("stale Pi policy acknowledgement already exists"),
+        "{stale_error:#}"
+    );
+
+    write_pi_policy_ack(
+        &policy_path,
+        1,
+        TEST_PROVIDER_SESSION_ID,
+        "implementer",
+        &root,
+    );
+    session.send("hello".to_owned())?;
+    assert_eq!(writer_rx.recv()?.data, b"\x1b[200~hello\x1b[201~\r");
+    session.write_raw(b"raw\r".to_vec())?;
+    assert_eq!(writer_rx.recv()?.data, b"raw\r");
+    fs::remove_dir_all(directory).unwrap();
+    fs::remove_dir_all(stale_directory).unwrap();
+    Ok(())
+}
+
+#[test]
+fn frozen_pi_policy_rejects_ack_that_matches_later_policy_mutation() -> Result<()> {
+    let (directory, root, policy_path) = pi_policy_test_fixture("pi-policy-frozen");
+    let policy = PiPolicy::load(&policy_path, &root, TEST_PROVIDER_SESSION_ID)?;
+    let (session, writer_rx) = restricted_writer_test_session(policy)?;
+    fs::write(
+        &policy_path,
+        serde_json::json!({
+            "version": 1,
+            "role": "auditor",
+            "root": root.to_string_lossy(),
+            "read": ["src/**"],
+            "write": []
+        })
+        .to_string(),
+    )?;
+    write_pi_policy_ack(&policy_path, 1, TEST_PROVIDER_SESSION_ID, "auditor", &root);
+    let error = session.write_raw(b"raw\r".to_vec()).unwrap_err();
+    assert!(format!("{error:#}").contains("role mismatch"), "{error:#}");
+    assert!(matches!(
+        writer_rx.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty)
+    ));
+    fs::remove_dir_all(directory).unwrap();
+    Ok(())
+}
+
+#[test]
+fn invalid_pi_policy_is_rejected_at_creation_or_dispatch() -> Result<()> {
+    let (directory, root, policy_path) = pi_policy_test_fixture("pi-policy-invalid");
+    let missing = directory.join("missing-policy.json");
+    assert!(PiPolicy::load(&missing, &root, TEST_PROVIDER_SESSION_ID).is_err());
+    let other_root = directory.join("other-root");
+    fs::create_dir_all(&other_root)?;
+    let other_root = canonical_directory(&other_root)?;
+    let inside_root = root.join("policy.json");
+    fs::write(&policy_path, "{bad")?;
+    assert!(PiPolicy::load(&policy_path, &root, TEST_PROVIDER_SESSION_ID).is_err());
+    let cases: Vec<(String, serde_json::Value)> = vec![
+        (
+            "bad version".into(),
+            serde_json::json!({"version": 2, "role": "implementer", "root": root.to_string_lossy(), "read": ["src/**"], "write": []}),
+        ),
+        (
+            "bad role".into(),
+            serde_json::json!({"version": 1, "role": "other", "root": root.to_string_lossy(), "read": ["src/**"], "write": []}),
+        ),
+        (
+            "bad root".into(),
+            serde_json::json!({"version": 1, "role": "implementer", "root": other_root.to_string_lossy(), "read": ["src/**"], "write": []}),
+        ),
+        (
+            "empty read".into(),
+            serde_json::json!({"version": 1, "role": "implementer", "root": root.to_string_lossy(), "read": [], "write": []}),
+        ),
+        (
+            "traversal scope".into(),
+            serde_json::json!({"version": 1, "role": "implementer", "root": root.to_string_lossy(), "read": ["../**"], "write": []}),
+        ),
+        (
+            "auditor write".into(),
+            serde_json::json!({"version": 1, "role": "auditor", "root": root.to_string_lossy(), "read": ["src/**"], "write": ["src/**"]}),
+        ),
+    ];
+    for (label, value) in cases {
+        fs::write(&policy_path, value.to_string()).unwrap();
+        assert!(
+            PiPolicy::load(&policy_path, &root, TEST_PROVIDER_SESSION_ID).is_err(),
+            "{label} should be rejected"
+        );
+    }
+    fs::write(
+        &inside_root,
+        fs::read_to_string(&policy_path).unwrap_or_default(),
+    )
+    .unwrap();
+    assert!(PiPolicy::load(&inside_root, &root, TEST_PROVIDER_SESSION_ID).is_err());
+    fs::remove_dir_all(directory).unwrap();
+    Ok(())
+}
+
+#[test]
+fn ordinary_pi_session_dispatches_without_policy_or_acknowledgement() -> Result<()> {
+    let (session, writer_rx) = writer_test_session(WorkerKind::Pi)?;
+    assert!(session.pi_policy.is_none());
+    session.send("ordinary prompt".to_owned())?;
+    assert_eq!(
+        writer_rx.recv()?.data,
+        b"\x1b[200~ordinary prompt\x1b[201~\r"
+    );
+    session.write_raw(b"ordinary raw\r".to_vec())?;
+    assert_eq!(writer_rx.recv()?.data, b"ordinary raw\r");
+    Ok(())
 }
 
 #[test]

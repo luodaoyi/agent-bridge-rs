@@ -39,7 +39,7 @@ fn restricted_pi_launch_disables_discovery_and_preserves_policy_as_one_argument(
         ]
     );
     for flag in [
-        "--no-tools",
+        "--no-builtin-tools",
         "--no-extensions",
         "--no-mcp",
         "--no-skills",
@@ -48,6 +48,7 @@ fn restricted_pi_launch_disables_discovery_and_preserves_policy_as_one_argument(
     ] {
         assert!(args.iter().any(|arg| arg == flag));
     }
+    assert!(!args.iter().any(|arg| arg == "--no-tools"));
 }
 
 #[test]

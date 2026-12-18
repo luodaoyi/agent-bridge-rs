@@ -44,8 +44,8 @@ pub(in crate::session) fn build_windows_launcher_command(
         codex_no_daemon,
     );
     let gate = WindowsLaunchGate::create()?;
-    if let Some(policy) = config.pi_policy.as_deref() {
-        worker::apply_pi_policy(&mut worker_cmd, policy)?;
+    if let Some(policy) = config.pi_policy.as_ref() {
+        worker::apply_pi_policy(&mut worker_cmd, policy.path())?;
     }
     let job = WindowsJob::create().context("failed to create the Windows worker Job Object")?;
     let executable = env::current_exe().context("failed to locate the agent-bridge executable")?;
