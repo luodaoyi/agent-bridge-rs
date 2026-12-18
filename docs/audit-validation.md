@@ -27,7 +27,7 @@
 公开函数：
 
 - `freezeAcceptanceContract({ stateDir, taskId, cases })`：仅允许冻结版本 1；已存在时返回 `CONTRACT_EXISTS`。输出契约文件、版本、哈希与 `scope: "task-acceptance"`。
-- `appendAcceptanceCases({ stateDir, taskId, newCases, execPath? })`：只追加新案例，生成 `vN+1`，校验 `parentVersion`/`parentHash` 链，保留旧版本；重复 ID 返回 `DUPLICATE_CASE_ID`。写入后模块立即在当前修前快照上执行一次完整回放并保留证据，要求每个新增案例在修前快照上确实失败；若安全执行不可用、回放未运行或新增案例没有失败，会回滚新契约与本次回放证据并返回失败（如 `APPEND_REPLAY_DID_NOT_FAIL`），不会留下等待宿主补跑的未验证版本。
+- `appendAcceptanceCases({ stateDir, taskId, newCases, execPath? })`：只追加新案例，生成 `vN+1`，校验 `parentVersion`/`parentHash` 链，保留旧版本；重复 ID 返回 `DUPLICATE_CASE_ID`。在同一验证锁内构造候选契约并执行修前完整回放，要求每个新增案例确实失败；先保存失败证据，再发布新契约。安全执行不可用、回放失败或新增案例已经通过时返回失败（如 `APPEND_REPLAY_DID_NOT_FAIL`），不发布新版本、不改写旧证据，也不需要删除契约来回滚。并发追加按完整版本顺序发布；回放进程崩溃时旧版本仍有效。
 - `loadLatestContract({ stateDir, taskId })`：加载并校验完整版本链。缺文件、哈希不匹配、删除旧案例、改写历史案例或非规范化字段均判定为损坏并拒绝通过。
 - `runValidation({ stateDir, taskId, execPath? })`：执行当前契约全部案例并写入 `tasks/<taskId>/validation/evidence/val-<时间戳>-<随机>.json`。结果包含 `verdict`（`PASSED`/`FAILED`）、`denominator`、`passedCount`、`failedCount`、`contractVersion`、`contractHash`、`snapshotId`、逐案例 `checks` 与运行边界说明。
 - `listValidationEvidence({ stateDir, taskId })`：按文件名顺序列出全部历史证据，不覆盖旧记录。
@@ -98,7 +98,7 @@ node --permission
 - 目标尝试改写/删除验收契约、删除验收目录、伪造证据文件：全部被 Node 权限模型拒绝为 `ERR_ACCESS_DENIED`；运行前后重新校验契约版本链哈希，验收文件字节不变且不产生伪造证据文件。
 - 目标打印 `PASS` 并退出 0，但契约期望其他输出：因 `stdout_mismatch` 失败；即使输出与预期相同后超时，也因 `timeout` 失败；进程被信号/异常终止因 `crash` 或退出码不符失败。
 - 目标试图“跳过”某案例：验证器总是遍历当前契约全部案例，逐案例写入结果；分母为契约案例总数，部分通过不会返回 `PASSED`。外部删除案例文件或删除契约中的案例会触发 `ACCEPTANCE_CONTRACT_CORRUPTED` / `NO_ACCEPTANCE_CONTRACT`，旧通过也不会被复用。
-- 追加回放由模块强制执行：尝试追加一个在当前修前快照上已经通过的新案例会返回 `APPEND_REPLAY_DID_NOT_FAIL` 并回滚新版本，旧契约版本与证据不受影响。
+- 追加回放由模块强制执行：尝试追加一个在当前修前快照上已经通过的新案例会返回 `APPEND_REPLAY_DID_NOT_FAIL`，候选版本不发布，旧契约版本与证据不受影响。
 - 开发者测试在副本内改绿只影响开发测试本身，不影响冻结契约、证据或 `checkValidationPass` 判定。
 - 安全执行不可用（例如指定不存在的 Node 可执行文件）：探测失败并阻塞，不产生通过证据。
 
@@ -128,13 +128,18 @@ node --test test/audit-validation.test.js
 
 观察到的结果（Node v26.13.0，Windows）：
 
-- 5 个测试全部通过，0 失败。
+- 8 个测试全部通过，0 失败。
 - 通过测试名：
   - `Node permission probe enforces filesystem, network, child, worker, and binding restrictions`
   - `paired tiny program fails before repair, passes after repair, and reject-all regression is caught with stale pass invalidation`
   - `appending confirmed cases is versioned append-only, replays on pre-fix snapshot, and preserves history and denominator`
   - `target attacks, forged output, timeout, and crash cannot pass; side effects are verified; external contract tamper fails closed`
   - `validation fails closed when safe execution runtime is unavailable`
+  - `concurrent appends publish complete replayed versions without losing contract parents`
+  - `a crash during pre-fix replay never publishes a half-verified contract`
+  - `target timeout kills a SIGTERM-trapping process while a timely neighbor still succeeds`
+
+崩溃回归通过公开追加接口启动真实控制器和目标程序，在目标实际运行时终止该控制器，再检查发布版本；旧实现实际暴露 v2，修复后保持 v1。目标超时使用强制终止信号，避免 POSIX 程序忽略 SIGTERM 后无限等待；Windows 本地验证通过，POSIX 行为由 Linux CI 验证。
 
 数据与限制：
 

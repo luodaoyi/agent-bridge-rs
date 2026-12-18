@@ -262,6 +262,7 @@ export function runTargetCase({
       env: minimalTargetEnv(canonicalEffect),
       input: stdin,
       timeout: timeoutMs,
+      killSignal: 'SIGKILL',
       maxBuffer: MAX_OUTPUT_BYTES,
       windowsHide: true,
       shell: false,

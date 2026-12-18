@@ -376,9 +376,11 @@ export function writeAppendedAcceptanceContract({
   stateDir = resolveDefaultStateDir(),
   taskId,
   newCases,
+  replay,
   now = new Date(),
 } = {}) {
   try {
+    if (typeof replay !== 'function') return failure('APPEND_REPLAY_REQUIRED', 'Append requires pre-fix verification');
     const ctx = loadTaskContext({ stateDir, taskId });
     if (!ctx.ok) return ctx;
     const iso = verifyIsolation(ctx.paths, ctx.task);
@@ -415,9 +417,12 @@ export function writeAppendedAcceptanceContract({
       if (existsSync(contractFile)) {
         return failure('CONTRACT_EXISTS', `Acceptance contract v${nextVersion} already exists`);
       }
+      const replayResult = replay({ ctx, contract, appendedCaseIds: normalizedNew.map(item => item.id) });
+      if (!replayResult.ok) return replayResult;
       writeJsonAtomic(contractFile, contract);
       return {
         ok: true,
+        replayResult,
         taskId: ctx.paths.taskId,
         scope: 'task-acceptance',
         contractVersion: nextVersion,

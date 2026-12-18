@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync, spawn } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -8,9 +8,10 @@ import {
   readdirSync,
   rmSync,
   writeFileSync,
+  utimesSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { createTask } from '../scripts/audit-controller/tasks.mjs';
 import {
@@ -24,10 +25,124 @@ import {
   probeSafeExecution,
   runValidation,
 } from '../scripts/audit-controller/validation.mjs';
+import { runTargetCase } from '../scripts/audit-controller/validation-runtime.mjs';
 
 function git(cwd, args) {
   return execFileSync('git', ['--no-optional-locks', ...args], { cwd, encoding: 'utf8' });
 }
+
+test('concurrent appends publish complete replayed versions without losing contract parents', async t => {
+  const sandbox = mkdtempSync(join(tmpdir(), 'validation-append-concurrent-'));
+  t.after(() => rmSync(sandbox, { recursive: true, force: true }));
+  const key = createValidationTask(sandbox, FIXED_V1_PROGRAM);
+  assert.equal(freezeAcceptanceContract({ ...key, cases: [CASE_ACCEPT_GOOD] }).ok, true);
+  const worker = [
+    'const {appendAcceptanceCases}=await import(process.argv[1]);',
+    'const [stateDir,taskId,id]=process.argv.slice(2);',
+    "const result=appendAcceptanceCases({stateDir,taskId,newCases:[{id,entry:'src/program.mjs',expect:{stdout:'confirmed-missing-behavior'}}]});",
+    'console.log(JSON.stringify(result));',
+  ].join(';');
+  const run = id => new Promise((resolvePromise, reject) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', worker,
+      new URL('../scripts/audit-controller/validation.mjs', import.meta.url).href, key.stateDir, key.taskId, id],
+    { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let stdout = '', stderr = '';
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('Concurrent append timed out')); }, 15000);
+    child.on('error', error => { clearTimeout(timer); reject(error); });
+    child.on('close', code => {
+      clearTimeout(timer);
+      try { assert.equal(code, 0, stderr); resolvePromise(JSON.parse(stdout)); } catch (error) { reject(error); }
+    });
+  });
+  const results = await Promise.all([run('new-a'), run('new-b')]);
+  for (const result of results) assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(results.map(result => result.contractVersion).sort(), [2, 3]);
+  const latest = loadLatestContract(key);
+  assert.equal(latest.ok, true, JSON.stringify(latest));
+  assert.equal(latest.contractVersion, 3);
+  assert.equal(latest.contract.cases.length, 3);
+  assert.equal(runValidation(key).denominator, 3);
+});
+
+test('a crash during pre-fix replay never publishes a half-verified contract', async t => {
+  const sandbox = mkdtempSync(join(tmpdir(), 'validation-append-crash-'));
+  t.after(() => rmSync(sandbox, { recursive: true, force: true }));
+  const program = [
+    "import fs from 'node:fs'",
+    "const input=fs.readFileSync(0,'utf8').trim()",
+    "if(input==='pause'){const root=process.env.AUDIT_EFFECT_DIR;fs.writeFileSync(root+'/started.json',JSON.stringify({pid:process.pid}));const timer=setInterval(()=>{if(fs.existsSync(root+'/finish')){clearInterval(timer);process.exit(0)}},20);setTimeout(()=>process.exit(0),5000)}else console.log('accepted')",
+  ].join(';');
+  const key = createValidationTask(sandbox, program);
+  assert.equal(freezeAcceptanceContract({ ...key, cases: [CASE_ACCEPT_GOOD] }).ok, true);
+  const worker = [
+    'const {appendAcceptanceCases}=await import(process.argv[1]);',
+    'const [stateDir,taskId]=process.argv.slice(2);',
+    "console.log(JSON.stringify(appendAcceptanceCases({stateDir,taskId,newCases:[{id:'pending',entry:'src/program.mjs',stdin:'pause',timeoutMs:10000,expect:{stdout:'missing'}}]})));",
+  ].join(' ');
+  const child = spawn(process.execPath, ['--input-type=module', '-e', worker,
+    new URL('../scripts/audit-controller/validation.mjs', import.meta.url).href, key.stateDir, key.taskId],
+  { stdio: 'ignore', windowsHide: true });
+  const pause = ms => new Promise(done => setTimeout(done, ms));
+  let startedFile, targetPid;
+  try {
+    const deadline = Date.now() + 15000;
+    const effects = join(key.taskDir, 'validation/effects');
+    while (Date.now() < deadline && !targetPid) {
+      if (existsSync(effects)) {
+        for (const name of readdirSync(effects, { recursive: true })) {
+          if (!name.endsWith('started.json')) continue;
+          try {
+            startedFile = join(effects, name);
+            targetPid = JSON.parse(readFileSync(startedFile, 'utf8')).pid;
+          } catch {}
+        }
+      }
+      if (!targetPid) await pause(20);
+    }
+    assert.ok(targetPid, 'The new case actually started before the verifier is killed');
+    assert.equal(child.exitCode, null);
+    const exited = new Promise(done => child.once('exit', done));
+    child.kill('SIGKILL');
+    await exited;
+    assert.equal(loadLatestContract(key).contractVersion, 1);
+    assert.equal(existsSync(join(key.taskDir, 'validation/acceptance/v2.json')), false);
+  } finally {
+    if (child.exitCode === null) child.kill('SIGKILL');
+    if (startedFile) writeFileSync(join(dirname(startedFile), 'finish'), 'stop');
+    if (targetPid) {
+      const deadline = Date.now() + 6000;
+      while (Date.now() < deadline) {
+        try { process.kill(targetPid, 0); } catch { break; }
+        await pause(20);
+      }
+    }
+  }
+  const old = new Date(Date.now() - 61000);
+  utimesSync(join(key.taskDir, 'validation/validation.lock'), old, old);
+  assert.equal(runValidation(key).verdict, 'PASSED');
+});
+
+test('target timeout kills a SIGTERM-trapping process while a timely neighbor still succeeds', t => {
+  const sandbox = mkdtempSync(join(tmpdir(), 'validation-timeout-signal-'));
+  t.after(() => rmSync(sandbox, { recursive: true, force: true }));
+  const key = createValidationTask(sandbox,
+    "process.on('SIGTERM',()=>{});console.log('ready');setTimeout(()=>process.exit(0),2500);");
+  const effectDir = join(sandbox, 'effects');
+  mkdirSync(effectDir);
+  const raw = runTargetCase({ replicaDir: key.replicaDir, effectDir,
+    entry: 'src/program.mjs', args: [], stdin: '', timeoutMs: 500 });
+  assert.equal(raw.stdout, 'ready' + String.fromCharCode(10));
+  assert.equal(raw.timedOut, true);
+  assert.ok(raw.durationMs < 1800, JSON.stringify(raw));
+  writeFileSync(join(key.replicaDir, 'src/program.mjs'), "console.log('ready');");
+  const neighbor = runTargetCase({ replicaDir: key.replicaDir, effectDir,
+    entry: 'src/program.mjs', args: [], stdin: '', timeoutMs: 1000 });
+  assert.equal(neighbor.timedOut, false);
+  assert.equal(neighbor.exitCode, 0);
+  assert.equal(neighbor.stdout, 'ready' + String.fromCharCode(10));
+});
 
 function setupRepo(sandbox, program) {
   const repoDir = join(sandbox, 'repo');

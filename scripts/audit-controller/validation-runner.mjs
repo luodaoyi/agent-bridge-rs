@@ -9,7 +9,6 @@ import {
   loadContractsInternal,
   loadTaskContext,
   resolveNow,
-  resolvePaths,
   verifyIsolation,
   writeAppendedAcceptanceContract,
 } from './validation-contracts.mjs';
@@ -144,71 +143,40 @@ function evaluateCaseResult(caseDef, raw, effectDir) {
   };
 }
 
-function rollbackAppend({ stateDir, taskId, written, replay }) {
-  rmSync(written.contractFile, { force: true });
-  if (replay && replay.evidenceFile) {
-    rmSync(replay.evidenceFile, { force: true });
-    const paths = resolvePaths({ stateDir, taskId });
-    if (paths.ok && replay.evidenceId) {
-      rmSync(join(paths.effectsDir, replay.evidenceId), { recursive: true, force: true });
-    }
-  }
-}
-
 export function appendAcceptanceCases({
-  stateDir = resolveDefaultStateDir(),
-  taskId,
-  newCases,
-  now = new Date(),
-  execPath = process.execPath,
+  stateDir = resolveDefaultStateDir(), taskId, newCases, now = new Date(), execPath = process.execPath,
 } = {}) {
-  const written = writeAppendedAcceptanceContract({ stateDir, taskId, newCases, now });
-  if (!written.ok) return written;
-  let replay;
-  try {
-    replay = runValidation({ stateDir, taskId, now, execPath });
-  } catch (error) {
-    rollbackAppend({ stateDir, taskId, written, replay: null });
-    return failure('APPEND_REPLAY_FAILED', error.message);
-  }
-  if (!replay.ok) {
-    rollbackAppend({ stateDir, taskId, written, replay });
-    return failure(replay.errorCode || 'APPEND_REPLAY_BLOCKED', replay.message || 'Replay blocked', {
-      replay,
-    });
-  }
-  const replayById = new Map(replay.evidence.caseResults.map((item) => [item.caseId, item]));
-  const allNewFailed = written.appendedCaseIds.every((id) => replayById.get(id)?.status === 'failed');
-  if (!allNewFailed) {
-    rollbackAppend({ stateDir, taskId, written, replay });
-    return failure(
-      'APPEND_REPLAY_DID_NOT_FAIL',
-      'Appended confirmed-defect cases must fail on the pre-fix snapshot; contract rolled back',
-      { replay }
-    );
-  }
+  const result = writeAppendedAcceptanceContract({
+    stateDir, taskId, newCases, now,
+    replay: ({ ctx, contract, appendedCaseIds }) => {
+      const replay = runValidationUnlocked({ ctx, execPath, now, overrideContract: contract, persistEvidence: false });
+      if (!replay.ok) return replay;
+      const byId = new Map(replay.evidence.caseResults.map(item => [item.caseId, item]));
+      if (!appendedCaseIds.every(id => byId.get(id)?.status === 'failed')) {
+        return failure('APPEND_REPLAY_DID_NOT_FAIL',
+          'Appended confirmed-defect cases must fail on the pre-fix snapshot; contract not published', { replay });
+      }
+      // Persist failed pre-fix proof before publishing the version that references it.
+      writeJsonAtomic(replay.evidenceFile, replay.evidence);
+      return replay;
+    },
+  });
+  if (!result.ok) return result;
+  const { replayResult: replay, ...written } = result;
   return {
     ...written,
     replay: {
-      evidenceId: replay.evidenceId,
-      verdict: replay.verdict,
-      snapshotId: replay.snapshotId,
-      evidenceFile: replay.evidenceFile,
-      denominator: replay.denominator,
-      passedCount: replay.passedCount,
-      failedCount: replay.failedCount,
-      contractVersion: replay.contractVersion,
-      contractHash: replay.contractHash,
+      evidenceId: replay.evidenceId, verdict: replay.verdict, snapshotId: replay.snapshotId,
+      evidenceFile: replay.evidenceFile, denominator: replay.denominator,
+      passedCount: replay.passedCount, failedCount: replay.failedCount,
+      contractVersion: replay.contractVersion, contractHash: replay.contractHash,
     },
     replayEvidence: replay.evidence,
   };
 }
 
 export function runValidation({
-  stateDir = resolveDefaultStateDir(),
-  taskId,
-  execPath = process.execPath,
-  now = new Date(),
+  stateDir = resolveDefaultStateDir(), taskId, execPath = process.execPath, now = new Date(),
 } = {}) {
   try {
     const ctx = loadTaskContext({ stateDir, taskId });
@@ -217,126 +185,127 @@ export function runValidation({
     if (!iso.ok) return iso;
     const release = acquireLock(ctx.paths.lockFile);
     try {
-      const loaded = loadContractsInternal(ctx.paths);
-      if (!loaded.ok) {
-        return failure(
-          loaded.reason === 'missing' ? 'NO_ACCEPTANCE_CONTRACT' : 'ACCEPTANCE_CONTRACT_CORRUPTED',
-          loaded.detail || 'No frozen acceptance contract found',
-          { verdict: 'BLOCKED' }
-        );
-      }
-      const contract = loaded.contract;
-      const probe = probeSafeExecution({ execPath });
-      if (!probe.ok) {
-        return failure('SAFE_EXECUTION_UNAVAILABLE', probe.reason, {
-          verdict: 'BLOCKED',
-          detail: probe.detail || null,
-          checks: probe.checks || null,
-          nodeVersion: process.version,
-        });
-      }
-      const beforeSnapshot = computeSnapshotId({ task: ctx.task, paths: ctx.paths });
-      if (!beforeSnapshot.ok) {
-        return failure('SNAPSHOT_UNAVAILABLE', beforeSnapshot.reason, { verdict: 'BLOCKED' });
-      }
-      const startedAt = resolveNow(now).toISOString();
-      const evidenceId = `val-${String(Date.now()).padStart(13, '0')}-${randomBytes(4).toString('hex')}`;
-      ensureDir(ctx.paths.effectsDir);
-      ensureDir(ctx.paths.evidenceDir);
-      const caseResults = [];
-      for (let i = 0; i < contract.cases.length; i += 1) {
-        const caseDef = contract.cases[i];
-        const effectDir = join(ctx.paths.effectsDir, evidenceId, `case-${i + 1}`);
-        ensureDir(effectDir);
-        try {
-          const raw = runTargetCase({
-            entry: caseDef.entry,
-            args: caseDef.args,
-            stdin: caseDef.stdin,
-            timeoutMs: caseDef.timeoutMs,
-            replicaDir: ctx.task.replicaDir,
-            effectDir,
-            execPath,
-          });
-          caseResults.push(evaluateCaseResult(caseDef, raw, effectDir));
-        } catch (error) {
-          caseResults.push(failedCaseResult(caseDef, 'verifier_error', error.message));
-        }
-      }
-      const afterContract = loadContractsInternal(ctx.paths);
-      if (
-        !afterContract.ok ||
-        afterContract.version !== loaded.version ||
-        afterContract.contract.contractHash !== contract.contractHash
-      ) {
-        return failure(
-          'ACCEPTANCE_TAMPERED',
-          'Acceptance contract changed while validation was running',
-          { verdict: 'FAILED' }
-        );
-      }
-      const afterSnapshot = computeSnapshotId({ task: ctx.task, paths: ctx.paths });
-      if (!afterSnapshot.ok) {
-        return failure('SNAPSHOT_UNAVAILABLE', afterSnapshot.reason, { verdict: 'FAILED' });
-      }
-      if (afterSnapshot.snapshotId !== beforeSnapshot.snapshotId) {
-        return failure('SNAPSHOT_CHANGED_DURING_RUN', 'Replica snapshot changed during validation', {
-          verdict: 'FAILED',
-          beforeSnapshotId: beforeSnapshot.snapshotId,
-          afterSnapshotId: afterSnapshot.snapshotId,
-        });
-      }
-      const denominator = contract.cases.length;
-      const passedCount = caseResults.filter((item) => item.status === 'passed').length;
-      const failedCount = denominator - passedCount;
-      const verdict =
-        caseResults.length === denominator && passedCount === denominator ? 'PASSED' : 'FAILED';
-      const completedAt = resolveNow(now).toISOString();
-      const evidence = {
-        schemaVersion: 1,
-        evidenceId,
-        kind: 'task-acceptance',
-        taskId: ctx.paths.taskId,
-        contractVersion: loaded.version,
-        contractHash: contract.contractHash,
-        snapshotId: beforeSnapshot.snapshotId,
-        baselineSnapshotId: ctx.task.baseline.baselineSnapshotId,
-        denominator,
-        passedCount,
-        failedCount,
-        verdict,
-        startedAt,
-        completedAt,
-        runtime: {
-          nodeVersion: process.version,
-          permissionModel: 'node-permission',
-          safeExecutionProbe: probe,
-          boundary: VALIDATION_RUNTIME_BOUNDARY,
-        },
-        caseResults,
-      };
-      const evidenceFile = join(ctx.paths.evidenceDir, `${evidenceId}.json`);
-      writeJsonAtomic(evidenceFile, evidence);
-      return {
-        ok: true,
-        evidenceId,
-        verdict,
-        passed: verdict === 'PASSED',
-        denominator,
-        passedCount,
-        failedCount,
-        contractVersion: loaded.version,
-        contractHash: contract.contractHash,
-        snapshotId: beforeSnapshot.snapshotId,
-        evidenceFile,
-        evidence,
-      };
-    } finally {
-      release();
-    }
-  } catch (error) {
-    return failure('VALIDATION_ERROR', error.message);
+      return runValidationUnlocked({ ctx, execPath, now });
+    } finally { release(); }
+  } catch (error) { return failure('VALIDATION_ERROR', error.message); }
+}
+
+// Caller holds validation.lock for the complete verification/publication transaction.
+function runValidationUnlocked({ ctx, execPath, now, overrideContract = null, persistEvidence = true }) {
+  const loaded = loadContractsInternal(ctx.paths);
+  if (!loaded.ok) {
+    return failure(
+      loaded.reason === 'missing' ? 'NO_ACCEPTANCE_CONTRACT' : 'ACCEPTANCE_CONTRACT_CORRUPTED',
+      loaded.detail || 'No frozen acceptance contract found',
+      { verdict: 'BLOCKED' }
+    );
   }
+  const contract = overrideContract || loaded.contract;
+  const probe = probeSafeExecution({ execPath });
+  if (!probe.ok) {
+    return failure('SAFE_EXECUTION_UNAVAILABLE', probe.reason, {
+      verdict: 'BLOCKED',
+      detail: probe.detail || null,
+      checks: probe.checks || null,
+      nodeVersion: process.version,
+    });
+  }
+  const beforeSnapshot = computeSnapshotId({ task: ctx.task, paths: ctx.paths });
+  if (!beforeSnapshot.ok) {
+    return failure('SNAPSHOT_UNAVAILABLE', beforeSnapshot.reason, { verdict: 'BLOCKED' });
+  }
+  const startedAt = resolveNow(now).toISOString();
+  const evidenceId = `val-${String(Date.now()).padStart(13, '0')}-${randomBytes(4).toString('hex')}`;
+  ensureDir(ctx.paths.effectsDir);
+  ensureDir(ctx.paths.evidenceDir);
+  const caseResults = [];
+  for (let i = 0; i < contract.cases.length; i += 1) {
+    const caseDef = contract.cases[i];
+    const effectDir = join(ctx.paths.effectsDir, evidenceId, `case-${i + 1}`);
+    ensureDir(effectDir);
+    try {
+      const raw = runTargetCase({
+        entry: caseDef.entry,
+        args: caseDef.args,
+        stdin: caseDef.stdin,
+        timeoutMs: caseDef.timeoutMs,
+        replicaDir: ctx.task.replicaDir,
+        effectDir,
+        execPath,
+      });
+      caseResults.push(evaluateCaseResult(caseDef, raw, effectDir));
+    } catch (error) {
+      caseResults.push(failedCaseResult(caseDef, 'verifier_error', error.message));
+    }
+  }
+  const afterContract = loadContractsInternal(ctx.paths);
+  if (
+    !afterContract.ok ||
+    afterContract.version !== loaded.version ||
+    afterContract.contract.contractHash !== loaded.contract.contractHash
+  ) {
+    return failure(
+      'ACCEPTANCE_TAMPERED',
+      'Acceptance contract changed while validation was running',
+      { verdict: 'FAILED' }
+    );
+  }
+  const afterSnapshot = computeSnapshotId({ task: ctx.task, paths: ctx.paths });
+  if (!afterSnapshot.ok) {
+    return failure('SNAPSHOT_UNAVAILABLE', afterSnapshot.reason, { verdict: 'FAILED' });
+  }
+  if (afterSnapshot.snapshotId !== beforeSnapshot.snapshotId) {
+    return failure('SNAPSHOT_CHANGED_DURING_RUN', 'Replica snapshot changed during validation', {
+      verdict: 'FAILED',
+      beforeSnapshotId: beforeSnapshot.snapshotId,
+      afterSnapshotId: afterSnapshot.snapshotId,
+    });
+  }
+  const denominator = contract.cases.length;
+  const passedCount = caseResults.filter((item) => item.status === 'passed').length;
+  const failedCount = denominator - passedCount;
+  const verdict =
+    caseResults.length === denominator && passedCount === denominator ? 'PASSED' : 'FAILED';
+  const completedAt = resolveNow(now).toISOString();
+  const evidence = {
+    schemaVersion: 1,
+    evidenceId,
+    kind: 'task-acceptance',
+    taskId: ctx.paths.taskId,
+    contractVersion: contract.contractVersion,
+    contractHash: contract.contractHash,
+    snapshotId: beforeSnapshot.snapshotId,
+    baselineSnapshotId: ctx.task.baseline.baselineSnapshotId,
+    denominator,
+    passedCount,
+    failedCount,
+    verdict,
+    startedAt,
+    completedAt,
+    runtime: {
+      nodeVersion: process.version,
+      permissionModel: 'node-permission',
+      safeExecutionProbe: probe,
+      boundary: VALIDATION_RUNTIME_BOUNDARY,
+    },
+    caseResults,
+  };
+  const evidenceFile = join(ctx.paths.evidenceDir, `${evidenceId}.json`);
+  if (persistEvidence) writeJsonAtomic(evidenceFile, evidence);
+  return {
+    ok: true,
+    evidenceId,
+    verdict,
+    passed: verdict === 'PASSED',
+    denominator,
+    passedCount,
+    failedCount,
+    contractVersion: contract.contractVersion,
+    contractHash: contract.contractHash,
+    snapshotId: beforeSnapshot.snapshotId,
+    evidenceFile,
+    evidence,
+  };
 }
 
 export function listValidationEvidence({
