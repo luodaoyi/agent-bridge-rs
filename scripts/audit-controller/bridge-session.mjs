@@ -154,6 +154,9 @@ export function createSessionOps({ call, limits, now, sleep, readState, updateSt
   }
 
   async function closeOwnedSessionRecord(record) {
+    if (!record.sessionId && record.createAttempts > 0 && !record.closed) {
+      return { closed: false, reason: 'create_outcome_unknown' };
+    }
     if (!record.sessionId || record.closed) {
       return { closed: false, alreadyClosed: Boolean(record.closed) };
     }

@@ -101,48 +101,9 @@ pub(super) struct SessionRegistry {
     /// repeated single close returns an idempotent already-closed result
     /// instead of "session not found".
     pub(super) closed: HashMap<String, u64>,
-    pub(super) restricted_creates: HashMap<PathBuf, RestrictedCreateReceipt>,
-}
-
-const MAX_RESTRICTED_CREATE_RECEIPTS: usize = 4096;
-
-#[derive(Debug, PartialEq, Eq)]
-struct RestrictedCreateBinding {
-    cwd: PathBuf,
-    model: Option<String>,
-    owner: Option<String>,
-    client_kind: Option<ClientKind>,
-    client_session_id: Option<String>,
-    always_approve: bool,
-}
-
-pub(super) struct RestrictedCreateReceipt {
-    binding: RestrictedCreateBinding,
-    handle: String,
 }
 
 impl SessionRegistry {
-    fn replay_restricted_create(
-        &self,
-        path: &Path,
-        binding: &RestrictedCreateBinding,
-    ) -> Result<Option<SessionState>> {
-        if let Some(receipt) = self.restricted_creates.get(path) {
-            if &receipt.binding != binding {
-                bail!("restricted Pi create policy already belongs to a different request");
-            }
-            let session = self
-                .sessions
-                .get(&receipt.handle)
-                .context("restricted Pi create receipt refers to a closed session")?;
-            return session.state().map(Some);
-        }
-        if self.restricted_creates.len() >= MAX_RESTRICTED_CREATE_RECEIPTS {
-            bail!("restricted Pi create receipt capacity exhausted");
-        }
-        Ok(None)
-    }
-
     fn remove_session(&mut self, handle: &str, session: &Arc<Session>) -> bool {
         if !self
             .sessions
@@ -204,7 +165,6 @@ impl SessionHost {
                 external_bound_handles: HashSet::new(),
                 clients: HashMap::new(),
                 closed: HashMap::new(),
-                restricted_creates: HashMap::new(),
             }),
             next_id: AtomicU64::new(1),
             orphan_policy,
@@ -311,7 +271,6 @@ impl SessionHost {
         client_kind: Option<ClientKind>,
         client_session_id: Option<String>,
         pi_policy: Option<String>,
-        restricted_create_once: bool,
     ) -> Result<SessionState> {
         let cwd = canonical_directory(Path::new(cwd))?;
         ensure_allowed_root(&cwd)?;
@@ -344,29 +303,6 @@ impl SessionHost {
         if !registry.accepting {
             bail!("runtime server is stopping and no longer accepts new sessions");
         }
-        let receipt_spec = if restricted_create_once {
-            let path = normalize_platform_path(
-                pi_policy_path
-                    .as_ref()
-                    .context("restricted Pi create requires a policy")?
-                    .canonicalize()
-                    .context("invalid restricted Pi create policy path")?,
-            );
-            let binding = RestrictedCreateBinding {
-                cwd: cwd.clone(),
-                model: model.clone(),
-                owner: owner.clone(),
-                client_kind,
-                client_session_id: client_session_id.clone(),
-                always_approve,
-            };
-            if let Some(existing) = registry.replay_restricted_create(&path, &binding)? {
-                return Ok(existing);
-            }
-            Some((path, binding))
-        } else {
-            None
-        };
         let client_lease = if let Some(client_session_id) = client_session_id.as_deref() {
             validate_client_session_id(client_session_id)?;
             let lease = registry
@@ -426,25 +362,14 @@ impl SessionHost {
                 return Err(error);
             }
         };
-        let state = session.state();
-        if let Some((path, binding)) = receipt_spec {
-            registry.restricted_creates.insert(
-                path,
-                RestrictedCreateReceipt {
-                    binding,
-                    handle: handle.clone(),
-                },
-            );
-        } else if state.is_err() {
-            return state;
-        }
+        let state = session.state()?;
         registry.sessions.insert(handle.clone(), session);
         registry
             .provider_sessions
             .insert(provider_session_id, handle);
         drop(registry);
         self.notify_revision();
-        state
+        Ok(state)
     }
 
     pub(crate) fn list(&self) -> Result<Vec<SessionState>> {
@@ -550,7 +475,3 @@ impl SessionHost {
         format!("gbt-{:x}-{:x}-{id:x}", std::process::id(), now_millis())
     }
 }
-
-#[cfg(test)]
-#[path = "restricted_create_tests.rs"]
-mod restricted_create_tests;

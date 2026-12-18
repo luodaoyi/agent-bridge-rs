@@ -143,7 +143,6 @@ fn create_and_terminal_create_require_explicit_worker_and_enforce_codex_only_fla
         Action::Rpc {
             request: Request::Create {
                 pi_policy: None,
-                pi_create_instance: None,
                 worker: WorkerKind::Codex,
                 always_approve: true,
                 sandbox: Some(CodexSandboxMode::ReadOnly),
@@ -327,7 +326,6 @@ fn parses_pi_worker_create_doctor_and_internal_hook() {
         Action::Rpc {
             request: Request::Create {
                 pi_policy: None,
-                pi_create_instance: None,
                 worker: WorkerKind::Pi,
                 model: Some(model),
                 always_approve: true,

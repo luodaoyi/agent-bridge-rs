@@ -18,7 +18,7 @@
 `create` 固定参数为：
 
 ```text
-create --worker pi --cwd <canonical replica> --model <resolved model selector> --owner bridge:<unique policy token> --pi-policy <unique policy path> --pi-create-instance <runtime instance>
+create --worker pi --cwd <canonical replica> --model <resolved model selector> --owner bridge:<unique policy token> --pi-policy <unique policy path>
 ```
 
 不传 `--prompt`，不传 `--sandbox`。角色模型必须来自传入配置的 `roles.<role>.model`，缺失时返回 `configuration_error` / `missing_role_model`，不静默回退或换模型。模型选择器保留配置原文（含模型内部冒号）；只识别 Pi 已知的末尾思考后缀 `off|minimal|low|medium|high|xhigh|max`。若配置 `roles.<role>.reasoning`：模型无已知后缀时追加 `:<reasoning>`，已有相同后缀时保留原选择器，已有不同后缀时在派发前拒绝为 `reasoning_model_conflict`，未知 reasoning 值拒绝为 `invalid_role_reasoning`。请求状态记录 `configuredModel`、实际传给 `--model` 的解析后 `model` 与生效 `reasoning`，采纳结果也返回实际 `model` / `reasoning`。
@@ -49,7 +49,7 @@ const persistence = {
 
 恢复行为：
 
-- `creating` 首次调用前绑定 Runtime 实例和请求唯一的策略路径；同一实例续跑用原参数和原路径重试，Runtime 返回已登记的会话，不重复启动。不同任务即使使用相同逻辑请求 ID 也不会共用 owner。旧记录没有实例绑定，或实例已变化时，返回 `incomplete` / `communication_error` / `create_outcome_unknown`，不重发也不按旧 owner 认领。关闭的会话不复活；同一 Runtime 生命周期内回执满时拒绝新的受保护创建，不丢弃旧回执。
+- `creating` 在派发前记录 Runtime 实例和派发意图。创建回执丢失后，在当前实例通过 `list` 查找唯一且 owner、工作目录、worker、模型均匹配的会话，再验证该请求的 ready 文件；不会重新派发。实例切换后也不重发；原调用可能恰好由新实例接收，仍只允许按完全匹配的唯一 owner 恢复。会话尚未可见或旧状态缺少实例/唯一 owner 时，返回 `incomplete` / `communication_error` / `create_outcome_unknown`，也不会声称关闭成功。如果进程在写入意图后、实际调用前退出，同样报告不确定而不是冒险再次创建。不同任务即使使用相同请求 ID 也不会共享 owner。
 - `sending` 表示提示可能已发送，恢复直接进入等待/取回，不重发。
 - `report_ready` 已有完整原始报告时，重启后只重新校验并采纳，不再访问 worker；后续重复调用返回既有报告且不重复采纳。报告校验失败按 `invalid_report` / `report_validation` 终止为 `failed` 并关闭自有会话，不会停留在 `report_ready`。
 - 失败请求的幂等重试返回缓存的终态结果，并保留请求标识、会话标识与关闭原因。
@@ -80,7 +80,7 @@ const persistence = {
 
 ## 等待上限、恢复与关闭
 
-- 恢复次数硬上限为 2（`limits.maxRecoveries` 最大只能为 2），覆盖创建、等待、取回中的通信异常/运行时重启；耗尽返回 `incomplete` / `communication_error` / `recovery_exhausted`。
+- 恢复次数硬上限为 2（`limits.maxRecoveries` 最大只能为 2），仅覆盖等待和取回中的通信异常/运行时重启；创建结果不确定时，每次续跑只查询一次现有会话，不重新创建也不扣减该预算。等待或取回耗尽返回 `incomplete` / `communication_error` / `recovery_exhausted`。
 - 等待同时受绝对时限 `absoluteLimitMs` 与停滞时限 `stallLimitMs` 约束。停滞计时只由真实 `wait.progress_revision` 增长重置；使用 Runtime 返回的 `since_last_progress_ms` 从响应接收时刻回推，未返回该字段时以接收时刻为准；终端重绘/重复 revision 不视为进展。
 - Worker 退出、运行时重启、等待超时/停滞与通信错误返回 `incomplete` 且 `codeRejection: false`、`noBenefit: false`，不会被计入代码拒绝或无收益轮次；无效报告/协议页返回 `invalid_report`，同样不计代码裁决或收益轮次。
 - 关闭前通过 `show` 核对会话句柄与 `owner`，只对控制器自己创建且 owner 匹配的会话执行 `close`；owner 不一致、未持有或已关闭的会话不关闭。
@@ -144,9 +144,6 @@ node --test test/audit-bridge.test.js
 ```
 
 覆盖中文跨 UTF-8 边界多页、重复/错轮/错页/空页/截断、缺少结束标记与旧报告、模型配置缺失、模型内部冒号与已知思考后缀追加/保留/冲突/非法值拒绝、实际 create `--model` 参数、ready ack 缺失/错误/重复、外部效果前持久化、创建后与发送中恢复、worker 退出、运行时重启前后、恢复上限 2、仅真实 progress_revision 重置停滞（终端重绘无效）、绝对时限、仅关闭自有会话、CLI/服务版本不匹配、默认任务状态文件与损坏状态，以及生产传输参数数组/禁用 shell。
-
-同一 Runtime 实例最多保留 4096 个成功的受限创建回执，关闭会话不会释放名额。达到上限时仅拒绝新的受限创建；已知回执和普通创建不受影响。先完成现有任务，再由维护者有序重启空闲 Runtime；旧实例的未决请求必须保留不确定状态，不跨实例重试。禁止驱逐回执后继续接受旧请求。
-
 
 Linux 的 CI 另使用固定版本的真实 Pi CLI 和本地确定性流式端点，调用同一个 smoke 入口：
 `node scripts/audit-controller-local-pi-smoke.mjs --bridge <binary> <pi> <new-evidence-directory>`。

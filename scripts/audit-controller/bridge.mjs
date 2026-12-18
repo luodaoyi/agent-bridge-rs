@@ -339,41 +339,39 @@ export function createBridgeController({
         }
 
         if (record.phase === 'creating') {
-          try {
-            await updateState((state) => {
-              const current = state.requests[requestId];
-              if (current.phase === record.phase) sessionOps.ensurePolicyFile(current);
-            });
-          } catch (error) {
-            return terminalFailure(
-              record,
-              failure('configuration_error', 'configuration', error.code || 'policy_setup_failed', {
-                detail: sanitizeError(error),
-                dispatched: false,
-              }),
-              { close: false }
-            );
-          }
-          if (!runtime.instanceId || (record.createAttempts > 0 &&
-            runtime.instanceId !== record.createInstance)) {
-            // A legacy intent or another generation has no matching receipt.
-            return failure('incomplete', 'communication_error', 'create_outcome_unknown', {
-              requestId, role, snapshotId,
-            });
-          }
-          if (record.createAttempts >= 1 + limits.maxRecoveries) {
-            return failure('incomplete', 'communication_error', 'recovery_exhausted', {
-              requestId, role, snapshotId,
-            });
+          const unknownCreate = (detail) => failure(
+            'incomplete', 'communication_error', 'create_outcome_unknown',
+            { requestId, role, snapshotId, ...(detail ? { detail } : {}) }
+          );
+          const matches = (session) =>
+            session && typeof session.session === 'string' &&
+            session.owner === record.owner && session.cwd === record.cwd &&
+            session.worker === 'pi' && session.model === record.model;
+          if (!runtime.instanceId) return unknownCreate();
+          if (record.createAttempts > 0) {
+            if (!record.createInstance ||
+                record.owner !== `${OWNER_PREFIX}${basename(record.policyPath)}`) {
+              return unknownCreate();
+            }
+            try {
+              const listing = await call(['list']);
+              const sessions = listing.ok && listing.result.type === 'sessions'
+                ? listing.result.value?.sessions : null;
+              const owned = Array.isArray(sessions)
+                ? sessions.filter((session) => session?.owner === record.owner) : [];
+              if (owned.length !== 1 || !matches(owned[0])) return unknownCreate();
+              record = await sessionOps.bindSession(record, owned[0].session);
+            } catch (error) {
+              if (!(error instanceof TransportError)) throw error;
+              return unknownCreate(sanitizeError(error));
+            }
+            continue;
           }
           const createClaim = await updateState((state) => {
             const rec = state.requests[requestId];
-            if (rec.phase !== 'creating' || rec.createAttempts !== record.createAttempts) return null;
-            if (rec.createAttempts === 0) {
-              rec.owner = `${OWNER_PREFIX}${basename(rec.policyPath)}`;
-              rec.createInstance = runtime.instanceId;
-            }
-            rec.createAttempts += 1;
+            if (rec.phase !== 'creating' || rec.createAttempts !== 0) return null;
+            rec.createInstance = runtime.instanceId;
+            rec.createAttempts = 1;
             rec.updatedAt = now();
             return structuredClone(rec);
           });
@@ -393,14 +391,10 @@ export function createBridgeController({
               record.owner,
               '--pi-policy',
               record.policyPath,
-              '--pi-create-instance',
-              record.createInstance,
             ]);
           } catch (error) {
-            // Leave the same generation-fenced intent for the next resume.
-            return failure('incomplete', 'communication_error', 'create_outcome_unknown', {
-              requestId, role, snapshotId, detail: sanitizeError(error),
-            });
+            // A later resume may find the original session, but must not launch again.
+            return unknownCreate(sanitizeError(error));
           }
           if (!createEnv.ok) {
             return terminalFailure(
@@ -411,18 +405,8 @@ export function createBridgeController({
             );
           }
           const created = createEnv.result.type === 'session' ? createEnv.result.value : null;
-          if (
-            !created ||
-            typeof created.session !== 'string' ||
-            created.owner !== record.owner ||
-            created.cwd !== record.cwd ||
-            created.worker !== 'pi' ||
-            created.model !== record.model
-          ) {
-            return terminalFailure(
-              record,
-              failure('dispatch_error', 'runtime_error', 'invalid_create_response')
-            );
+          if (!matches(created)) {
+            return unknownCreate({ code: 'invalid_create_response' });
           }
           record = await sessionOps.bindSession(record, created.session);
           continue;

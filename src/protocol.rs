@@ -193,8 +193,6 @@ pub(crate) enum Request {
         cwd: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pi_policy: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pi_create_instance: Option<String>,
         prompt: Option<String>,
         model: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]

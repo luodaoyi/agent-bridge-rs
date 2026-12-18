@@ -72,7 +72,6 @@ function createFakeRuntime({
     responseId: 0,
     calls: [],
     sessions: new Map(),
-    receipts: new Map(),
     outputs: new Map(),
     closed: [],
     handlers: {},
@@ -162,13 +161,6 @@ function createFakeRuntime({
         if (!policyPath || !existsSync(policyPath)) {
           return runtime.raw(runtime.err('invalid_policy', 'policy file missing'));
         }
-        if (options['--pi-create-instance'] !== runtime.instanceId) {
-          return runtime.raw(runtime.err('invalid_instance', 'wrong generation'));
-        }
-        const prior = runtime.receipts.get(policyPath);
-        if (prior) {
-          return runtime.raw(runtime.ok({ type: 'session', value: runtime.sessionState(prior) }));
-        }
         const policy = JSON.parse(readFileSync(policyPath, 'utf8'));
         runtime.sessionCounter += 1;
         const session = `sess-${runtime.sessionCounter}`;
@@ -181,7 +173,6 @@ function createFakeRuntime({
           phase: 'running',
           progress_revision: 0,
         });
-        runtime.receipts.set(policyPath, session);
         if (runtime.autoAck) {
           runtime.ackCounter += 1;
           const ack = runtime.ackFactory
@@ -582,7 +573,6 @@ test('restricted Pi uses config model without prompt, validates ready ack, sends
   assert.equal(createOpts['--model'], 'astra-config-model:low');
   assert.equal(createOpts['--cwd'], root);
   assert.match(createOpts['--owner'], /^bridge:policy-req-1-/);
-  assert.equal(createOpts['--pi-create-instance'], 'inst-1');
   assert.ok(createOpts['--pi-policy'].startsWith(policyDir));
   assert.equal(Object.prototype.hasOwnProperty.call(createOpts, '--prompt'), false);
   assert.equal(Object.prototype.hasOwnProperty.call(createOpts, '--sandbox'), false);
@@ -958,7 +948,7 @@ test('legacy unbound create fails closed and a known pending send is never redis
   assert.ok(callsOf(pendingRuntime, 'output').length >= 1);
 });
 
-test('same-generation create replays a lost acknowledgement and a different generation cannot dispatch', async (t) => {
+test('lost create acknowledgement recovers an exact session even if Runtime rolled over before launch', async (t) => {
   const { root, runtime, persistence, controller } = createScenario(t);
   const params = baseParams(root);
   runtime.onCreate = (session, _options, rt) => {
@@ -968,17 +958,48 @@ test('same-generation create replays a lost acknowledgement and a different gene
   assert.equal((await controller.executeRequest(params)).reason, 'create_outcome_unknown');
   assert.equal(persistence.snapshot().requests['req-1'].createInstance, 'inst-1');
   assert.equal(runtime.sessions.size, 1);
+  const session = runtime.sessions.get('sess-1');
+  runtime.sessions.clear();
   runtime.instanceId = 'replacement';
   assert.equal((await controller.executeRequest(params)).reason, 'create_outcome_unknown');
   assert.equal(callsOf(runtime, 'create').length, 1);
-  runtime.instanceId = 'inst-1';
+  // The status probe may precede a replacement Runtime that receives the original create.
+  runtime.sessions.set(session.session, session);
 
   const recovered = await controller.executeRequest(params);
   assert.equal(recovered.ok, true, JSON.stringify(recovered));
   assert.equal(runtime.sessionCounter, 1);
-  const [original, replay] = callsOf(runtime, 'create');
-  assert.deepEqual(original, replay);
+  assert.equal(callsOf(runtime, 'create').length, 1);
+  assert.equal(callsOf(runtime, 'list').length, 2);
   assert.equal(callsOf(runtime, 'send').length, 1);
+});
+
+test('a delayed create is never reissued and discovery refuses unrelated or ambiguous sessions', async (t) => {
+  const { root, runtime, controller } = createScenario(t);
+  const params = baseParams(root);
+  let hidden;
+  runtime.onCreate = (session, _options, rt) => {
+    hidden = rt.sessions.get(session);
+    rt.sessions.delete(session);
+    rt.setOutput(session, 1, makeReport({ requestId: 'req-1', snapshotId: 'snap-1' }));
+    throw new Error('lost create acknowledgement before the session is visible');
+  };
+  assert.equal((await controller.executeRequest(params)).reason, 'create_outcome_unknown');
+  assert.equal((await controller.executeRequest(params)).reason, 'create_outcome_unknown');
+  assert.equal((await controller.closeOwnedSession('req-1')).reason, 'create_outcome_unknown');
+  runtime.addSession('foreign', { owner: hidden.owner, model: 'wrong-model', cwd: root });
+  assert.equal((await controller.executeRequest(params)).reason, 'create_outcome_unknown');
+  runtime.sessions.set(hidden.session, hidden);
+  assert.equal((await controller.executeRequest(params)).reason, 'create_outcome_unknown');
+  assert.equal(callsOf(runtime, 'create').length, 1);
+  assert.equal(callsOf(runtime, 'send').length, 0);
+  assert.equal(callsOf(runtime, 'close').length, 0);
+  runtime.sessions.delete('foreign');
+  const recovered = await controller.executeRequest(params);
+  assert.equal(recovered.ok, true, JSON.stringify(recovered));
+  assert.equal(callsOf(runtime, 'create').length, 1);
+  assert.equal(callsOf(runtime, 'send').length, 1);
+  assert.deepEqual(runtime.closed, [hidden.session]);
 });
 
 test('same logical request ID in different tasks has independent owner and policy', async (t) => {

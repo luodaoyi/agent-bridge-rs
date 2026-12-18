@@ -141,7 +141,6 @@ fn validate_request(request: &Request) -> Result<()> {
             worker,
             cwd,
             pi_policy,
-            pi_create_instance,
             model,
             owner,
             sandbox,
@@ -150,12 +149,6 @@ fn validate_request(request: &Request) -> Result<()> {
         } => {
             if pi_policy.is_some() && *worker != WorkerKind::Pi {
                 bail!("pi_policy requires a Pi worker");
-            }
-            if let Some(instance) = pi_create_instance {
-                if pi_policy.is_none() {
-                    bail!("pi_create_instance requires a restricted Pi policy");
-                }
-                validate_identifier(instance, "runtime instance")?;
             }
             if cwd.trim().is_empty() {
                 bail!("cwd must not be empty");

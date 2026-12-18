@@ -1329,27 +1329,6 @@ fn ipc_dispatch_rejects_output_for_missing_session_without_faking_screen_as_full
         web_connections: std::sync::atomic::AtomicUsize::new(0),
         ipc_connections: std::sync::atomic::AtomicUsize::new(0),
     };
-
-    let stale = ipc::dispatch(
-        &state,
-        crate::protocol::Request::Create {
-            worker: crate::protocol::WorkerKind::Pi,
-            cwd: "not-used".into(),
-            pi_policy: Some("not-used".into()),
-            pi_create_instance: Some("previous-instance".into()),
-            prompt: None,
-            model: None,
-            owner: None,
-            always_approve: false,
-            sandbox: None,
-            dangerously_bypass: false,
-        },
-        None,
-        None,
-    )
-    .unwrap_err();
-    assert!(stale.to_string().contains("original Runtime instance"));
-    assert!(state.host.list().unwrap().is_empty());
     let err = ipc::dispatch(
         &state,
         crate::protocol::Request::Output {

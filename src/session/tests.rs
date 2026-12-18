@@ -221,7 +221,7 @@ fn hook_event(kind: HookEventKind) -> HookEvent {
     }
 }
 
-pub(super) fn test_session(phase: SessionPhase) -> Session {
+fn test_session(phase: SessionPhase) -> Session {
     test_session_with_revision(phase, Arc::new(HostRevision::new()))
 }
 
@@ -314,7 +314,6 @@ fn test_host_with_session(
             external_bound_handles: HashSet::new(),
             clients: HashMap::new(),
             closed: HashMap::new(),
-            restricted_creates: HashMap::new(),
         }),
         next_id: AtomicU64::new(1),
         orphan_policy: OrphanPolicy {
@@ -388,7 +387,6 @@ fn windows_process_host(root_pid: u32, job: WindowsJob) -> SessionHost {
             external_bound_handles: HashSet::new(),
             clients: HashMap::new(),
             closed: HashMap::new(),
-            restricted_creates: HashMap::new(),
         }),
         next_id: AtomicU64::new(1),
         orphan_policy: OrphanPolicy {
@@ -422,7 +420,6 @@ fn unix_process_host(pgid: u32) -> SessionHost {
             external_bound_handles: HashSet::new(),
             clients: HashMap::new(),
             closed: HashMap::new(),
-            restricted_creates: HashMap::new(),
         }),
         next_id: AtomicU64::new(1),
         orphan_policy: OrphanPolicy {
@@ -461,7 +458,6 @@ fn unix_process_hosts(pgids: &[u32]) -> SessionHost {
             external_bound_handles: HashSet::new(),
             clients: HashMap::new(),
             closed: HashMap::new(),
-            restricted_creates: HashMap::new(),
         }),
         next_id: AtomicU64::new(1),
         orphan_policy: OrphanPolicy {
@@ -2543,7 +2539,6 @@ fn codex_session_start_hook_binds_external_provider_session_by_cwd() {
             external_bound_handles: HashSet::new(),
             clients: HashMap::new(),
             closed: HashMap::new(),
-            restricted_creates: HashMap::new(),
         }),
         next_id: AtomicU64::new(1),
         orphan_policy: OrphanPolicy {
@@ -2597,7 +2592,6 @@ fn codex_non_session_start_stop_hook_binds_unbound_session_by_cwd() {
             external_bound_handles: HashSet::new(),
             clients: HashMap::new(),
             closed: HashMap::new(),
-            restricted_creates: HashMap::new(),
         }),
         next_id: AtomicU64::new(1),
         orphan_policy: OrphanPolicy {
@@ -3676,7 +3670,6 @@ fn tombstone_eviction_keeps_recent_handles() {
         external_bound_handles: HashSet::new(),
         clients: HashMap::new(),
         closed: HashMap::new(),
-        restricted_creates: HashMap::new(),
     };
     let now = now_millis();
     for index in 0..CLOSED_TOMBSTONE_CAP {
