@@ -213,12 +213,38 @@ export function acquireLock(lockPath, { timeoutMs = 15000, staleMs = 60000 } = {
           let guardFd = null;
           try {
             guardFd = openSync(guardPath, 'wx', 0o600);
-          } catch {
+          } catch (guardErr) {
+            if (guardErr.code === 'EEXIST') {
+              try {
+                const guardStat = statSync(guardPath);
+                if (Date.now() - guardStat.mtimeMs > staleMs) {
+                  let staleGuard = false;
+                  try {
+                    const guardInfo = JSON.parse(readFileSync(guardPath, 'utf8'));
+                    staleGuard = !isPidAlive(guardInfo.pid);
+                  } catch {
+                    staleGuard = true;
+                  }
+                  if (staleGuard) {
+                    unlinkSync(guardPath);
+                  }
+                }
+              } catch {
+                // Guard already removed by another contender.
+              }
+            }
             guardFd = null;
           }
           if (guardFd !== null) {
             try {
+              const guardBuf = Buffer.from(
+                JSON.stringify({ pid: process.pid, acquiredAt: new Date().toISOString() }),
+                'utf8'
+              );
+              writeSync(guardFd, guardBuf, 0, guardBuf.length);
+              fsyncSync(guardFd);
               closeSync(guardFd);
+              guardFd = null;
               const recheckStat = statSync(lockPath);
               if (Date.now() - recheckStat.mtimeMs > staleMs) {
                 let shouldReclaim = false;
@@ -236,6 +262,13 @@ export function acquireLock(lockPath, { timeoutMs = 15000, staleMs = 60000 } = {
             } catch {
               // Lock disappeared or became unreadable while under guard.
             } finally {
+              if (guardFd !== null) {
+                try {
+                  closeSync(guardFd);
+                } catch {
+                  // Ignore close error.
+                }
+              }
               try {
                 unlinkSync(guardPath);
               } catch {

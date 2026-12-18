@@ -106,6 +106,8 @@ export function isValidTaskSchema(obj) {
       typeof obj.repo.canonicalRoot === 'string' &&
       obj.baseline &&
       typeof obj.baseline.baselineCommit === 'string' &&
+      typeof obj.baseline.baselineGitDir === 'string' &&
+      obj.baseline.baselineGitDir.length > 0 &&
       typeof obj.baseline.baselineSnapshotId === 'string' &&
       obj.baseline.fileDigests &&
       typeof obj.baseline.fileDigests === 'object' &&

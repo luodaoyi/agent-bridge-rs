@@ -601,9 +601,19 @@ test('export-diff captures gitignored files, strips GIT_CONFIG_* env, excludes e
       exported.json.outOfScopeChanges.some((c) => c.path === 'build/out-of-scope.txt')
     );
 
-    // Deleting sessions must fail schema validation in show
+    // Deleting sessions or baselineGitDir must fail schema validation in show
     const taskFile = join(stateDir, 'tasks', created.json.taskId, 'task.json');
     const valid = JSON.parse(readFileSync(taskFile, 'utf8'));
+    const noGitDir = structuredClone(valid);
+    delete noGitDir.baseline.baselineGitDir;
+    writeFileSync(taskFile, JSON.stringify(noGitDir, null, 2), 'utf8');
+    const badGitDirShow = runCli(
+      ['show', '--state-dir', stateDir, '--task-id', created.json.taskId],
+      { expectError: true }
+    );
+    assert.equal(badGitDirShow.status, 1);
+    assert.equal(badGitDirShow.json.errorCode, 'CORRUPTED_STATE');
+
     delete valid.sessions;
     writeFileSync(taskFile, JSON.stringify(valid, null, 2), 'utf8');
     const badShow = runCli(['show', '--state-dir', stateDir, '--task-id', created.json.taskId], {
@@ -611,6 +621,25 @@ test('export-diff captures gitignored files, strips GIT_CONFIG_* env, excludes e
     });
     assert.equal(badShow.status, 1);
     assert.equal(badShow.json.errorCode, 'CORRUPTED_STATE');
+
+    // Stale .reclaim.guard must not wedge lock recovery
+    const locksDir = join(stateDir, 'locks');
+    mkdirSync(locksDir, { recursive: true });
+    const staleLock = join(locksDir, `task-${created.json.taskId}.lock`);
+    const staleGuard = `${staleLock}.reclaim.guard`;
+    writeFileSync(staleLock, '', 'utf8');
+    writeFileSync(staleGuard, '', 'utf8');
+    const past = new Date(Date.now() - 120_000);
+    utimesSync(staleLock, past, past);
+    utimesSync(staleGuard, past, past);
+    const recoveredAfterGuard = runCli([
+      'resume',
+      '--state-dir',
+      stateDir,
+      '--task-id',
+      created.json.taskId,
+    ]);
+    assert.equal(recoveredAfterGuard.json.ok, true);
   } finally {
     rmSync(sandbox, { recursive: true, force: true });
   }

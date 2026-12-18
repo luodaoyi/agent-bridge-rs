@@ -389,10 +389,22 @@ export function createIsolatedReplica({ sourceInfo, replicaDir, gitDir, scope })
 
 export function exportDeliverableDiff({ sourceRoot, replicaDir, baseline, scope, tempIndexPath }) {
   const baselineCommit = baseline.baselineCommit;
-  const gitDir = baseline.baselineGitDir || join(replicaDir, '.git');
+  const gitDir = baseline.baselineGitDir;
+  if (!gitDir || typeof gitDir !== 'string') {
+    throw new Error('Missing baselineGitDir in task baseline');
+  }
+  const resolvedGitDir = resolve(gitDir);
+  const resolvedReplicaDir = resolve(replicaDir);
+  if (
+    resolvedGitDir === resolvedReplicaDir ||
+    resolvedGitDir.startsWith(`${resolvedReplicaDir}/`) ||
+    resolvedGitDir.startsWith(`${resolvedReplicaDir}\\`)
+  ) {
+    throw new Error(`Invalid baselineGitDir inside replicaDir: ${gitDir}`);
+  }
   const gitEnv = {
-    GIT_DIR: gitDir,
-    GIT_WORK_TREE: replicaDir,
+    GIT_DIR: resolvedGitDir,
+    GIT_WORK_TREE: resolvedReplicaDir,
     GIT_INDEX_FILE: tempIndexPath,
   };
   if (existsSync(tempIndexPath)) {
