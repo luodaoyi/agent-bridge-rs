@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added snapshot-bound audit validation on Linux with isolated target execution, protected acceptance evidence, and fail-closed behavior when Bubblewrap is unavailable.
+
 - Added opt-in Pi role policies through create --pi-policy: scoped file tools, disabled extension/MCP discovery and Shell entry points, and a session-bound initialization check enforced before queued input. Includes an explicit live Pi capability probe. Existing sessions remain unrestricted by default.
 
 ## 0.12.1 - 2026-12-18
