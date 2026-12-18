@@ -237,7 +237,7 @@ async function runAll() {
   await test('pi-extension unit suite passes', () => {
   const result = spawnSync(
     process.execPath,
-    ['--test', join(__dirname, 'pi-extension.test.mjs')],
+    ['--test', join(__dirname, 'pi-extension.test.mjs'), join(__dirname, 'pi-policy.test.mjs')],
     { encoding: 'utf8' }
   );
   assert.strictEqual(
@@ -454,6 +454,27 @@ setTimeout(() => {
     rmSync(workDir, { recursive: true, force: true });
   }
 });
+
+  await test('live policy probe requires explicit opt-in and configured roles before Runtime launch', () => {
+    const workDir = mkdtempSync(join(tmpdir(), 'policy-probe-optin-'));
+    try {
+      const config = join(workDir, 'models.json');
+      const output = join(workDir, 'evidence');
+      writeFileSync(config, '{}');
+      const args = [join(root, 'scripts', 'pi-policy-probe.mjs'), '--binary', join(workDir, 'missing-binary'), '--config', config, '--output', output];
+      const missingOptIn = spawnSync(process.execPath, args, { encoding: 'utf8', windowsHide: true });
+      assert.notStrictEqual(missingOptIn.status, 0);
+      assert.match(missingOptIn.stderr, /Explicit opt-in required/);
+      assert.strictEqual(existsSync(output), false);
+      const missingRoles = spawnSync(process.execPath, [...args, '--run-live'], { encoding: 'utf8', windowsHide: true });
+      assert.notStrictEqual(missingRoles.status, 0);
+      assert.match(missingRoles.stderr, /Explicit role models required/);
+      assert.strictEqual(existsSync(join(output, 'runtime')), false);
+      assert.strictEqual(existsSync(join(output, 'pi-sessions')), false);
+    } finally {
+      rmSync(workDir, { recursive: true, force: true });
+    }
+  });
 
   console.log('\nAll launcher tests passed.\n');
 }
