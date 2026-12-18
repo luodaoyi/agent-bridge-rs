@@ -28,13 +28,14 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
-          node-version: "24"
+          node-version: "26"
       - name: Run governance checks and tests
         shell: bash
         run: |
           set -euo pipefail
           node scripts/check-governance.mjs
           node --test test/governance.test.js
+          node --test test/audit-*.test.js
       - name: Run PR diff governance checks
         if: github.event_name == 'pull_request'
         shell: bash
