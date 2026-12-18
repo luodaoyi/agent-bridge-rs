@@ -53,7 +53,7 @@ function spawnIsolated({ execPath, replicaDir, effectDir, nodeArgs, options }) {
     .filter(path => existsSync(path))
     .flatMap(path => ['--ro-bind', realpathSync(path), path]);
   return spawnSync(BWRAP, [
-    '--unshare-all', '--disable-userns', '--die-with-parent', '--new-session',
+    '--unshare-all', '--unshare-user', '--disable-userns', '--die-with-parent', '--new-session',
     '--clearenv',
     ...libraryMounts,
     '--dev', '/dev',
