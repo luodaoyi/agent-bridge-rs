@@ -17,21 +17,21 @@ const CREDENTIAL_BASENAMES = new Set([
   '.git-credentials',
   '.npmrc',
   '.pypirc',
+  '.netrc',
+  '_netrc',
+  '.pgpass',
+  '.htpasswd',
+  '.dockercfg',
+  'credentials.json',
   'id_rsa',
   'id_ed25519',
+  'id_ecdsa',
+  'id_dsa',
+  'id_ecdsa_sk',
+  'id_ed25519_sk',
 ]);
 
-const CREDENTIAL_EXTENSIONS = ['.pem', '.key', '.p12', '.pfx'];
-
-const INHERITED_GIT_ENV_KEYS = [
-  'GIT_DIR',
-  'GIT_WORK_TREE',
-  'GIT_INDEX_FILE',
-  'GIT_OBJECT_DIRECTORY',
-  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
-  'GIT_COMMON_DIR',
-  'GIT_PREFIX',
-];
+const CREDENTIAL_EXTENSIONS = ['.pem', '.key', '.p12', '.pfx', '.jks', '.keystore'];
 
 export function toPosix(p) {
   return String(p || '').replace(/\\/g, '/');
@@ -135,6 +135,10 @@ export function matchesScope(relPath, scopeList) {
 
 export function isCredentialPath(relPath) {
   const norm = normalizeGitPath(relPath);
+  const lowerPath = norm.toLowerCase();
+  if (lowerPath === '.aws/credentials' || lowerPath.endsWith('/.aws/credentials')) {
+    return true;
+  }
   const base = norm.split('/').pop() || '';
   const lower = base.toLowerCase();
   if (CREDENTIAL_BASENAMES.has(lower)) {
@@ -157,21 +161,25 @@ export function sha256Buffer(buf) {
 
 export function readRegularFileWithDigest(absPath) {
   if (!existsSync(absPath)) {
-    return { exists: false, sha256: null, size: 0, buffer: null };
+    return { exists: false, sha256: null, size: 0, mode: null, buffer: null };
   }
   const stat = lstatSync(absPath);
   if (stat.isSymbolicLink() || !stat.isFile()) {
-    return { exists: true, sha256: null, size: stat.size, nonRegular: true, buffer: null };
+    return { exists: true, sha256: null, size: stat.size, mode: stat.mode, nonRegular: true, buffer: null };
   }
   const buf = readFileSync(absPath);
-  return { exists: true, sha256: sha256Buffer(buf), size: buf.length, buffer: buf };
+  return { exists: true, sha256: sha256Buffer(buf), size: buf.length, mode: stat.mode, buffer: buf };
 }
 
 function buildSanitizedGitEnv(extraEnv = null) {
   const sanitized = { ...process.env };
-  for (const key of INHERITED_GIT_ENV_KEYS) {
-    delete sanitized[key];
+  for (const key of Object.keys(sanitized)) {
+    if (key.startsWith('GIT_')) {
+      delete sanitized[key];
+    }
   }
+  sanitized.GIT_CONFIG_NOSYSTEM = '1';
+  sanitized.GIT_TERMINAL_PROMPT = '0';
   return extraEnv ? { ...sanitized, ...extraEnv } : sanitized;
 }
 
@@ -313,11 +321,12 @@ export function createIsolatedReplica({ sourceInfo, replicaDir, scope }) {
       exists: readRes.exists,
       sha256: readRes.sha256,
       size: readRes.size,
+      mode: readRes.mode,
     };
     if (readRes.exists && readRes.buffer) {
       const absDst = join(replicaDir, norm);
       ensureDir(dirname(absDst));
-      writeFileSync(absDst, readRes.buffer);
+      writeFileSync(absDst, readRes.buffer, { mode: readRes.mode });
       copiedFiles.push(norm);
     }
   }
@@ -370,16 +379,36 @@ export function exportDeliverableDiff({ sourceRoot, replicaDir, baseline, scope,
   }
 
   try {
-    runGit(replicaDir, ['read-tree', baselineCommit], { env: gitEnv });
-    runGit(replicaDir, ['add', '-A'], { env: gitEnv });
+    const safeGitConfigFlags = ['-c', 'core.fsmonitor=false', '-c', 'diff.external='];
+    runGit(replicaDir, [...safeGitConfigFlags, 'read-tree', baselineCommit], { env: gitEnv });
+    runGit(replicaDir, [...safeGitConfigFlags, 'add', '-A', '-f'], { env: gitEnv });
     const nameStatusRaw = runGit(
       replicaDir,
-      ['diff', '--cached', '--no-renames', '--name-status', '-z', baselineCommit],
+      [
+        ...safeGitConfigFlags,
+        'diff',
+        '--cached',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--no-renames',
+        '--name-status',
+        '-z',
+        baselineCommit,
+      ],
       { env: gitEnv }
     ).stdout;
     const patchBuffer = runGit(
       replicaDir,
-      ['diff', '--cached', '--no-renames', '--binary', baselineCommit],
+      [
+        ...safeGitConfigFlags,
+        'diff',
+        '--cached',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--no-renames',
+        '--binary',
+        baselineCommit,
+      ],
       { env: gitEnv, binary: true }
     ).stdout;
 

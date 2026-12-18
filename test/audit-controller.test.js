@@ -519,3 +519,87 @@ test('rename outside write scope, inherited GIT_* env, structural corruption, re
     rmSync(sandbox, { recursive: true, force: true });
   }
 });
+
+test('export-diff captures gitignored files, strips GIT_CONFIG_* env, excludes extended credentials, and validates sessions/activeRequestId', () => {
+  const sandbox = mkdtempSync(join(tmpdir(), 'ab-audit-pr101-fixes-'));
+  try {
+    const repoDir = setupTempGitRepo(sandbox);
+    writeFileSync(join(repoDir, '.gitignore'), 'build/\n', 'utf8');
+    git(repoDir, ['add', '.gitignore']);
+    git(repoDir, ['commit', '--quiet', '-m', 'add gitignore']);
+
+    mkdirSync(join(repoDir, '.aws'), { recursive: true });
+    writeFileSync(join(repoDir, '.aws', 'credentials'), '[default]\n', 'utf8');
+    writeFileSync(join(repoDir, 'id_ecdsa'), 'PRIVATE KEY\n', 'utf8');
+    writeFileSync(join(repoDir, '.netrc'), 'machine example\n', 'utf8');
+    writeFileSync(join(repoDir, 'credentials.json'), '{"secret":1}\n', 'utf8');
+
+    const stateDir = join(sandbox, 'state');
+    const created = runCli([
+      'create',
+      '--state-dir',
+      stateDir,
+      '--repo',
+      repoDir,
+      '--title',
+      'PR101 Fixes',
+      '--goal',
+      'Verify PR101 review fixes',
+      '--read',
+      '**',
+      '--write',
+      'src/**',
+    ]);
+
+    const replicaDir = created.json.task.replicaDir;
+    assert.equal(existsSync(join(replicaDir, '.aws', 'credentials')), false);
+    assert.equal(existsSync(join(replicaDir, 'id_ecdsa')), false);
+    assert.equal(existsSync(join(replicaDir, '.netrc')), false);
+    assert.equal(existsSync(join(replicaDir, 'credentials.json')), false);
+
+    // Create an ignored file outside write scope inside replica
+    mkdirSync(join(replicaDir, 'build'), { recursive: true });
+    writeFileSync(join(replicaDir, 'build', 'out-of-scope.txt'), 'secret-build-output\n', 'utf8');
+
+    // Inject GIT_CONFIG_* / GIT_EXTERNAL_DIFF that would break or hijack diff if not stripped
+    const prevExt = process.env.GIT_EXTERNAL_DIFF;
+    const prevCfgCount = process.env.GIT_CONFIG_COUNT;
+    process.env.GIT_EXTERNAL_DIFF = 'nonexistent-external-diff-tool';
+    process.env.GIT_CONFIG_COUNT = 'invalid';
+    let exported;
+    try {
+      exported = runCli([
+        'export-diff',
+        '--state-dir',
+        stateDir,
+        '--task-id',
+        created.json.taskId,
+      ]);
+    } finally {
+      if (prevExt === undefined) delete process.env.GIT_EXTERNAL_DIFF;
+      else process.env.GIT_EXTERNAL_DIFF = prevExt;
+      if (prevCfgCount === undefined) delete process.env.GIT_CONFIG_COUNT;
+      else process.env.GIT_CONFIG_COUNT = prevCfgCount;
+    }
+
+    assert.equal(exported.json.ok, true);
+    assert.equal(exported.json.hasOutOfScope, true);
+    assert.equal(exported.json.safeToApply, false);
+    assert.ok(
+      exported.json.outOfScopeChanges.some((c) => c.path === 'build/out-of-scope.txt')
+    );
+
+    // Deleting sessions must fail schema validation in show
+    const taskFile = join(stateDir, 'tasks', created.json.taskId, 'task.json');
+    const valid = JSON.parse(readFileSync(taskFile, 'utf8'));
+    delete valid.sessions;
+    writeFileSync(taskFile, JSON.stringify(valid, null, 2), 'utf8');
+    const badShow = runCli(['show', '--state-dir', stateDir, '--task-id', created.json.taskId], {
+      expectError: true,
+    });
+    assert.equal(badShow.status, 1);
+    assert.equal(badShow.json.errorCode, 'CORRUPTED_STATE');
+  } finally {
+    rmSync(sandbox, { recursive: true, force: true });
+  }
+});

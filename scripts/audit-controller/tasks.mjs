@@ -99,7 +99,9 @@ export function isValidTaskSchema(obj) {
       Array.isArray(obj.acceptance.items) &&
       obj.scope &&
       Array.isArray(obj.scope.readPaths) &&
+      obj.scope.readPaths.every((p) => typeof p === 'string') &&
       Array.isArray(obj.scope.writePaths) &&
+      obj.scope.writePaths.every((p) => typeof p === 'string') &&
       obj.repo &&
       typeof obj.repo.canonicalRoot === 'string' &&
       obj.baseline &&
@@ -113,6 +115,11 @@ export function isValidTaskSchema(obj) {
       typeof obj.roles === 'object' &&
       typeof obj.phase === 'string' &&
       typeof obj.currentSnapshotId === 'string' &&
+      (obj.activeRequestId === null || typeof obj.activeRequestId === 'string') &&
+      obj.sessions &&
+      typeof obj.sessions === 'object' &&
+      'implementerSessionId' in obj.sessions &&
+      'auditorSessionId' in obj.sessions &&
       typeof obj.replicaDir === 'string'
   );
 }
