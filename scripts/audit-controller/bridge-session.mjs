@@ -51,7 +51,7 @@ export function createSessionOps({ call, limits, now, sleep, readState, updateSt
     return count === null ? recoveryFailure(record, error) : null;
   }
 
-  async function ensurePolicyFile(record) {
+  function ensurePolicyFile(record) {
     const policyDir = resolve(dirname(record.policyPath));
     if (isBeneath(record.cwd, policyDir) || policyDir === record.cwd) {
       throw new BridgeProtocolError('policy_inside_replica', 'policy directory must be outside replica');

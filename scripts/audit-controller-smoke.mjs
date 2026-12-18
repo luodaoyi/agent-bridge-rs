@@ -20,7 +20,8 @@ mkdirSync(runtimeDir, { mode: 0o700 });
 const env = { ...process.env, XDG_RUNTIME_DIR: runtimeDir, USERNAME: 'bridge-smoke-' + randomUUID(), USERDOMAIN: 'bridge-test', AGENT_BRIDGE_WEB_ADDR: '127.0.0.1:0', PI_CODING_AGENT_SESSION_DIR: sessionDir };
 function call(args) {
   const child = spawnSync(binary, args, { env, encoding: 'utf8', windowsHide: true, timeout: 15000 });
-  return JSON.parse(child.stdout);
+  if (child.error) throw child.error;
+  return JSON.parse(child.stdout || 'null');
 }
 const pause = ms => new Promise(done => setTimeout(done, ms));
 const server = spawn(binary, ['__server'], { env, windowsHide: true, stdio: 'ignore' });
@@ -82,7 +83,11 @@ finally {
     process.exitCode = 1;
   } finally {
     try {
-      if (owned) call(['server', 'stop']);
+      if (owned) {
+        const response = call(['server', 'stop']);
+        assert.ok(response?.ok && response.result?.value?.accepted === true,
+          'Smoke Runtime did not accept stop');
+      }
     } catch (error) {
       evidence.status = 'failed';
       evidence.serverStopError = error.stack;

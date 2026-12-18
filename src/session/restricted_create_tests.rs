@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn restricted_create_receipt_replays_only_matching_live_session() {
+fn restricted_create_receipt_replays_only_matching_live_session() -> Result<()> {
     let host = SessionHost::new(OrphanPolicy {
         lease_ms: 1,
         grace_ms: 1,
@@ -15,15 +15,17 @@ fn restricted_create_receipt_replays_only_matching_live_session() {
         client_session_id: None,
         always_approve: false,
     };
-    let mut registry = host.registry.lock().unwrap();
+    let mut registry = host
+        .registry
+        .lock()
+        .map_err(|_| anyhow::anyhow!("session registry lock was poisoned"))?;
     assert!(
         registry
-            .replay_restricted_create(&path, &binding())
-            .unwrap()
+            .replay_restricted_create(&path, &binding())?
             .is_none()
     );
     let session = Arc::new(super::super::tests::test_session(SessionPhase::Running));
-    let handle = session.state().unwrap().session;
+    let handle = session.state()?.session;
     registry
         .sessions
         .insert(handle.clone(), Arc::clone(&session));
@@ -36,9 +38,8 @@ fn restricted_create_receipt_replays_only_matching_live_session() {
     );
     assert_eq!(
         registry
-            .replay_restricted_create(&path, &binding())
-            .unwrap()
-            .unwrap()
+            .replay_restricted_create(&path, &binding())?
+            .context("matching receipt should return the live session")?
             .session,
         handle
     );
@@ -60,8 +61,8 @@ fn restricted_create_receipt_replays_only_matching_live_session() {
     );
     assert!(
         registry
-            .replay_restricted_create(Path::new("another-policy.json"), &binding())
-            .unwrap()
+            .replay_restricted_create(Path::new("another-policy.json"), &binding())?
             .is_none()
     );
+    Ok(())
 }

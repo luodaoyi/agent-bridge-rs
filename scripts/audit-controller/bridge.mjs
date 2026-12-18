@@ -196,16 +196,25 @@ export function createBridgeController({
   }
 
   async function terminalFailure(record, result, { close = limits.closeOnFinish } = {}) {
-    const latest =
-      (await updateState((state) => {
-        const rec = state.requests[record.requestId];
-        if (rec && !rec.adopted) {
-          rec.phase = 'failed';
-          rec.lastOutcome = result;
-          rec.updatedAt = now();
-        }
-        return rec ? structuredClone(rec) : null;
-      })) || record;
+    const { claimed, latest } = await updateState((state) => {
+      const rec = state.requests[record.requestId];
+      const claimed = Boolean(rec && !rec.adopted && rec.phase !== 'failed' &&
+        rec.phase === record.phase && rec.sessionId === record.sessionId &&
+        rec.createAttempts === record.createAttempts);
+      if (claimed) {
+        rec.phase = 'failed';
+        rec.lastOutcome = result;
+        rec.updatedAt = now();
+      }
+      return { claimed, latest: structuredClone(rec ?? record) };
+    });
+    if (!claimed) {
+      if (latest.adopted) return adoptedResult(latest, { reused: true, adopted: false });
+      if (latest.phase === 'failed' && latest.lastOutcome) return cachedFailure(latest);
+      return failure('incomplete', 'communication_error', 'request_progressed', {
+        requestId: record.requestId, role: record.role, snapshotId: record.snapshotId,
+      });
+    }
     let closeInfo = {};
     if (close && latest.sessionId) {
       closeInfo = await sessionOps.closeOwnedSessionRecord(latest);
@@ -304,7 +313,10 @@ export function createBridgeController({
 
         if (record.phase === 'prepared') {
           try {
-            await sessionOps.ensurePolicyFile(record);
+            await updateState((state) => {
+              const current = state.requests[requestId];
+              if (current.phase === record.phase) sessionOps.ensurePolicyFile(current);
+            });
           } catch (error) {
             return terminalFailure(
               record,
@@ -329,7 +341,10 @@ export function createBridgeController({
 
         if (record.phase === 'creating') {
           try {
-            await sessionOps.ensurePolicyFile(record);
+            await updateState((state) => {
+              const current = state.requests[requestId];
+              if (current.phase === record.phase) sessionOps.ensurePolicyFile(current);
+            });
           } catch (error) {
             return terminalFailure(
               record,
@@ -416,7 +431,10 @@ export function createBridgeController({
 
         if (record.phase === 'awaiting_ready') {
           try {
-            await sessionOps.ensurePolicyFile(record);
+            await updateState((state) => {
+              const current = state.requests[requestId];
+              if (current.phase === record.phase) sessionOps.ensurePolicyFile(current);
+            });
             record = await sessionOps.waitForReady(record);
           } catch (error) {
             return terminalFailure(

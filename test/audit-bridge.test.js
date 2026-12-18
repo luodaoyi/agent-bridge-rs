@@ -1029,6 +1029,45 @@ test('a late send acknowledgement does not rewind an adopted request', async (t)
   assert.equal(callsOf(runtime, 'send').length, 1);
 });
 
+test('stale wait failure cannot close another caller’s collecting request', async (t) => {
+  const { root, runtime, persistence, controller } = createScenario(t);
+  const waiting = Promise.withResolvers();
+  const collecting = Promise.withResolvers();
+  const fail = Promise.withResolvers();
+  const output = Promise.withResolvers();
+  runtime.handlers.wait = async ({ options, runtime: rt }) => {
+    if (callsOf(rt, 'wait').length !== 1) return undefined;
+    waiting.resolve();
+    await fail.promise;
+    return rt.raw(rt.ok({ type: 'wait', value: {
+      session: options['--session'], phase: 'running',
+      satisfied: false, blocked_reason: 'waiting_for_input',
+    } }));
+  };
+  runtime.handlers.output = async () => {
+    collecting.resolve();
+    await output.promise;
+    return undefined;
+  };
+  runtime.onCreate = (session, _options, rt) =>
+    rt.setOutput(session, 1, makeReport({ requestId: 'req-1', snapshotId: 'snap-1' }));
+  const losing = controller.executeRequest(baseParams(root));
+  await waiting.promise;
+  const winning = controller.executeRequest(baseParams(root));
+  await collecting.promise;
+  try {
+    fail.resolve();
+    assert.equal((await losing).reason, 'request_progressed');
+    assert.equal(persistence.snapshot().requests['req-1'].phase, 'collecting');
+    assert.deepEqual(runtime.closed, []);
+  } finally {
+    output.resolve();
+    await winning;
+  }
+  assert.equal((await winning).ok, true);
+  assert.equal(callsOf(runtime, 'send').length, 1);
+});
+
 test('worker exit before report is a communication failure with bounded recovery, not code rejection or no-benefit', async (t) => {
   const scenario = createScenario(t, {
     limits: { absoluteLimitMs: 5_000, stallLimitMs: 1_000, waitSliceMs: 100 },
