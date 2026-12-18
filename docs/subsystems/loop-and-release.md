@@ -1,6 +1,6 @@
 # Issue Loop, Governance, and Release Pipeline
 
-> 核心源码：[scripts/check-governance.mjs](../../scripts/check-governance.mjs)、[scripts/governance/diff-and-lessons.mjs](../../scripts/governance/diff-and-lessons.mjs)、[scripts/lessons-audit.mjs](../../scripts/lessons-audit.mjs)、[scripts/magpie-loop.mjs](../../scripts/magpie-loop.mjs)、[scripts/release-bump.mjs](../../scripts/release-bump.mjs)、[test/governance.test.js](../../test/governance.test.js)、[.github/workflows/ci.yml](../../.github/workflows/ci.yml)、[.github/workflows/release.yml](../../.github/workflows/release.yml)
+> 核心源码：[scripts/check-governance.mjs](../../scripts/check-governance.mjs)、[scripts/governance/diff-and-lessons.mjs](../../scripts/governance/diff-and-lessons.mjs)、[scripts/lessons-audit.mjs](../../scripts/lessons-audit.mjs)、[scripts/magpie-loop.mjs](../../scripts/magpie-loop.mjs)、[scripts/audit-controller.mjs](../../scripts/audit-controller.mjs)、[scripts/release-bump.mjs](../../scripts/release-bump.mjs)、[test/governance.test.js](../../test/governance.test.js)、[test/audit-controller.test.js](../../test/audit-controller.test.js)、[.github/workflows/ci.yml](../../.github/workflows/ci.yml)、[.github/workflows/release.yml](../../.github/workflows/release.yml)
 
 ## 职责与边界
 
@@ -24,6 +24,10 @@
 4. **发版与 CI/CD（`scripts/release-bump.mjs` + `.github/workflows/`）**：
    - `release-bump.mjs patch|minor` 先确认 `main` 最新 CI 全绿，再同步所有版本号与 `CHANGELOG.md`、提交并推 `vX.Y.Z` Tag。
    - Tag 推送后 [release.yml](../../.github/workflows/release.yml) 构建 6 平台二进制、打包 `agent-bridge-skill-vX.Y.Z.zip` 与各平台压缩包及 `SHA256SUMS.txt` 并发布 GitHub Release（`publish-npm` 支持 `NPM_TOKEN` 或 OIDC Trusted Publishing）。
+5. **审计控制器任务基线（`scripts/audit-controller.mjs` + `scripts/audit-controller/`）**：
+   - 提供 `create` / `show` / `resume` / `export-diff` / `list` 本地入口，分离 `taskId`、`baselineSnapshotId` / `currentSnapshotId`、`activeRequestId` 与 `sessions`。
+   - 通过独立 `replica/` 与原子 JSON 写入（含 `.bak` 与互斥锁）冻结目标、验收项与版本、读写范围、基线（含暂存/未暂存/未跟踪文件）、资源上限与角色配置；`export-diff` 排除基线已有改动并在源工作树并发修改时保留双方内容、拒绝覆盖。
+   - 示例流程：`node scripts/audit-controller.mjs create --repo . --goal "<目标>" --read "src/**" --write "src/**"` → `resume --task-id <id> --title "<新标题>"` → `export-diff --task-id <id>`。
 
 ## 验证命令
 
@@ -31,6 +35,7 @@
 node scripts/check-governance.mjs
 node scripts/lessons-audit.mjs
 node --test test/governance.test.js
+node --test test/audit-controller.test.js
 node scripts/magpie-loop.mjs --dry-run
 node scripts/release-bump.mjs patch --dry-run --skip-ci-check
 ```
