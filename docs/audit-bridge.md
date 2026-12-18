@@ -45,6 +45,8 @@ const persistence = {
 
 `config.policyDir` 可覆盖 `persistence.policyDir`。控制器在外部效果前先写入 `prepared`，创建前写入 `creating`，发送前写入 `sending` 与完整请求内容，取回每页后写入集合检查点，取得完整报告后先写 `report_ready`，最后以一次原子状态转移设置 `adopted: true`。
 
+同一请求在任一时刻只允许一个调用方运行控制器。独立的请求锁覆盖 Runtime 调用、恢复和持久化，但不会阻塞其他请求；已有活动调用时，续跑和显式关闭立即返回 `request_busy`，不派发、关闭或扣减恢复预算。进程异常退出后，沿用任务锁机制：经过 60 秒保护期且记录中的 PID 已不存在时，下一次续跑可接管原请求。等待期间仍使用原有停滞与绝对时限。
+
 恢复行为：
 
 - `creating` 首次调用前绑定 Runtime 实例和请求唯一的策略路径；同一实例续跑用原参数和原路径重试，Runtime 返回已登记的会话，不重复启动。不同任务即使使用相同逻辑请求 ID 也不会共用 owner。旧记录没有实例绑定，或实例已变化时，返回 `incomplete` / `communication_error` / `create_outcome_unknown`，不重发也不按旧 owner 认领。关闭的会话不复活；同一 Runtime 生命周期内回执满时拒绝新的受保护创建，不丢弃旧回执。

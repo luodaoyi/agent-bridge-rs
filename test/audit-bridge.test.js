@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1002,70 +1003,67 @@ test('same logical request ID in different tasks has independent owner and polic
   assert.notEqual(a['--pi-policy'], b['--pi-policy']);
 });
 
-test('a late send acknowledgement does not rewind an adopted request', async (t) => {
+test('an active request excludes resume and public close without blocking a different request', { timeout: 2500 }, async (t) => {
   const { root, runtime, persistence, controller } = createScenario(t);
   const entered = Promise.withResolvers();
   const release = Promise.withResolvers();
-  runtime.handlers.send = async ({ options, runtime: rt }) => {
-    const session = options['--session'];
-    rt.setOutput(session, 1, makeReport({ requestId: 'req-1', snapshotId: 'snap-1' }));
-    const response = rt.raw(rt.ok({ type: 'session', value: rt.sessionState(session) }));
+  runtime.handlers.wait = async ({ options }) => {
+    if (options['--session'] !== 'sess-1') return undefined;
     entered.resolve();
     await release.promise;
-    return response;
+    return undefined;
+  };
+  runtime.onCreate = (session, _options, rt) => {
+    const [requestId, snapshotId] = session === 'sess-1' ? ['req-1', 'snap-1'] : ['req-2', 'snap-2'];
+    rt.setOutput(session, 1, makeReport({ requestId, snapshotId }));
   };
   const params = baseParams(root);
   const first = controller.executeRequest(params);
   await entered.promise;
   try {
-    const resumed = await controller.executeRequest(params);
-    assert.equal(resumed.ok, true, JSON.stringify(resumed));
+    const busy = await controller.executeRequest(params);
+    assert.equal(busy.reason, 'request_busy');
+    assert.equal(busy.status, 'incomplete');
+    assert.equal(busy.codeRejection, false);
+    assert.deepEqual(await controller.closeOwnedSession('req-1'), {
+      ok: false, closed: false, reason: 'request_busy',
+    });
+    assert.equal(persistence.snapshot().requests['req-1'].phase, 'waiting');
+    assert.equal(callsOf(runtime, 'wait').length, 1);
+    const other = await controller.executeRequest(baseParams(root, { requestId: 'req-2', snapshotId: 'snap-2' }));
+    assert.equal(other.ok, true, JSON.stringify(other));
+    assert.deepEqual(runtime.closed, ['sess-2']);
   } finally {
     release.resolve();
     await first;
   }
-  assert.equal((await first).reused, true);
-  assert.equal(persistence.snapshot().requests['req-1'].phase, 'adopted');
-  assert.equal(callsOf(runtime, 'send').length, 1);
+  assert.equal((await first).ok, true);
+  assert.equal((await controller.executeRequest(params)).reused, true);
+  assert.equal(callsOf(runtime, 'send').length, 2);
 });
 
-test('stale wait failure cannot close another caller’s collecting request', async (t) => {
+test('a dead driver is reclaimed after the lock grace and its same-generation request resumes', async (t) => {
   const { root, runtime, persistence, controller } = createScenario(t);
-  const waiting = Promise.withResolvers();
-  const collecting = Promise.withResolvers();
-  const fail = Promise.withResolvers();
-  const output = Promise.withResolvers();
-  runtime.handlers.wait = async ({ options, runtime: rt }) => {
-    if (callsOf(rt, 'wait').length !== 1) return undefined;
-    waiting.resolve();
-    await fail.promise;
-    return rt.raw(rt.ok({ type: 'wait', value: {
-      session: options['--session'], phase: 'running',
-      satisfied: false, blocked_reason: 'waiting_for_input',
-    } }));
-  };
-  runtime.handlers.output = async () => {
-    collecting.resolve();
-    await output.promise;
-    return undefined;
-  };
-  runtime.onCreate = (session, _options, rt) =>
+  const params = baseParams(root);
+  runtime.onCreate = (session, _options, rt) => {
     rt.setOutput(session, 1, makeReport({ requestId: 'req-1', snapshotId: 'snap-1' }));
-  const losing = controller.executeRequest(baseParams(root));
-  await waiting.promise;
-  const winning = controller.executeRequest(baseParams(root));
-  await collecting.promise;
-  try {
-    fail.resolve();
-    assert.equal((await losing).reason, 'request_progressed');
-    assert.equal(persistence.snapshot().requests['req-1'].phase, 'collecting');
-    assert.deepEqual(runtime.closed, []);
-  } finally {
-    output.resolve();
-    await winning;
-  }
-  assert.equal((await winning).ok, true);
+    throw new Error('lost create acknowledgement');
+  };
+  assert.equal((await controller.executeRequest(params)).reason, 'create_outcome_unknown');
+  const lock = `${persistence.snapshot().requests['req-1'].policyPath}.driver.lock`;
+  const store = new URL('../scripts/audit-controller/store.mjs', import.meta.url).href;
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e',
+    `import { acquireLock } from ${JSON.stringify(store)}; acquireLock(process.argv[1]);`, lock],
+  { encoding: 'utf8' });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal((await controller.executeRequest(params)).reason, 'request_busy');
+  const old = new Date(Date.now() - 120_000);
+  utimesSync(lock, old, old);
+  const resumed = await controller.executeRequest(params);
+  assert.equal(resumed.ok, true, JSON.stringify(resumed));
+  assert.equal(runtime.sessionCounter, 1);
   assert.equal(callsOf(runtime, 'send').length, 1);
+  assert.equal(existsSync(lock), false);
 });
 
 test('worker exit before report is a communication failure with bounded recovery, not code rejection or no-benefit', async (t) => {

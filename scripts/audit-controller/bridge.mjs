@@ -29,6 +29,8 @@ import {
 } from './bridge-protocol.mjs';
 import { createSessionOps } from './bridge-session.mjs';
 
+import { createDriverOps } from './bridge-driver.mjs';
+
 const REQUEST_ID_RE = /^[A-Za-z0-9._:-]{1,80}$/;
 const DEFAULT_LIMITS = {
   absoluteLimitMs: 120_000,
@@ -252,11 +254,8 @@ export function createBridgeController({
     };
   }
 
-  async function executeRequest(params = {}) {
+  async function driveRequest(params, record) {
     const { requestId, role, snapshotId, keepSession = false } = params;
-    const prepared = await prepareRequest(params);
-    if (!prepared.ok) return prepared.result;
-    let record = prepared.record;
     if (record.adopted) return adoptedResult(record, { reused: true, adopted: false });
     if (record.phase === 'failed' && record.lastOutcome) {
       return cachedFailure(record);
@@ -556,20 +555,9 @@ export function createBridgeController({
     }
   }
 
-  async function closeOwnedSession(requestId) {
-    if (typeof requestId !== 'string' || !REQUEST_ID_RE.test(requestId)) {
-      return { ok: false, closed: false, reason: 'invalid_request_id' };
-    }
-    let state;
-    try {
-      state = await persistence.read();
-    } catch (error) {
-      return { ok: false, closed: false, reason: error.code || 'state_error' };
-    }
-    const record = state.requests[requestId];
-    if (!record) return { ok: true, closed: false, reason: 'request_not_found' };
-    return { ok: true, ...(await sessionOps.closeOwnedSessionRecord(record)) };
-  }
+  const { executeRequest, closeOwnedSession } = createDriverOps({
+    prepareRequest, driveRequest, readState, stateError, sessionOps, requestIdPattern: REQUEST_ID_RE,
+  });
 
   return {
     limits,
