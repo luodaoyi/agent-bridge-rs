@@ -183,14 +183,25 @@ export function acquireLock(lockPath, { timeoutMs = 15000, staleMs = 60000 } = {
         while (offset < buf.length) {
           const written = writeSync(fd, buf, offset, buf.length - offset);
           if (written <= 0) {
-            break;
+            throw new Error(`Short write to lockfile: ${lockPath}`);
           }
           offset += written;
         }
         fsyncSync(fd);
-      } finally {
-        closeSync(fd);
+      } catch (writeErr) {
+        try {
+          closeSync(fd);
+        } catch {
+          // Ignore close failure.
+        }
+        try {
+          unlinkSync(lockPath);
+        } catch {
+          // Ignore unlink failure.
+        }
+        throw writeErr;
       }
+      closeSync(fd);
       return () => {
         try {
           const current = JSON.parse(readFileSync(lockPath, 'utf8'));
@@ -210,6 +221,7 @@ export function acquireLock(lockPath, { timeoutMs = 15000, staleMs = 60000 } = {
         const ageMs = Date.now() - stat.mtimeMs;
         if (ageMs > staleMs) {
           const guardPath = `${lockPath}.reclaim.guard`;
+          const guardToken = newId('guard');
           let guardFd = null;
           try {
             guardFd = openSync(guardPath, 'wx', 0o600);
@@ -218,15 +230,48 @@ export function acquireLock(lockPath, { timeoutMs = 15000, staleMs = 60000 } = {
               try {
                 const guardStat = statSync(guardPath);
                 if (Date.now() - guardStat.mtimeMs > staleMs) {
+                  let observedToken = 'empty';
                   let staleGuard = false;
                   try {
                     const guardInfo = JSON.parse(readFileSync(guardPath, 'utf8'));
+                    observedToken = String(guardInfo.guardToken || 'unknown').replace(
+                      /[^a-zA-Z0-9_-]/g,
+                      ''
+                    );
                     staleGuard = !isPidAlive(guardInfo.pid);
                   } catch {
                     staleGuard = true;
                   }
                   if (staleGuard) {
-                    unlinkSync(guardPath);
+                    const oncePath = `${guardPath}.once.${observedToken}`;
+                    try {
+                      const onceFd = openSync(oncePath, 'wx', 0o600);
+                      closeSync(onceFd);
+                      try {
+                        const recheck = readFileSync(guardPath, 'utf8');
+                        let stillSame = false;
+                        if (observedToken === 'empty') {
+                          stillSame = recheck.trim() === '';
+                        } else {
+                          try {
+                            stillSame = JSON.parse(recheck).guardToken === observedToken;
+                          } catch {
+                            stillSame = false;
+                          }
+                        }
+                        if (stillSame) {
+                          unlinkSync(guardPath);
+                        }
+                      } finally {
+                        try {
+                          unlinkSync(oncePath);
+                        } catch {
+                          // Ignore once cleanup failure.
+                        }
+                      }
+                    } catch {
+                      // Another contender already claimed cleanup for observedToken.
+                    }
                   }
                 }
               } catch {
@@ -238,10 +283,17 @@ export function acquireLock(lockPath, { timeoutMs = 15000, staleMs = 60000 } = {
           if (guardFd !== null) {
             try {
               const guardBuf = Buffer.from(
-                JSON.stringify({ pid: process.pid, acquiredAt: new Date().toISOString() }),
+                JSON.stringify({ pid: process.pid, guardToken, acquiredAt: new Date().toISOString() }),
                 'utf8'
               );
-              writeSync(guardFd, guardBuf, 0, guardBuf.length);
+              let gOffset = 0;
+              while (gOffset < guardBuf.length) {
+                const written = writeSync(guardFd, guardBuf, gOffset, guardBuf.length - gOffset);
+                if (written <= 0) {
+                  throw new Error(`Short write to reclaim guard: ${guardPath}`);
+                }
+                gOffset += written;
+              }
               fsyncSync(guardFd);
               closeSync(guardFd);
               guardFd = null;
@@ -270,9 +322,12 @@ export function acquireLock(lockPath, { timeoutMs = 15000, staleMs = 60000 } = {
                 }
               }
               try {
-                unlinkSync(guardPath);
+                const curGuard = JSON.parse(readFileSync(guardPath, 'utf8'));
+                if (curGuard.guardToken === guardToken) {
+                  unlinkSync(guardPath);
+                }
               } catch {
-                // Ignore guard cleanup failure.
+                // Guard already removed or replaced.
               }
             }
           }

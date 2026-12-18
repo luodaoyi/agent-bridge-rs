@@ -179,6 +179,7 @@ function buildSanitizedGitEnv(extraEnv = null) {
     }
   }
   sanitized.GIT_CONFIG_NOSYSTEM = '1';
+  sanitized.GIT_CONFIG_GLOBAL = process.platform === 'win32' ? 'NUL' : '/dev/null';
   sanitized.GIT_TERMINAL_PROMPT = '0';
   return extraEnv ? { ...sanitized, ...extraEnv } : sanitized;
 }
