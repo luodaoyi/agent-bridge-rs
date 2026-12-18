@@ -29,7 +29,7 @@ import {
 } from './bridge-protocol.mjs';
 import { createSessionOps } from './bridge-session.mjs';
 
-import { createDriverOps } from './bridge-driver.mjs';
+import { createDriverOps, validatePolicyDirectory } from './bridge-driver.mjs';
 
 const REQUEST_ID_RE = /^[A-Za-z0-9._:-]{1,80}$/;
 const DEFAULT_LIMITS = {
@@ -138,11 +138,13 @@ export function createBridgeController({
             ? { kind: 'conflict' }
             : { kind: 'existing', record: structuredClone(existing) };
         }
+        const policyDirectory = resolve(policyDirOption);
+        validatePolicyDirectory(cwd, policyDirectory);
         const safeId = requestId.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 32);
         let policyPath;
         do {
           policyPath = join(
-            resolve(policyDirOption),
+            policyDirectory,
             `policy-${safeId}-${randomBytes(9).toString('hex')}.json`
           );
         } while (
@@ -193,6 +195,9 @@ export function createBridgeController({
       }
       return { ok: true, record: init.record };
     } catch (error) {
+      if (error.code === 'policy_inside_replica') {
+        return { ok: false, result: bad('configuration_error', error.code) };
+      }
       return { ok: false, result: stateError(error) };
     }
   }

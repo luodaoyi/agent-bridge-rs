@@ -2,17 +2,15 @@ import {
   existsSync,
   lstatSync,
   readFileSync,
-  realpathSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, resolve } from 'node:path';
 import {
   BridgeProtocolError,
   collectTurnReport,
   parseStructuredReport,
   validateReadyAck,
 } from './bridge-protocol.mjs';
-import { failure, isBeneath, sanitizeError, TransportError } from './bridge-support.mjs';
+import { failure, sanitizeError, TransportError } from './bridge-support.mjs';
 
 function assertRecord(state, requestId) {
   const rec = state.requests[requestId];
@@ -51,14 +49,6 @@ export function createSessionOps({ call, limits, now, sleep, readState, updateSt
   }
 
   function ensurePolicyFile(record) {
-    const policyDir = resolve(dirname(record.policyPath));
-    if (isBeneath(record.cwd, policyDir) || policyDir === record.cwd) {
-      throw new BridgeProtocolError('policy_inside_replica', 'policy directory must be outside replica');
-    }
-    const canonicalPolicyDir = realpathSync(policyDir);
-    if (isBeneath(record.cwd, canonicalPolicyDir) || canonicalPolicyDir === record.cwd) {
-      throw new BridgeProtocolError('policy_inside_replica', 'policy directory resolves inside replica');
-    }
     const expected = JSON.stringify(record.policySpec);
     if (existsSync(record.policyPath)) {
       const stat = lstatSync(record.policyPath);

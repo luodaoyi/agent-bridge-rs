@@ -341,13 +341,14 @@ function createScenario(t, {
   limits = {},
   roles = null,
   runtimeOptions = {},
+  policyDirFor = (sandbox) => join(sandbox, 'policies'),
 } = {}) {
   const sandbox = mkdtempSync(join(tmpdir(), 'ab-bridge-'));
   t.after(() => rmSync(sandbox, { recursive: true, force: true }));
   const root = join(sandbox, 'replica');
   mkdirSync(join(root, 'src'), { recursive: true });
   writeFileSync(join(root, 'src', 'main.js'), 'export const value = 1;\n');
-  const policyDir = join(sandbox, 'policies');
+  const policyDir = policyDirFor(sandbox, root);
   const runtime = createFakeRuntime(runtimeOptions);
   runtime.autoAck = autoAck;
   const persistence = createMemoryPersistence({ policyDir });
@@ -641,6 +642,18 @@ test('restricted Pi uses config model without prompt, validates ready ack, sends
   assert.ok(callsOf(runtime, 'create').length === 1);
   assert.deepEqual(runtime.closed, ['sess-1']);
   assert.ok(runtime.sessions.has('sess-other'));
+});
+
+test('invalid policy directory is rejected without modifying the replica', async (t) => {
+  const { root, runtime, controller, persistence } = createScenario(t, {
+    policyDirFor: (_sandbox, replica) => join(replica, 'controller', 'policies'),
+  });
+  const result = await controller.executeRequest(baseParams(root));
+  assert.equal(result.status, 'configuration_error');
+  assert.equal(result.reason, 'policy_inside_replica');
+  assert.equal(existsSync(join(root, 'controller')), false);
+  assert.deepEqual((await persistence.read()).requests, {});
+  assert.deepEqual(callsOf(runtime, 'create'), []);
 });
 
 test('role model is required from passed config and no fallback or dispatch occurs', async (t) => {

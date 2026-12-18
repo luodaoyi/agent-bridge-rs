@@ -1,14 +1,40 @@
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { mkdirSync, realpathSync } from 'node:fs';
+import { dirname, relative, resolve } from 'node:path';
 import { acquireLock } from './store.mjs';
-import { failure } from './bridge-support.mjs';
+import { BridgeProtocolError } from './bridge-protocol.mjs';
+import { failure, isBeneath } from './bridge-support.mjs';
+
+export function validatePolicyDirectory(cwd, path) {
+  const requireOutside = (directory) => {
+    if (!relative(cwd, directory) || isBeneath(cwd, directory)) {
+      throw new BridgeProtocolError('policy_inside_replica', 'policy directory must be outside replica');
+    }
+  };
+  requireOutside(path);
+  // An existing parent can resolve differently even if the final directory is new.
+  let ancestor = path;
+  while (true) {
+    let canonical;
+    try {
+      canonical = realpathSync(ancestor);
+    } catch (error) {
+      const parent = dirname(ancestor);
+      if (error.code !== 'ENOENT' || parent === ancestor) throw error;
+      ancestor = parent;
+      continue;
+    }
+    requireOutside(canonical);
+    break;
+  }
+}
 
 export function createDriverOps({
   prepareRequest, driveRequest, readState, stateError, sessionOps, requestIdPattern,
 }) {
   function acquireDriver(record) {
-    // The lock helper otherwise creates this directory with the default mode.
-    mkdirSync(dirname(record.policyPath), { recursive: true, mode: 0o700 });
+    const path = resolve(dirname(record.policyPath));
+    validatePolicyDirectory(record.cwd, path);
+    mkdirSync(path, { recursive: true, mode: 0o700 });
     return acquireLock(`${record.policyPath}.driver.lock`, { timeoutMs: 0 });
   }
 
@@ -20,6 +46,11 @@ export function createDriverOps({
     try {
       release = acquireDriver(prepared.record);
     } catch (error) {
+      if (error.code === 'policy_inside_replica') {
+        return failure('configuration_error', 'configuration', error.code, {
+          requestId, role, snapshotId, dispatched: false,
+        });
+      }
       if (error.code !== 'lock_timeout') return stateError(error);
       return failure('incomplete', 'communication_error', 'request_busy', {
         requestId, role, snapshotId, dispatched: false,
@@ -50,7 +81,8 @@ export function createDriverOps({
     try {
       release = acquireDriver(record);
     } catch (error) {
-      return { ok: false, closed: false, reason: error.code === 'lock_timeout' ? 'request_busy' : 'state_error' };
+      const reason = error.code === 'lock_timeout' ? 'request_busy' : 'state_error';
+      return { ok: false, closed: false, reason };
     }
     try {
       return { ok: true, ...(await sessionOps.closeOwnedSessionRecord((await readState()).requests[requestId])) };
