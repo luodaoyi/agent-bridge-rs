@@ -1,0 +1,235 @@
+import {
+  assertValidTaskId,
+  clone,
+  getRecordPath,
+  loadRecordState,
+  nowIso,
+  resultError,
+  saveRecordState,
+  uniqStrings,
+  withTaskLock,
+} from './record-store.mjs';
+
+export const DEFAULT_LIMITS = Object.freeze({
+  maxNormalAudits: 3,
+  maxTotalAudits: 5,
+  maxFixAttemptsPerRootCause: 2,
+  maxDesignReviews: 1,
+  maxNoGainBatches: 2,
+  maxCommunicationRecoveries: 2,
+});
+
+export const GAIN_TYPES = Object.freeze([
+  'fixed_confirmed_error',
+  'restored_legitimate_behavior',
+  'executable_corrected_coverage',
+  'verified_simplification',
+]);
+
+export const REQUEST_KINDS = new Set(['normal', 'design_review', 'final']);
+export const TERMINAL_REQUEST_STATUSES = new Set(['completed', 'invalid', 'recovery_exhausted']);
+
+export function isBudgetState(obj) {
+  return Boolean(
+    obj &&
+      obj.schemaVersion === 1 &&
+      typeof obj.taskId === 'string' &&
+      obj.limits &&
+      typeof obj.limits.maxNormalAudits === 'number' &&
+      obj.audits &&
+      Number.isInteger(obj.audits.usedTotal) &&
+      Number.isInteger(obj.audits.usedNormal) &&
+      Number.isInteger(obj.audits.usedDesignReviews) &&
+      obj.audits.designReview &&
+      typeof obj.audits.designReview.used === 'boolean' &&
+      obj.audits.requests &&
+      typeof obj.audits.requests === 'object' &&
+      Array.isArray(obj.audits.order) &&
+      obj.roots &&
+      typeof obj.roots === 'object' &&
+      obj.batches &&
+      typeof obj.batches === 'object' &&
+      obj.mergedRoots &&
+      typeof obj.mergedRoots === 'object' &&
+      Array.isArray(obj.unresolved) &&
+      Number.isInteger(obj.unresolvedSeq) &&
+      typeof obj.updatedAt === 'string'
+  );
+}
+
+export function createBudgetState(taskId, limits = {}) {
+  assertValidTaskId(taskId);
+  return {
+    schemaVersion: 1,
+    taskId,
+    limits: { ...DEFAULT_LIMITS, ...limits },
+    audits: {
+      usedTotal: 0,
+      usedNormal: 0,
+      usedDesignReviews: 0,
+      designReview: {
+        used: false,
+        required: false,
+        early: false,
+        triggerRootId: null,
+        triggerReason: null,
+        triggeredAt: null,
+        requestId: null,
+      },
+      requests: {},
+      order: [],
+    },
+    roots: {},
+    batches: {},
+    mergedRoots: {},
+    unresolved: [],
+    unresolvedSeq: 0,
+    updatedAt: new Date(0).toISOString(),
+  };
+}
+
+export function createRootAccount(rootId) {
+  return {
+    rootId,
+    validatedBatchIds: [],
+    localAttempts: 0,
+    consecutiveNoGain: 0,
+    locked: false,
+    lockReason: null,
+    gains: [],
+    noGainHistory: [],
+    regressions: [],
+    alternate: {
+      used: false,
+      failed: false,
+      batchId: null,
+      evidence: null,
+    },
+    createdAt: null,
+    updatedAt: null,
+  };
+}
+
+export function getBudgetFile(stateDir, taskId) {
+  return getRecordPath(stateDir, taskId, 'budget.json');
+}
+
+export function readBudget(stateDir, taskId) {
+  const loaded = loadRecordState(getBudgetFile(stateDir, taskId), {
+    validator: isBudgetState,
+    create: () => createBudgetState(taskId),
+  });
+  return loaded;
+}
+
+export function hasContent(value) {
+  if (typeof value === 'string') return value.trim().length > 0;
+  if (Array.isArray(value)) return value.length > 0;
+  if (value && typeof value === 'object') return Object.keys(value).length > 0;
+  return false;
+}
+
+export function resolveRootId(state, rootId) {
+  let current = String(rootId || '');
+  const seen = new Set();
+  while (state.mergedRoots[current] && !seen.has(current)) {
+    seen.add(current);
+    current = state.mergedRoots[current];
+  }
+  return current;
+}
+
+export function ensureRoot(state, rootId, at) {
+  const id = resolveRootId(state, rootId);
+  if (!state.roots[id]) {
+    state.roots[id] = { ...createRootAccount(id), createdAt: at, updatedAt: at };
+  }
+  return state.roots[id];
+}
+
+export function classifyGain(gain) {
+  if (!gain || typeof gain !== 'object') {
+    return { gain: false, type: null, reason: 'missing_gain_evidence' };
+  }
+  const type = String(gain.type || '');
+  if (!GAIN_TYPES.includes(type)) {
+    return { gain: false, type: type || null, reason: 'unsupported_gain_type' };
+  }
+  if (gain.observed === false) {
+    return { gain: false, type, reason: 'gain_not_observed' };
+  }
+  if (!hasContent(gain.evidence)) {
+    return { gain: false, type, reason: 'gain_evidence_missing' };
+  }
+  if (type === 'verified_simplification' && gain.noRegression === false) {
+    return { gain: false, type, reason: 'simplification_regressed' };
+  }
+  return { gain: true, type, evidence: clone(gain.evidence), reason: 'verified_gain' };
+}
+
+export function validateAlternateEvidence(evidence) {
+  if (!evidence || typeof evidence !== 'object') {
+    return { ok: false, missing: ['oldAssumption', 'deletedLogic', 'validation'] };
+  }
+  const missing = [];
+  if (!hasContent(evidence.oldAssumption)) missing.push('oldAssumption');
+  const deletion = evidence.deletedLogic ?? evidence.deletionPlan ?? evidence.deletions;
+  if (!hasContent(deletion)) missing.push('deletedLogic');
+  if (!hasContent(evidence.validation)) missing.push('validation');
+  return { ok: missing.length === 0, missing };
+}
+
+export function alternateEvidenceFor(evidence, rootId) {
+  if (!evidence || typeof evidence !== 'object') return null;
+  if (evidence[rootId] && typeof evidence[rootId] === 'object') return evidence[rootId];
+  return evidence;
+}
+
+export function normalizeUnresolved(state, items, sourceRequestId, at) {
+  for (const raw of Array.isArray(items) ? items : items ? [items] : []) {
+    const item =
+      typeof raw === 'string'
+        ? { text: raw.trim() }
+        : raw && typeof raw === 'object'
+          ? clone(raw)
+          : null;
+    if (!item) continue;
+    const text = String(item.text ?? item.description ?? item.summary ?? '').trim();
+    if (!text && !item.id) continue;
+    const id = item.id || `unresolved-${state.unresolvedSeq + 1}`;
+    if (!item.id) state.unresolvedSeq += 1;
+    if (state.unresolved.some((u) => u.id === id)) continue;
+    state.unresolved.push({
+      ...item,
+      id,
+      text: text || String(item.id),
+      status: item.status || 'open',
+      sourceRequestId: sourceRequestId || item.sourceRequestId || null,
+      recordedAt: at,
+    });
+  }
+}
+
+export function requestedBudgetError(state, kind) {
+  const { limits, audits } = state;
+  if (audits.usedTotal >= limits.maxTotalAudits) {
+    return resultError('TOTAL_AUDIT_BUDGET_EXHAUSTED', {
+      usedTotal: audits.usedTotal,
+      maxTotalAudits: limits.maxTotalAudits,
+    });
+  }
+  if (kind === 'normal' && audits.usedNormal >= limits.maxNormalAudits) {
+    return resultError('NORMAL_AUDIT_BUDGET_EXHAUSTED', {
+      usedNormal: audits.usedNormal,
+      maxNormalAudits: limits.maxNormalAudits,
+    });
+  }
+  if (kind === 'design_review') {
+    if (audits.designReview.used || audits.usedDesignReviews >= limits.maxDesignReviews) {
+      return resultError('DESIGN_REVIEW_ALREADY_USED', {
+        maxDesignReviews: limits.maxDesignReviews,
+      });
+    }
+  }
+  return null;
+}
