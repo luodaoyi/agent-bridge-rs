@@ -20,7 +20,7 @@ jobs:
       - run: cargo fmt --check
 
   validate:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@1044a6dea927916f2c38ba5aeffbc0a847b1221a # v7
         with:
@@ -32,7 +32,10 @@ jobs:
       - name: Install sandbox for snapshot validation E2E
         run: |
           sudo apt-get update -o Acquire::Retries=3
-          sudo apt-get install -y bubblewrap apparmor-profiles
+          sudo apt-get install -y bubblewrap
+      - name: Check actual snapshot isolation before the E2E suite
+        run: |
+          node --input-type=module -e 'import {probeSafeExecution} from "./scripts/audit-controller/validation.mjs"; const r = probeSafeExecution(); console.log(JSON.stringify(r)); if (!r.ok) process.exit(1);'
       - name: Run governance checks and tests
         shell: bash
         run: |
