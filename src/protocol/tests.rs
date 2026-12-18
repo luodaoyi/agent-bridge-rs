@@ -40,6 +40,7 @@ mod tests {
             client_session_id: Some("agy:conv-42".to_owned()),
             request: Request::Create {
                 pi_policy: None,
+                pi_create_instance: None,
                 worker: WorkerKind::Codex,
                 cwd: r"C:\work tree\repo".to_owned(),
                 prompt: Some("fix the terminal".to_owned()),
@@ -64,6 +65,7 @@ mod tests {
             client_session_id: None,
             request: Request::Create {
                 pi_policy: None,
+                pi_create_instance: None,
                 worker: WorkerKind::Grok,
                 cwd: ".".to_owned(),
                 prompt: None,
@@ -82,6 +84,7 @@ mod tests {
             client_session_id: None,
             request: Request::Create {
                 pi_policy: None,
+                pi_create_instance: None,
                 worker: WorkerKind::Grok,
                 cwd: ".".to_owned(),
                 prompt: None,
@@ -226,6 +229,7 @@ mod tests {
             client_session_id: None,
             request: Request::Create {
                 pi_policy: None,
+                pi_create_instance: None,
                 worker: WorkerKind::Grok,
                 cwd: ".".to_owned(),
                 prompt: None,
@@ -693,6 +697,7 @@ mod tests {
             client_session_id: None,
             request: Request::Create {
                 pi_policy: None,
+                pi_create_instance: None,
                 worker: WorkerKind::Pi,
                 cwd: "/tmp/repo".to_owned(),
                 prompt: Some("fix".to_owned()),
@@ -712,6 +717,7 @@ mod tests {
             client_session_id: None,
             request: Request::Create {
                 pi_policy: None,
+                pi_create_instance: None,
                 worker: WorkerKind::Pi,
                 cwd: "/tmp/repo".to_owned(),
                 prompt: None,

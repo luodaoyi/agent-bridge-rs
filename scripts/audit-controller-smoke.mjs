@@ -74,9 +74,24 @@ try {
   evidence.status = 'passed';
 } catch (error) { evidence.status = 'failed'; evidence.error = error.stack; process.exitCode = 1; }
 finally {
-  if (controller) await controller.closeOwnedSession('live-readonly-001');
-  if (owned) call(['server', 'stop']); else if (server.exitCode === null) server.kill();
-  server.unref();
+  try {
+    if (controller) await controller.closeOwnedSession('live-readonly-001');
+  } catch (error) {
+    evidence.status = 'failed';
+    evidence.cleanupError = error.stack;
+    process.exitCode = 1;
+  } finally {
+    try {
+      if (owned) call(['server', 'stop']);
+    } catch (error) {
+      evidence.status = 'failed';
+      evidence.serverStopError = error.stack;
+      process.exitCode = 1;
+    } finally {
+      if (server.exitCode === null && (!owned || evidence.serverStopError)) server.kill();
+      server.unref();
+    }
+  }
   evidence.finishedAt = new Date().toISOString();
   writeFileSync(join(directory, 'result.json'), JSON.stringify(evidence, null, 2));
   console.log(JSON.stringify({ status: evidence.status, error: evidence.error, evidence: directory }));

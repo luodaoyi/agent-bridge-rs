@@ -133,25 +133,35 @@ pub(super) fn dispatch(
             worker,
             cwd,
             pi_policy,
+            pi_create_instance,
             prompt,
             model,
             owner,
             always_approve,
             sandbox,
             dangerously_bypass,
-        } => ResponseResult::Session(Box::new(state.host.create(
-            worker,
-            &cwd,
-            prompt,
-            model,
-            owner,
-            always_approve,
-            sandbox,
-            dangerously_bypass,
-            client_kind,
-            client_session_id.map(str::to_owned),
-            pi_policy,
-        )?)),
+        } => {
+            if pi_create_instance
+                .as_ref()
+                .is_some_and(|instance| instance != &state.instance_id)
+            {
+                anyhow::bail!("restricted Pi create requires the original Runtime instance");
+            }
+            ResponseResult::Session(Box::new(state.host.create(
+                worker,
+                &cwd,
+                prompt,
+                model,
+                owner,
+                always_approve,
+                sandbox,
+                dangerously_bypass,
+                client_kind,
+                client_session_id.map(str::to_owned),
+                pi_policy,
+                pi_create_instance.is_some(),
+            )?))
+        }
         Request::List => ResponseResult::Sessions {
             sessions: state.host.list()?,
         },

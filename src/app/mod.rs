@@ -299,6 +299,7 @@ fn terminal_session(options: TerminalOptions) -> Result<String> {
         worker,
         cwd,
         pi_policy: None,
+        pi_create_instance: None,
         prompt: options.prompt,
         model: options.model,
         owner: options.owner,

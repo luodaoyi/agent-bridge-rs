@@ -196,6 +196,7 @@ fn parse_create(arguments: &[OsString]) -> Result<Action> {
         &[
             "--worker",
             "--pi-policy",
+            "--pi-create-instance",
             "--cwd",
             "--prompt",
             "--model",
@@ -230,6 +231,7 @@ fn parse_create(arguments: &[OsString]) -> Result<Action> {
             worker,
             cwd,
             pi_policy,
+            pi_create_instance: options.get("--pi-create-instance").cloned(),
             prompt: options.get("--prompt").cloned(),
             model: options.get("--model").cloned(),
             owner: options.get("--owner").cloned().or_else(default_owner),

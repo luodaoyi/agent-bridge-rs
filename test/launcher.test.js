@@ -445,6 +445,26 @@ setTimeout(() => {
     assert.strictEqual(turnOutput.result.value.text, 'E2E-FINAL-OK');
 
     runBridge(['close', '--session', sessionId]);
+
+    // Exercise the actual CLI/IPC create receipt with the same local test worker.
+    const policy = join(workDir, 'receipt-policy.json');
+    writeFileSync(policy, JSON.stringify({
+      version: 1, role: 'auditor', root: repoDir, read: ['src/**'], write: [],
+    }));
+    const instance = runBridge(['server', 'status']).result.value.instance_id;
+    assert(instance, 'Runtime should report its instance');
+    const create = ['create', '--worker', 'pi', '--cwd', repoDir, '--model', 'synthetic-model',
+      '--owner', 'bridge:receipt-test', '--pi-policy', policy, '--pi-create-instance'];
+    assert.strictEqual(runBridge([...create, instance + '-previous'], true).ok, false);
+    assert.strictEqual(runBridge(['list']).result.value.sessions.length, 0);
+    const restricted = runBridge([...create, instance]).result.value.session;
+    assert.strictEqual(runBridge([...create, instance]).result.value.session, restricted);
+    assert.strictEqual(runBridge(['list']).result.value.sessions.length, 1);
+    const different = create.map(value => value === 'synthetic-model' ? 'different-model' : value);
+    assert.strictEqual(runBridge([...different, instance], true).ok, false);
+    runBridge(['close', '--session', restricted]);
+    assert.strictEqual(runBridge([...create, instance], true).ok, false);
+    assert.strictEqual(runBridge(['list']).result.value.sessions.length, 0);
   } finally {
     spawnSync(binary, ['server', 'stop'], {
       cwd: repoDir,

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import {
   adoptedResult,
   callEnvelope,
@@ -118,7 +118,6 @@ export function createBridgeController({
         result: bad('configuration_error', 'invalid_scope', { detail: sanitizeError(error) }),
       };
     }
-    const owner = `${OWNER_PREFIX}${requestId}`;
     try {
       const init = await persistence.update((state) => {
         const existing = state.requests[requestId];
@@ -158,7 +157,7 @@ export function createBridgeController({
           reasoning: roleInfo.reasoning,
           prompt,
           cwd,
-          owner,
+          owner: `${OWNER_PREFIX}${basename(policyPath)}`,
           turn,
           policyPath,
           policySpec,
@@ -341,35 +340,31 @@ export function createBridgeController({
               { close: false }
             );
           }
-          if (record.createAttempts > 0) {
-            let sessionId = null;
-            try {
-              sessionId = await sessionOps.findOwnedSession(record);
-            } catch (error) {
-              if (error instanceof BridgeProtocolError) {
-                return terminalFailure(
-                  record,
-                  failure('incomplete', 'communication_error', error.code, {
-                    detail: sanitizeError(error),
-                  }),
-                  { close: false }
-                );
-              }
-              const failed = await sessionOps.recover(record, 'create_reconcile_error', error);
-              if (failed) return terminalFailure(record, failed);
-              continue;
-            }
-            if (sessionId) {
-              record = await sessionOps.bindSession(record, sessionId);
-              continue;
-            }
+          if (!runtime.instanceId || (record.createAttempts > 0 &&
+            runtime.instanceId !== record.createInstance)) {
+            // A legacy intent or another generation has no matching receipt.
+            return failure('incomplete', 'communication_error', 'create_outcome_unknown', {
+              requestId, role, snapshotId,
+            });
           }
-          record = await updateState((state) => {
+          if (record.createAttempts >= 1 + limits.maxRecoveries) {
+            return failure('incomplete', 'communication_error', 'recovery_exhausted', {
+              requestId, role, snapshotId,
+            });
+          }
+          const createClaim = await updateState((state) => {
             const rec = state.requests[requestId];
+            if (rec.phase !== 'creating' || rec.createAttempts !== record.createAttempts) return null;
+            if (rec.createAttempts === 0) {
+              rec.owner = `${OWNER_PREFIX}${basename(rec.policyPath)}`;
+              rec.createInstance = runtime.instanceId;
+            }
             rec.createAttempts += 1;
             rec.updatedAt = now();
             return structuredClone(rec);
           });
+          if (!createClaim) continue;
+          record = createClaim;
           let createEnv;
           try {
             createEnv = await call([
@@ -384,11 +379,14 @@ export function createBridgeController({
               record.owner,
               '--pi-policy',
               record.policyPath,
+              '--pi-create-instance',
+              record.createInstance,
             ]);
           } catch (error) {
-            const failed = await sessionOps.recover(record, 'create_transport_error', error);
-            if (failed) return terminalFailure(record, failed);
-            continue;
+            // Leave the same generation-fenced intent for the next resume.
+            return failure('incomplete', 'communication_error', 'create_outcome_unknown', {
+              requestId, role, snapshotId, detail: sanitizeError(error),
+            });
           }
           if (!createEnv.ok) {
             return terminalFailure(
@@ -402,6 +400,8 @@ export function createBridgeController({
           if (
             !created ||
             typeof created.session !== 'string' ||
+            created.owner !== record.owner ||
+            created.cwd !== record.cwd ||
             created.worker !== 'pi' ||
             created.model !== record.model
           ) {
@@ -459,6 +459,7 @@ export function createBridgeController({
           }
           await updateState((state) => {
             const rec = state.requests[requestId];
+            if (rec.phase !== 'sending' || rec.sessionId !== record.sessionId) return;
             rec.phase = 'sent';
             rec.sentAt = now();
             rec.updatedAt = now();
@@ -471,6 +472,7 @@ export function createBridgeController({
           // reconnect the same request and never resend the prompt.
           await updateState((state) => {
             const rec = state.requests[requestId];
+            if (!['sending', 'sent'].includes(rec.phase) || rec.sessionId !== record.sessionId) return;
             rec.phase = 'waiting';
             rec.waitBudget = {
               startedAtMs: now(),

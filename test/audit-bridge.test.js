@@ -71,6 +71,7 @@ function createFakeRuntime({
     responseId: 0,
     calls: [],
     sessions: new Map(),
+    receipts: new Map(),
     outputs: new Map(),
     closed: [],
     handlers: {},
@@ -160,6 +161,13 @@ function createFakeRuntime({
         if (!policyPath || !existsSync(policyPath)) {
           return runtime.raw(runtime.err('invalid_policy', 'policy file missing'));
         }
+        if (options['--pi-create-instance'] !== runtime.instanceId) {
+          return runtime.raw(runtime.err('invalid_instance', 'wrong generation'));
+        }
+        const prior = runtime.receipts.get(policyPath);
+        if (prior) {
+          return runtime.raw(runtime.ok({ type: 'session', value: runtime.sessionState(prior) }));
+        }
         const policy = JSON.parse(readFileSync(policyPath, 'utf8'));
         runtime.sessionCounter += 1;
         const session = `sess-${runtime.sessionCounter}`;
@@ -172,6 +180,7 @@ function createFakeRuntime({
           phase: 'running',
           progress_revision: 0,
         });
+        runtime.receipts.set(policyPath, session);
         if (runtime.autoAck) {
           runtime.ackCounter += 1;
           const ack = runtime.ackFactory
@@ -571,7 +580,8 @@ test('restricted Pi uses config model without prompt, validates ready ack, sends
   const createOpts = parseOptions(createCall);
   assert.equal(createOpts['--model'], 'astra-config-model:low');
   assert.equal(createOpts['--cwd'], root);
-  assert.equal(createOpts['--owner'], 'bridge:req-1');
+  assert.match(createOpts['--owner'], /^bridge:policy-req-1-/);
+  assert.equal(createOpts['--pi-create-instance'], 'inst-1');
   assert.ok(createOpts['--pi-policy'].startsWith(policyDir));
   assert.equal(Object.prototype.hasOwnProperty.call(createOpts, '--prompt'), false);
   assert.equal(Object.prototype.hasOwnProperty.call(createOpts, '--sandbox'), false);
@@ -812,7 +822,7 @@ test('intent, session and request are persisted before create, send and fetch ef
   assert.equal(observed.output.collection.offset, 0);
 });
 
-test('recovery reconnects an owned session after create crash and never redispatches a pending send', async (t) => {
+test('legacy unbound create fails closed and a known pending send is never redispatched', async (t) => {
   const scenario = createScenario(t);
   const { root, runtime, persistence, controller } = scenario;
   const policyDir = join(scenario.sandbox, 'policies');
@@ -882,18 +892,17 @@ test('recovery reconnects an owned session after create crash and never redispat
     1,
     makeReport({ requestId: 'req-seed', snapshotId: 'snap-seed' })
   );
-  const recovered = await controller.executeRequest(
-    baseParams(root, {
-      requestId: 'req-seed',
-      snapshotId: 'snap-seed',
-      prompt: '恢复已有会话',
-    })
-  );
-  assert.equal(recovered.ok, true);
-  assert.equal(recovered.sessionId, 'sess-existing');
+  const params = baseParams(root, {
+    requestId: 'req-seed',
+    snapshotId: 'snap-seed',
+    prompt: '恢复已有会话',
+  });
+  const recovered = await controller.executeRequest(params);
+  assert.equal(recovered.reason, 'create_outcome_unknown');
+  assert.equal(persistence.snapshot().requests['req-seed'].phase, 'creating');
   assert.equal(callsOf(runtime, 'create').length, 0);
-  assert.equal(callsOf(runtime, 'list').length, 1);
-  assert.equal(callsOf(runtime, 'send').length, 1);
+  assert.equal(callsOf(runtime, 'list').length, 0);
+  assert.equal(callsOf(runtime, 'send').length, 0);
 
   // Pending send from a crashed invocation is not resent.
   const pendingScenario = createScenario(t);
@@ -946,6 +955,78 @@ test('recovery reconnects an owned session after create crash and never redispat
   assert.equal(pendingResult.ok, true, JSON.stringify(pendingResult));
   assert.equal(callsOf(pendingRuntime, 'send').length, 0);
   assert.ok(callsOf(pendingRuntime, 'output').length >= 1);
+});
+
+test('same-generation create replays a lost acknowledgement and a different generation cannot dispatch', async (t) => {
+  const { root, runtime, persistence, controller } = createScenario(t);
+  const params = baseParams(root);
+  runtime.onCreate = (session, _options, rt) => {
+    rt.setOutput(session, 1, makeReport({ requestId: 'req-1', snapshotId: 'snap-1' }));
+    throw new Error('lost create acknowledgement');
+  };
+  assert.equal((await controller.executeRequest(params)).reason, 'create_outcome_unknown');
+  assert.equal(persistence.snapshot().requests['req-1'].createInstance, 'inst-1');
+  assert.equal(runtime.sessions.size, 1);
+  runtime.instanceId = 'replacement';
+  assert.equal((await controller.executeRequest(params)).reason, 'create_outcome_unknown');
+  assert.equal(callsOf(runtime, 'create').length, 1);
+  runtime.instanceId = 'inst-1';
+
+  const recovered = await controller.executeRequest(params);
+  assert.equal(recovered.ok, true, JSON.stringify(recovered));
+  assert.equal(runtime.sessionCounter, 1);
+  const [original, replay] = callsOf(runtime, 'create');
+  assert.deepEqual(original, replay);
+  assert.equal(callsOf(runtime, 'send').length, 1);
+});
+
+test('same logical request ID in different tasks has independent owner and policy', async (t) => {
+  const left = createScenario(t);
+  const right = createScenario(t);
+  const runtime = left.runtime;
+  const other = createBridgeController({
+    transport: runtime.transport,
+    persistence: right.persistence,
+    config: { roles: { auditor: { model: 'astra-config-model', reasoning: 'low' } } },
+  });
+  runtime.onCreate = (session, _options, rt) => {
+    rt.setOutput(session, 1, makeReport({ requestId: 'req-1', snapshotId: 'snap-1' }));
+  };
+  const first = await left.controller.executeRequest(baseParams(left.root));
+  const second = await other.executeRequest(baseParams(right.root));
+  assert.equal(first.ok, true, JSON.stringify(first));
+  assert.equal(second.ok, true, JSON.stringify(second));
+  assert.notEqual(first.sessionId, second.sessionId);
+  const [a, b] = callsOf(runtime, 'create').map(parseOptions);
+  assert.notEqual(a['--owner'], b['--owner']);
+  assert.notEqual(a['--pi-policy'], b['--pi-policy']);
+});
+
+test('a late send acknowledgement does not rewind an adopted request', async (t) => {
+  const { root, runtime, persistence, controller } = createScenario(t);
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  runtime.handlers.send = async ({ options, runtime: rt }) => {
+    const session = options['--session'];
+    rt.setOutput(session, 1, makeReport({ requestId: 'req-1', snapshotId: 'snap-1' }));
+    const response = rt.raw(rt.ok({ type: 'session', value: rt.sessionState(session) }));
+    entered.resolve();
+    await release.promise;
+    return response;
+  };
+  const params = baseParams(root);
+  const first = controller.executeRequest(params);
+  await entered.promise;
+  try {
+    const resumed = await controller.executeRequest(params);
+    assert.equal(resumed.ok, true, JSON.stringify(resumed));
+  } finally {
+    release.resolve();
+    await first;
+  }
+  assert.equal((await first).reused, true);
+  assert.equal(persistence.snapshot().requests['req-1'].phase, 'adopted');
+  assert.equal(callsOf(runtime, 'send').length, 1);
 });
 
 test('worker exit before report is a communication failure with bounded recovery, not code rejection or no-benefit', async (t) => {
@@ -1206,6 +1287,7 @@ test('prepared CAS miss retries and does not clobber concurrent report_ready sta
       interleaved = true;
       originalUpdate((state) => {
         const rec = state.requests['req-1'];
+        runtime.sessions.get('sess-concurrent').owner = rec.owner;
         rec.phase = 'report_ready';
         rec.sessionId = 'sess-concurrent';
         rec.owned = true;
@@ -1385,6 +1467,7 @@ test('stall uses real progress_revision, ignores terminal redraws, and absolute 
           timed_out: true,
           stalled: false,
           progress_revision: 7,
+          since_last_progress_ms: rt.now - 1000,
           phase: 'running',
           wait_reason: 'wall_timeout',
         },
@@ -1439,6 +1522,24 @@ test('stall uses real progress_revision, ignores terminal redraws, and absolute 
   assert.equal(progressed.ok, true);
   assert.equal(progressCalls, 5);
   assert.ok(progressRuntime.now > 1000 + 100);
+
+  // Progress at the end of a full stall-length poll grants a fresh window.
+  const late = createScenario(t, { limits: { absoluteLimitMs: 500, stallLimitMs: 100, waitSliceMs: 100 } });
+  let latePolls = 0;
+  late.runtime.handlers.wait = ({ options, runtime: rt }) => {
+    latePolls += 1;
+    rt.now += Number(options['--timeout-ms']);
+    return rt.raw(rt.ok({ type: 'wait', value: {
+      session: options['--session'],
+      satisfied: latePolls === 2,
+      progress_revision: 1,
+      since_last_progress_ms: latePolls === 1 ? 0 : 100,
+      phase: latePolls === 2 ? 'idle' : 'running',
+    } }));
+  };
+  late.runtime.onCreate = progressRuntime.onCreate;
+  assert.equal((await late.controller.executeRequest(baseParams(late.root))).ok, true);
+  assert.equal(latePolls, 2);
 
   // Absolute limit stops even when progress_revision keeps advancing.
   const absoluteScenario = createScenario(t, {
