@@ -1,0 +1,139 @@
+#!/usr/bin/env node
+
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  createTask,
+  exportTaskDiff,
+  listTasks,
+  resolveDefaultStateDir,
+  resumeTask,
+  showTask,
+} from './audit-controller/tasks.mjs';
+
+export {
+  createTask,
+  exportTaskDiff,
+  listTasks,
+  resolveDefaultStateDir,
+  resumeTask,
+  showTask,
+};
+
+function printUsage() {
+  console.log(
+    [
+      'Usage: node scripts/audit-controller.mjs <command> [options]',
+      '',
+      'Commands:',
+      '  create       Freeze task contract and create isolated baseline replica',
+      '  show         Show task state, phase, allowed actions, and snapshot IDs',
+      '  resume       Resume an existing task by ID or (repo + goal + scope)',
+      '  export-diff  Export deliverable diff excluding user baseline changes',
+      '  list         List all tasks in state directory',
+      '',
+      'Common options:',
+      '  --state-dir <dir>         Override state directory (or AGENT_BRIDGE_AUDIT_STATE_DIR)',
+      '  --task-id <id>            Task ID for show / resume / export-diff',
+      '  --repo <dir>              Source Git repository path (default: .)',
+      '  --title <text>            Human-readable title (does not alter task identity)',
+      '  --goal <text>             Frozen task goal / requirement',
+      '  --acceptance <text>       Acceptance criterion (repeatable)',
+      '  --acceptance-version <n>  Acceptance criteria version (default: 1)',
+      '  --read <path>             Authorized read path/glob (repeatable)',
+      '  --write <path>            Authorized write path/glob (repeatable)',
+      '  --no-recover-backup       Do not auto-restore from .bak on resume',
+      '  -h, --help                Show this help',
+    ].join('\n')
+  );
+}
+
+function parseArgs(argv) {
+  const [command, ...rest] = argv;
+  const opts = {
+    command: command || 'help',
+    stateDir: resolveDefaultStateDir(),
+    repoDir: process.cwd(),
+    taskId: null,
+    title: '',
+    goal: '',
+    acceptance: [],
+    acceptanceVersion: 1,
+    readPaths: [],
+    writePaths: [],
+    recoverBackup: true,
+    limits: {},
+    roles: { implementer: {}, auditor: {} },
+  };
+
+  const takeValue = (flag, idx) => {
+    if (idx + 1 >= rest.length) {
+      throw new Error(`Missing value for ${flag}`);
+    }
+    return rest[idx + 1];
+  };
+
+  for (let i = 0; i < rest.length; i += 1) {
+    const arg = rest[i];
+    if (arg === '--state-dir') opts.stateDir = resolve(takeValue(arg, i++));
+    else if (arg === '--repo') opts.repoDir = resolve(takeValue(arg, i++));
+    else if (arg === '--task-id') opts.taskId = takeValue(arg, i++);
+    else if (arg === '--title') opts.title = takeValue(arg, i++);
+    else if (arg === '--goal') opts.goal = takeValue(arg, i++);
+    else if (arg === '--acceptance') opts.acceptance.push(takeValue(arg, i++));
+    else if (arg === '--acceptance-version') opts.acceptanceVersion = Number(takeValue(arg, i++));
+    else if (arg === '--read') opts.readPaths.push(takeValue(arg, i++));
+    else if (arg === '--write') opts.writePaths.push(takeValue(arg, i++));
+    else if (arg === '--no-recover-backup') opts.recoverBackup = false;
+    else if (arg === '--max-audit-rounds') opts.limits.maxAuditRounds = Number(takeValue(arg, i++));
+    else if (arg === '--max-total-rounds') opts.limits.maxTotalRounds = Number(takeValue(arg, i++));
+    else if (arg === '--max-fix-attempts')
+      opts.limits.maxFixAttemptsPerRootCause = Number(takeValue(arg, i++));
+    else if (arg === '--implementer-model') opts.roles.implementer.model = takeValue(arg, i++);
+    else if (arg === '--auditor-model') opts.roles.auditor.model = takeValue(arg, i++);
+    else if (arg === '--help' || arg === '-h') opts.command = 'help';
+    else {
+      throw new Error(`Unknown argument: ${arg}`);
+    }
+  }
+  return opts;
+}
+
+function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  if (opts.command === 'help' || opts.command === '--help' || opts.command === '-h') {
+    printUsage();
+    return;
+  }
+
+  let result;
+  if (opts.command === 'create') {
+    result = createTask(opts);
+  } else if (opts.command === 'show') {
+    result = showTask(opts);
+  } else if (opts.command === 'resume') {
+    result = resumeTask(opts);
+  } else if (opts.command === 'export-diff') {
+    result = exportTaskDiff(opts);
+  } else if (opts.command === 'list') {
+    result = listTasks(opts);
+  } else {
+    throw new Error(`Unknown command: ${opts.command}`);
+  }
+
+  console.log(JSON.stringify(result, null, 2));
+  if (!result.ok) {
+    process.exitCode = 1;
+  }
+}
+
+const isMain =
+  process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+if (isMain) {
+  try {
+    main();
+  } catch (error) {
+    console.error(JSON.stringify({ ok: false, error: error.message }, null, 2));
+    process.exitCode = 1;
+  }
+}
