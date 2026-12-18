@@ -41,7 +41,7 @@ function settle(ctx, after) {
     const ids = records.roots[rootId].caseIds;
     const improved = changed && before.cases.some(c => ids.includes(c.caseId) && c.status === 'failed' && passed(c.caseId));
     return { rootId, regression, resolved: ids.every(passed), gain: improved ? {
-      type: 'fixed_confirmed_error', evidence: [before.evidenceId, after.evidenceId] } : null };
+      type: 'fixed_confirmed_error', observed: true, evidence: [before.evidenceId, after.evidenceId] } : null };
   });
   checked(budget.completeRepairValidation({ ...key, batchId, outcomes, validationRef: after.evidenceId }));
   checked(findings.completeRepairBatchValidation({ ...key, batchId, validation: { evidenceId: after.evidenceId } }));
@@ -130,7 +130,7 @@ function request(ctx, action) {
       kind: 'bridge_report', requestId, snapshotId, role, status: 'completed', summary: 'describe results', findings: [] })} followed by <<<AGENT_BRIDGE_REPORT_END>>>. Use blocked or failed if incomplete. Each finding needs unique id, severity, summary, expected behavior, basis, trigger, actual result, impact and evidence.` };
   if (type === 'review' || kind === 'final') {
     requireThat(text(action.reason), 'Review objective required');
-    if (kind === 'final') prompt.objective = action.reason;
+    prompt.objective = action.reason;
   }
   if (!write) {
     prompt.baseline = { snapshotId: task.baseline.baselineSnapshotId, head: task.repo.headCommit,

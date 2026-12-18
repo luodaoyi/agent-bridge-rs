@@ -106,6 +106,9 @@ test('frozen paired cases catch reject-all, repair requires current independent 
   await f.step('decide', { finding: defect });
   f.change(good);
   await f.step('repair', { rootIds: ['root-1'] });
+  const account = json(f.view.evidenceRefs.budget).roots['root-1'];
+  assert.equal(account.gains[0]?.type, 'fixed_confirmed_error');
+  assert.equal(account.consecutiveNoGain, 0);
   await f.run('show');
   await f.step('audit');
   await f.step('decide', { finding: { ...defect, rootId: 'root-1', actual: 'accepted', status: 'resolved' } });
@@ -282,6 +285,7 @@ test('restart reuses Bridge adoption and merge intent, no sixth audit or third l
   await f.step('repair', { rootIds: ['root-1'] });
   await assert.rejects(f.step('repair', { rootIds: ['root-1'] }));
   await f.step('review', { reason: 'reassess acceptance rule' });
+  assert.equal(f.prompts.at(-1).objective, 'reassess acceptance rule');
   await assert.rejects(f.step('review', { reason: 'again' }));
   await assert.rejects(f.step('repair', { rootIds: ['root-1'] }));
   f.change(bad + '// alternative\n');
@@ -388,8 +392,9 @@ test('incompatible server names both versions and never starts, closes or restar
 
 test('packed local install runs managed create and report offline outside source tree', t => {
   const f = fixture(t, good), dir = temporary(t);
-  const npm = process.env.npm_execpath || join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
-  const run = (...args) => execFileSync(process.execPath, [npm, ...args, '--offline', '--ignore-scripts', '--no-audit',
+  const npm = process.env.npm_execpath || (process.platform === 'win32'
+    ? join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js') : null);
+  const run = (...args) => execFileSync(npm ? process.execPath : 'npm', [...(npm ? [npm] : []), ...args, '--offline', '--ignore-scripts', '--no-audit',
     '--no-fund', '--cache', join(dir, 'cache')], { cwd: dir, encoding: 'utf8' });
   const [{ filename }] = JSON.parse(run('pack', process.cwd(), '--json'));
   run('install', '--prefix', dir, '--omit=optional', join(dir, filename));

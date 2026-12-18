@@ -72,7 +72,18 @@ try {
   evidence.status = 'passed';
 } catch (error) { evidence.status = 'failed'; evidence.error = error.stack; process.exitCode = 1; }
 finally {
-  if (owned) call(['server', 'stop']); else if (server.exitCode === null) server.kill();
+  let stopped = false;
+  if (owned) {
+    try {
+      assert.equal(call(['server', 'stop']).ok, true);
+      stopped = true;
+    } catch (error) {
+      evidence.status = 'failed';
+      evidence.cleanupError = error.message;
+      process.exitCode = 1;
+    }
+  }
+  if (!stopped && server.exitCode === null) server.kill();
   server.unref();
   evidence.finishedAt = new Date().toISOString();
   writeFileSync(join(directory, 'result.json'), JSON.stringify(evidence, null, 2));
