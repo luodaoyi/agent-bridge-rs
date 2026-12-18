@@ -99,7 +99,7 @@ function evaluateCaseResult(caseDef, raw, effectDir) {
       const expectedBuf = Buffer.from(content, 'utf8');
       let readResult;
       try {
-        readResult = safeReadEffectFile(effectDir, relPath);
+        readResult = safeReadEffectFile(effectDir, relPath, expectedBuf.length);
       } catch {
         readResult = { exists: false, regular: false, buffer: null };
       }

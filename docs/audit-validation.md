@@ -128,7 +128,7 @@ node --test test/audit-validation.test.js
 
 观察到的结果（Node v26.13.0，Windows）：
 
-- 8 个测试全部通过，0 失败。
+- 9 个测试全部通过，0 失败。
 - 通过测试名：
   - `Node permission probe enforces filesystem, network, child, worker, and binding restrictions`
   - `paired tiny program fails before repair, passes after repair, and reject-all regression is caught with stale pass invalidation`
@@ -138,6 +138,9 @@ node --test test/audit-validation.test.js
   - `concurrent appends publish complete replayed versions without losing contract parents`
   - `a crash during pre-fix replay never publishes a half-verified contract`
   - `target timeout kills a SIGTERM-trapping process while a timely neighbor still succeeds`
+  - `oversized target effects are rejected without loading contents while exact-size effects pass`
+
+副作用文件在目标退出后按冻结预期字节数限制读取：超过预期长度直接记为不匹配，不载入内容或计算整文件哈希。实际目标创建 2 MiB 文件的测试在修复前失败，修复后拒绝；相邻精确长度的正常文件通过。同用户并发恶意进程仍不在该边界内。
 
 崩溃回归通过公开追加接口启动真实控制器和目标程序，在目标实际运行时终止该控制器，再检查发布版本；旧实现实际暴露 v2，修复后保持 v1。目标超时使用强制终止信号，避免 POSIX 程序忽略 SIGTERM 后无限等待；Windows 本地验证通过，POSIX 行为由 Linux CI 验证。
 
