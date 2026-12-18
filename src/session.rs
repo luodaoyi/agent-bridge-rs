@@ -118,6 +118,7 @@ struct LaunchConfig {
     client_lease: Option<Arc<AtomicU64>>,
     orphan_policy: OrphanPolicy,
     pi_extension_path: Option<PathBuf>,
+    pi_policy: Option<PathBuf>,
     pi_turns_dir: Option<PathBuf>,
 }
 
@@ -298,6 +299,10 @@ impl Session {
             provider_session_id,
             state_dir.as_deref(),
         );
+        #[cfg(not(windows))]
+        if let Some(policy) = config.pi_policy.as_deref() {
+            worker::apply_pi_policy(&mut command, policy)?;
+        }
         #[cfg(not(windows))]
         if let Some(dir) = config.pi_turns_dir.as_deref() {
             command.env("AGENT_BRIDGE_TURNS_DIR", dir.as_os_str());

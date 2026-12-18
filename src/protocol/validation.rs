@@ -140,12 +140,16 @@ fn validate_request(request: &Request) -> Result<()> {
         Request::Create {
             worker,
             cwd,
+            pi_policy,
             model,
             owner,
             sandbox,
             dangerously_bypass,
             ..
         } => {
+            if pi_policy.is_some() && *worker != WorkerKind::Pi {
+                bail!("pi_policy requires a Pi worker");
+            }
             if cwd.trim().is_empty() {
                 bail!("cwd must not be empty");
             }

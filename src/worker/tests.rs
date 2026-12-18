@@ -5,6 +5,52 @@ use std::{ffi::OsString, fs, path::Path};
 use crate::protocol::{CodexSandboxMode, SessionPhase, WorkerKind};
 
 #[test]
+fn restricted_pi_launch_disables_discovery_and_preserves_policy_as_one_argument() {
+    let mut command = build_worker_command(
+        WorkerKind::Pi,
+        &OsString::from("pi"),
+        Path::new("."),
+        None,
+        Some("provider/model:low"),
+        false,
+        None,
+        false,
+        "session",
+        None,
+    );
+    let policy = Path::new("controller files/policy.json");
+    let extension = Path::new("runtime files/role-policy.mjs");
+    super::command::append_pi_policy_args(&mut command, policy, extension);
+    let args = command.get_argv();
+    let tail: Vec<_> = args
+        .iter()
+        .rev()
+        .take(4)
+        .rev()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        tail,
+        [
+            "-e",
+            "runtime files/role-policy.mjs",
+            "--audit-policy",
+            "controller files/policy.json"
+        ]
+    );
+    for flag in [
+        "--no-tools",
+        "--no-extensions",
+        "--no-mcp",
+        "--no-skills",
+        "--no-context-files",
+        "--no-approve",
+    ] {
+        assert!(args.iter().any(|arg| arg == flag));
+    }
+}
+
+#[test]
 fn builds_codex_command_with_default_workspace_write_approval_and_strips_parent_env() {
     let cwd = Path::new(r"C:\repo\.worktrees\task\core");
     let command = build_worker_command(

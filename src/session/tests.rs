@@ -585,6 +585,7 @@ fn detects_grok_working_and_idle_titles() {
 #[test]
 fn builds_only_interactive_grok_arguments() {
     let config = LaunchConfig {
+        pi_policy: None,
         worker: WorkerKind::Grok,
         bin: OsString::from("grok.exe"),
         cwd: PathBuf::from(r"C:\repo"),
@@ -645,6 +646,7 @@ fn builds_only_interactive_grok_arguments() {
 #[test]
 fn builds_gated_windows_launcher_before_the_worker_command() {
     let config = LaunchConfig {
+        pi_policy: None,
         worker: WorkerKind::Grok,
         bin: OsString::from(r"C:\Program Files\Grok\grok.exe"),
         cwd: PathBuf::from(r"C:\repo"),
