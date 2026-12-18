@@ -339,9 +339,10 @@ export function mergeRootAccounts({
     target.consecutiveNoGain = Math.max(target.consecutiveNoGain, source.consecutiveNoGain);
     target.locked = target.locked || source.locked;
     if (!target.lockReason) target.lockReason = source.lockReason || null;
-    target.gains.push(...source.gains);
-    target.noGainHistory.push(...source.noGainHistory);
-    target.regressions.push(...source.regressions);
+    for (const key of ['gains', 'noGainHistory', 'regressions']) {
+      const seen = new Set(target[key].map((entry) => entry.batchId));
+      target[key].push(...source[key].filter((entry) => !seen.has(entry.batchId)));
+    }
     target.alternate = {
       used: target.alternate.used || source.alternate.used,
       failed: target.alternate.failed || source.alternate.failed,

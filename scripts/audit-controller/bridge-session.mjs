@@ -441,10 +441,10 @@ export function createSessionOps({ call, limits, now, sleep, readState, updateSt
     if (adopted.already) {
       return { record: adopted.rec, reused: true, adoptedNow: false };
     }
-    let latest = adopted.rec;
     if (adopted.changed) {
-      latest = assertRecord(await readState(), record.requestId);
+      return { changed: true };
     }
+    let latest = adopted.rec;
     let closeInfo = {};
     if (limits.closeOnFinish && !keepSession) {
       closeInfo = await closeOwnedSessionRecord(latest);

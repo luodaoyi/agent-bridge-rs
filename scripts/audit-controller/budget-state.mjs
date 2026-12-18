@@ -155,13 +155,13 @@ export function classifyGain(gain) {
   if (!GAIN_TYPES.includes(type)) {
     return { gain: false, type: type || null, reason: 'unsupported_gain_type' };
   }
-  if (gain.observed === false) {
+  if (gain.observed !== true) {
     return { gain: false, type, reason: 'gain_not_observed' };
   }
   if (!hasContent(gain.evidence)) {
     return { gain: false, type, reason: 'gain_evidence_missing' };
   }
-  if (type === 'verified_simplification' && gain.noRegression === false) {
+  if (type === 'verified_simplification' && gain.noRegression !== true) {
     return { gain: false, type, reason: 'simplification_regressed' };
   }
   return { gain: true, type, evidence: clone(gain.evidence), reason: 'verified_gain' };
@@ -196,8 +196,13 @@ export function normalizeUnresolved(state, items, sourceRequestId, at) {
     if (!item) continue;
     const text = String(item.text ?? item.description ?? item.summary ?? '').trim();
     if (!text && !item.id) continue;
-    const id = item.id || `unresolved-${state.unresolvedSeq + 1}`;
-    if (!item.id) state.unresolvedSeq += 1;
+    let id = item.id;
+    if (!id) {
+      do {
+        state.unresolvedSeq += 1;
+        id = `unresolved-${state.unresolvedSeq}`;
+      } while (state.unresolved.some((u) => u.id === id));
+    }
     if (state.unresolved.some((u) => u.id === id)) continue;
     state.unresolved.push({
       ...item,

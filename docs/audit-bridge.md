@@ -49,7 +49,8 @@ const persistence = {
 
 - `creating` 且已有创建尝试时，先用 `list（再按 owner=bridge:<requestId> 精确过滤）` 核对并重连同一会话，不重复 `create`。
 - `sending` 表示提示可能已发送，恢复直接进入等待/取回，不重发。
-- `report_ready` 已有完整原始报告时，重启后只重新校验并采纳，不再访问 worker；后续重复调用返回既有报告且不重复采纳。
+- `report_ready` 已有完整原始报告时，重启后只重新校验并采纳，不再访问 worker；后续重复调用返回既有报告且不重复采纳。报告校验失败按 `invalid_report` / `report_validation` 终止为 `failed` 并关闭自有会话，不会停留在 `report_ready`。
+- 失败请求的幂等重试返回缓存的终态结果，并保留请求标识、会话标识与关闭原因。
 - 状态文件损坏返回 `state_error` / `corrupted_state`，不当作空任务重新派发。
 
 ## 分页取回与结构化报告

@@ -13,8 +13,10 @@ import {
   dispatchAudit,
   dispatchRepair,
   getBudgetStatus,
+  initBudget,
   mergeRootAccounts,
   recordAuditCommunicationFailure,
+  recordUnresolved,
   reserveAudit,
   triggerDesignReview,
 } from '../scripts/audit-controller/budget.mjs';
@@ -73,8 +75,19 @@ test('gain classification only accepts observed executable benefit and rejects r
     'executable_corrected_coverage',
     'verified_simplification',
   ]) {
-    assert.equal(classifyGain(gainEvidence(type)).gain, true);
+    const evidence = gainEvidence(type);
+    assert.equal(classifyGain(evidence).gain, true);
+    const { observed, ...withoutObserved } = evidence;
+    assert.equal(classifyGain(withoutObserved).gain, false);
+    if (type === 'verified_simplification') {
+      const { noRegression, ...withoutNoRegression } = evidence;
+      assert.equal(classifyGain(withoutNoRegression).gain, false);
+    }
   }
+  assert.equal(
+    classifyGain({ type: 'fixed_confirmed_error', evidence: ['analysis only'] }).gain,
+    false
+  );
   assert.equal(
     classifyGain({ ...gainEvidence('verified_simplification'), noRegression: false }).gain,
     false
@@ -87,6 +100,95 @@ test('gain classification only accepts observed executable benefit and rejects r
     classifyGain({ ...gainEvidence(), observed: false }).gain,
     false
   );
+});
+
+test('omitted observation flags do not count as gain or reset consecutive no-gain history', async () => {
+  await withSandbox(async (stateDir) => {
+    const initialized = initBudget({
+      stateDir,
+      taskId: TASK_ID,
+      limits: { maxNoGainBatches: 10, maxFixAttemptsPerRootCause: 10 },
+    });
+    assert.equal(initialized.ok, true);
+    const callback = async () => ({ ok: true });
+    const runBatch = async (batchId, gain) => {
+      assert.equal(
+        (
+          await dispatchRepair({
+            stateDir,
+            taskId: TASK_ID,
+            batchId,
+            rootIds: ['root-1'],
+            dispatch: callback,
+          })
+        ).ok,
+        true
+      );
+      assert.equal(
+        completeRepairValidation({
+          stateDir,
+          taskId: TASK_ID,
+          batchId,
+          outcomes: [{ rootId: 'root-1', gain, regression: false, resolved: false }],
+        }).ok,
+        true
+      );
+    };
+    await runBatch('batch-no-gain', {
+      type: 'wording',
+      evidence: ['renamed status text'],
+    });
+    await runBatch('batch-omitted-observed', {
+      type: 'fixed_confirmed_error',
+      evidence: ['analysis only'],
+    });
+    await runBatch('batch-omitted-no-regression', {
+      type: 'verified_simplification',
+      evidence: ['simplified branch'],
+      observed: true,
+    });
+    const root = getBudgetStatus({ stateDir, taskId: TASK_ID }).state.roots['root-1'];
+    assert.equal(root.consecutiveNoGain, 3);
+    assert.equal(root.gains.length, 0);
+    assert.deepEqual(
+      root.noGainHistory.map((entry) => entry.batchId),
+      ['batch-no-gain', 'batch-omitted-observed', 'batch-omitted-no-regression']
+    );
+  });
+});
+
+test('explicit unresolved IDs do not collide with generated IDs or drop evidence', async () => {
+  await withSandbox(async (stateDir) => {
+    const recorded = recordUnresolved({
+      stateDir,
+      taskId: TASK_ID,
+      items: [
+        { id: 'unresolved-1', text: 'A' },
+        { text: 'B' },
+        { id: 'unresolved-1', text: 'duplicate A' },
+      ],
+      sourceRequestId: 'req-unresolved',
+    });
+    assert.equal(recorded.ok, true);
+    assert.deepEqual(
+      recorded.unresolved.map((item) => ({ id: item.id, text: item.text })),
+      [
+        { id: 'unresolved-1', text: 'A' },
+        { id: 'unresolved-2', text: 'B' },
+      ]
+    );
+    const more = recordUnresolved({
+      stateDir,
+      taskId: TASK_ID,
+      items: [{ text: 'C' }],
+      sourceRequestId: 'req-unresolved-2',
+    });
+    assert.equal(more.ok, true);
+    assert.deepEqual(
+      more.unresolved.map((item) => item.id),
+      ['unresolved-1', 'unresolved-2', 'unresolved-3']
+    );
+  });
 });
 
 test('concurrent processes reserve at most three normal audits atomically with fallback to persisted ledger', async () => {
@@ -647,10 +749,116 @@ test('multi-root validated batch counts once per root and merging root accounts 
     assert.deepEqual(merged.dedupedBatchIds, ['batch-shared', 'batch-root-2-only']);
     assert.equal(merged.target.localAttempts, 2);
     assert.deepEqual(merged.target.validatedBatchIds, ['batch-shared', 'batch-root-2-only']);
+    assert.deepEqual(
+      merged.target.gains.map((entry) => entry.batchId),
+      ['batch-shared']
+    );
+    assert.deepEqual(
+      merged.target.noGainHistory.map((entry) => entry.batchId),
+      ['batch-root-2-only']
+    );
 
     const reloaded = getBudgetStatus({ stateDir, taskId: TASK_ID });
     assert.equal(reloaded.state.roots['root-1'].localAttempts, 2);
     assert.equal(reloaded.state.roots['root-2'], undefined);
     assert.equal(reloaded.state.mergedRoots['root-2'], 'root-1');
+  });
+});
+
+test('root merge deduplicates shared batch gain, no-gain, and regression histories and keeps duplicate validation idempotent', async () => {
+  await withSandbox(async (stateDir) => {
+    const callback = async () => ({ ok: true });
+    assert.equal(
+      (
+        await dispatchRepair({
+          stateDir,
+          taskId: TASK_ID,
+          batchId: 'shared-gain',
+          rootIds: ['root-1', 'root-2'],
+          dispatch: callback,
+        })
+      ).ok,
+      true
+    );
+    assert.equal(
+      completeRepairValidation({
+        stateDir,
+        taskId: TASK_ID,
+        batchId: 'shared-gain',
+        outcomes: [
+          { rootId: 'root-1', gain: gainEvidence(), regression: false, resolved: true },
+          { rootId: 'root-2', gain: gainEvidence(), regression: false, resolved: true },
+        ],
+      }).ok,
+      true
+    );
+    assert.equal(
+      (
+        await dispatchRepair({
+          stateDir,
+          taskId: TASK_ID,
+          batchId: 'shared-regression',
+          rootIds: ['root-1', 'root-2'],
+          dispatch: callback,
+        })
+      ).ok,
+      true
+    );
+    assert.equal(
+      completeRepairValidation({
+        stateDir,
+        taskId: TASK_ID,
+        batchId: 'shared-regression',
+        outcomes: [
+          {
+            rootId: 'root-1',
+            gain: null,
+            regression: true,
+            regressionReason: 'shared regression',
+            resolved: false,
+          },
+          {
+            rootId: 'root-2',
+            gain: null,
+            regression: true,
+            regressionReason: 'shared regression',
+            resolved: false,
+          },
+        ],
+      }).ok,
+      true
+    );
+    const duplicate = completeRepairValidation({
+      stateDir,
+      taskId: TASK_ID,
+      batchId: 'shared-gain',
+      outcomes: [],
+    });
+    assert.equal(duplicate.ok, true);
+    assert.equal(duplicate.reused, true);
+    assert.equal(duplicate.adopted, false);
+
+    const merged = mergeRootAccounts({
+      stateDir,
+      taskId: TASK_ID,
+      sourceRootId: 'root-2',
+      targetRootId: 'root-1',
+    });
+    assert.equal(merged.ok, true);
+    assert.deepEqual(merged.target.validatedBatchIds, ['shared-gain', 'shared-regression']);
+    assert.equal(merged.target.localAttempts, 2);
+    assert.equal(merged.target.consecutiveNoGain, 1);
+    assert.deepEqual(
+      merged.target.gains.map((entry) => entry.batchId),
+      ['shared-gain']
+    );
+    assert.deepEqual(
+      merged.target.noGainHistory.map((entry) => entry.batchId),
+      ['shared-regression']
+    );
+    assert.deepEqual(
+      merged.target.regressions.map((entry) => entry.batchId),
+      ['shared-regression']
+    );
   });
 });

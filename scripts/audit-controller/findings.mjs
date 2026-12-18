@@ -145,24 +145,41 @@ export function mergeRoots({
       }
     }
 
-    const previousStatus = target.status;
-    if (source.status === 'confirmed' && BLOCKING_TERMINAL.has(target.status)) {
-      target.status = 'confirmed';
+    const targetPreviousStatus = target.status;
+    const sourcePreviousStatus = source.status;
+    if (source.significant === true) target.significant = true;
+    if (rootIsSignificant(source) && !rootIsSignificant({ severity: target.severity })) {
+      target.severity = source.severity || target.severity;
+    }
+    let nextStatus = targetPreviousStatus;
+    if (sourcePreviousStatus === 'confirmed' && targetPreviousStatus !== 'confirmed') {
+      nextStatus = 'confirmed';
+    } else if (
+      sourcePreviousStatus === 'pending' &&
+      rootIsSignificant(source) &&
+      BLOCKING_TERMINAL.has(targetPreviousStatus)
+    ) {
+      nextStatus = 'pending';
+    }
+    if (nextStatus !== targetPreviousStatus) {
+      target.status = nextStatus;
       target.statusReason = `reopened by merge: ${reason}`;
       target.statusHistory.push({
-        status: 'confirmed',
+        status: nextStatus,
         reason: target.statusReason,
         findingId: null,
         at,
-        previousStatus,
+        previousStatus: targetPreviousStatus,
       });
-      target.reopenHistory.push({
-        previousStatus,
-        newStatus: 'confirmed',
-        reason: target.statusReason,
-        findingId: null,
-        at,
-      });
+      if (BLOCKING_TERMINAL.has(targetPreviousStatus)) {
+        target.reopenHistory.push({
+          previousStatus: targetPreviousStatus,
+          newStatus: nextStatus,
+          reason: target.statusReason,
+          findingId: null,
+          at,
+        });
+      }
     }
     target.mergedFrom = uniqStrings([...(target.mergedFrom || []), sourceId]);
     target.mergeHistory.push({
@@ -186,7 +203,7 @@ export function mergeRoots({
       reason: source.statusReason,
       findingId: null,
       at,
-      previousStatus: source.status,
+      previousStatus: sourcePreviousStatus,
     });
     source.updatedAt = at;
 

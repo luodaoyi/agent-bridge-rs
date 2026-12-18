@@ -178,6 +178,7 @@ export function createBridgeController({
           adoptedAt: null,
           closed: false,
           closedAt: null,
+          closeReason: null,
           lastError: null,
           lastOutcome: null,
           createdAt: now(),
@@ -210,6 +211,15 @@ export function createBridgeController({
     if (close && latest.sessionId) {
       closeInfo = await sessionOps.closeOwnedSessionRecord(latest);
     }
+    if (closeInfo.reason) {
+      await updateState((state) => {
+        const rec = state.requests[record.requestId];
+        if (rec && !rec.adopted) {
+          rec.closeReason = closeInfo.reason;
+          rec.updatedAt = now();
+        }
+      });
+    }
     return {
       ...result,
       requestId: record.requestId,
@@ -221,6 +231,19 @@ export function createBridgeController({
     };
   }
 
+  function cachedFailure(record) {
+    return {
+      ...record.lastOutcome,
+      requestId: record.requestId,
+      role: record.role,
+      snapshotId: record.snapshotId,
+      sessionId: record.sessionId || null,
+      closed: Boolean(record.closed),
+      ...(record.closeReason ? { closeReason: record.closeReason } : {}),
+      reused: true,
+    };
+  }
+
   async function executeRequest(params = {}) {
     const { requestId, role, snapshotId, keepSession = false } = params;
     const prepared = await prepareRequest(params);
@@ -228,7 +251,7 @@ export function createBridgeController({
     let record = prepared.record;
     if (record.adopted) return adoptedResult(record, { reused: true, adopted: false });
     if (record.phase === 'failed' && record.lastOutcome) {
-      return { ...record.lastOutcome, reused: true, closed: Boolean(record.closed) };
+      return cachedFailure(record);
     }
     let runtime;
     try {
@@ -264,7 +287,7 @@ export function createBridgeController({
         }
         if (record.adopted) return adoptedResult(record, { reused: true, adopted: false });
         if (record.phase === 'failed' && record.lastOutcome) {
-          return { ...record.lastOutcome, reused: true, closed: Boolean(record.closed) };
+          return cachedFailure(record);
         }
         const finish = (result) => {
           if (result.classification === 'state_error') {
@@ -300,10 +323,9 @@ export function createBridgeController({
             rec.updatedAt = now();
             return structuredClone(rec);
           });
-          if (claimed) {
-            record = claimed;
-            continue;
-          }
+          if (!claimed) continue;
+          record = claimed;
+          continue;
         }
 
         if (record.phase === 'creating') {
@@ -486,8 +508,16 @@ export function createBridgeController({
           try {
             outcome = await sessionOps.adoptReport(record, { keepSession });
           } catch (error) {
+            if (error instanceof BridgeProtocolError) {
+              return finish(
+                failure('invalid_report', 'report_validation', error.code, {
+                  detail: sanitizeError(error),
+                })
+              );
+            }
             return finish(stateError(error));
           }
+          if (outcome.changed) continue;
           if (outcome.terminal) return finish(outcome.terminal);
           return adoptedResult(outcome.record, {
             reused: Boolean(outcome.reused),

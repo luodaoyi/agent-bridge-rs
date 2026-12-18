@@ -272,8 +272,22 @@ export function applyRecordFinding(state, input, now) {
     }
   }
 
-  const findingId = input.findingId || `finding-${state.nextFindingNumber}`;
-  if (!input.findingId) state.nextFindingNumber += 1;
+  let findingId;
+  if (input.findingId) {
+    findingId = input.findingId;
+    const explicitNumber = /^finding-(\d+)$/.exec(findingId);
+    if (explicitNumber) {
+      state.nextFindingNumber = Math.max(
+        state.nextFindingNumber,
+        Number(explicitNumber[1]) + 1
+      );
+    }
+  } else {
+    do {
+      findingId = `finding-${state.nextFindingNumber}`;
+      state.nextFindingNumber += 1;
+    } while (state.findings[findingId]);
+  }
 
   let root = targetRootId ? state.roots[targetRootId] : null;
   if (!root) {

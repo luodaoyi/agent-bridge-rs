@@ -31,6 +31,49 @@ function git(cwd, args) {
   return execFileSync('git', ['--no-optional-locks', ...args], { cwd, encoding: 'utf8' });
 }
 
+test('a newer failed execution supersedes a pass even when controller clock moves backward', async t => {
+  const sandbox = mkdtempSync(join(tmpdir(), 'validation-clock-'));
+  t.after(() => rmSync(sandbox, { recursive: true, force: true }));
+  const clock = Date.now;
+  const deadline = clock() + 5000;
+  const { stateDir, taskId } = createValidationTask(sandbox, `console.log(Date.now()<${deadline}?'yes':'no');`);
+  assert.equal(freezeAcceptanceContract({ stateDir, taskId, cases: [{ id: 'timed', entry: 'src/program.mjs',
+    expect: { stdout: 'yes\n' } }] }).ok, true);
+  const first = runValidation({ stateDir, taskId });
+  assert.equal(first.verdict, 'PASSED');
+  await new Promise(done => setTimeout(done, Math.max(0, deadline - clock()) + 50));
+  try {
+    Date.now = () => 1;
+    const second = runValidation({ stateDir, taskId });
+    assert.equal(second.verdict, 'FAILED');
+    assert.equal(second.snapshotId, first.snapshotId);
+    const pass = checkValidationPass({ stateDir, taskId });
+    assert.equal(pass.passed, false);
+    assert.equal(pass.reason, 'latest_validation_failed');
+  } finally { Date.now = clock; }
+});
+
+test('oversized target effects are rejected without loading contents while exact-size effects pass', t => {
+  const sandbox = mkdtempSync(join(tmpdir(), 'validation-effect-size-'));
+  t.after(() => rmSync(sandbox, { recursive: true, force: true }));
+  const program = "import fs from 'node:fs'; const mode=fs.readFileSync(0,'utf8'); fs.writeFileSync('out.txt','ok'); if(mode==='large')fs.truncateSync('out.txt',2*1024*1024);";
+  const { stateDir, taskId } = createValidationTask(sandbox, program);
+  const frozen = freezeAcceptanceContract({ stateDir, taskId, cases: ['large', 'normal'].map(mode => ({
+    id: mode, entry: 'src/program.mjs', stdin: mode, expect: { files: { 'out.txt': 'ok' } },
+  })) });
+  assert.equal(frozen.ok, true);
+  const run = runValidation({ stateDir, taskId });
+  assert.equal(run.ok, true);
+  assert.equal(run.verdict, 'FAILED');
+  const [large, normal] = run.evidence.caseResults;
+  assert.equal(large.reason, 'file_mismatch');
+  const fileCheck = large.checks.find(check => check.kind === 'file');
+  assert.equal(fileCheck.actualSha256, null, 'oversized bytes must not be loaded and hashed');
+  assert.equal(fileCheck.actualContent, '');
+  assert.equal(normal.status, 'passed');
+  assert.equal(normal.checks.find(check => check.kind === 'file').actualContent, 'ok');
+});
+
 test('concurrent appends publish complete replayed versions without losing contract parents', async t => {
   const sandbox = mkdtempSync(join(tmpdir(), 'validation-append-concurrent-'));
   t.after(() => rmSync(sandbox, { recursive: true, force: true }));
