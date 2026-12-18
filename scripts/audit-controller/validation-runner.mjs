@@ -99,7 +99,7 @@ function evaluateCaseResult(caseDef, raw, effectDir) {
       const expectedBuf = Buffer.from(content, 'utf8');
       let readResult;
       try {
-        readResult = safeReadEffectFile(effectDir, relPath);
+        readResult = safeReadEffectFile(effectDir, relPath, expectedBuf.length);
       } catch {
         readResult = { exists: false, regular: false, buffer: null };
       }
@@ -215,9 +215,13 @@ function runValidationUnlocked({ ctx, execPath, now, overrideContract = null, pe
     return failure('SNAPSHOT_UNAVAILABLE', beforeSnapshot.reason, { verdict: 'BLOCKED' });
   }
   const startedAt = resolveNow(now).toISOString();
-  const evidenceId = `val-${String(Date.now()).padStart(13, '0')}-${randomBytes(4).toString('hex')}`;
   ensureDir(ctx.paths.effectsDir);
   ensureDir(ctx.paths.evidenceDir);
+  // The validation lock serializes publication. Keep filename ordering monotonic
+  // across clock corrections without a second counter record to reconcile.
+  const stamp = readdirSync(ctx.paths.evidenceDir).reduce((latest, name) =>
+    Math.max(latest, Number(/^val-(\d+)-/.exec(name)?.[1] || 0) + 1), Date.now());
+  const evidenceId = `val-${String(stamp).padStart(13, '0')}-${randomBytes(4).toString('hex')}`;
   const caseResults = [];
   for (let i = 0; i < contract.cases.length; i += 1) {
     const caseDef = contract.cases[i];

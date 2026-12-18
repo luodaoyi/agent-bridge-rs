@@ -284,7 +284,7 @@ export function runTargetCase({
   };
 }
 
-export function safeReadEffectFile(effectDir, relPath) {
+export function safeReadEffectFile(effectDir, relPath, maxBytes = MAX_OUTPUT_BYTES) {
   const normalized = normalizeRelPath(relPath);
   if (normalized === '.') {
     return { exists: false, regular: false, buffer: null };
@@ -300,6 +300,8 @@ export function safeReadEffectFile(effectDir, relPath) {
   if (stat.isSymbolicLink() || !stat.isFile()) {
     return { exists: true, regular: false, buffer: null };
   }
+  // The target has exited; larger output cannot match the frozen expected bytes.
+  if (stat.size > maxBytes) return { exists: true, regular: true, buffer: null };
   const canonicalEffect = realpathSync(effectDir);
   const canonicalFile = realpathSync(candidate);
   if (!isPathInside(canonicalEffect, canonicalFile)) {

@@ -417,3 +417,255 @@ test('interrupted repair keeps batch pending validation and blocks the next repa
     assert.equal(notConfirmed.errorCode, 'ROOT_NOT_CONFIRMED');
   });
 });
+
+test('merging confirmed or significant sources preserves blockers and pre-merge history across pending and terminal targets', () => {
+  withSandbox((stateDir) => {
+    const target = recordFinding({
+      stateDir,
+      taskId: TASK_ID,
+      finding: completeEvidence({
+        title: 'Pending target',
+        caseId: 'case-merge-pending-target',
+        requirementIds: ['AC-1'],
+        status: 'pending',
+        reason: 'Waiting for verification',
+      }),
+    });
+    const source = recordFinding({
+      stateDir,
+      taskId: TASK_ID,
+      finding: {
+        ...completeEvidence(),
+        title: 'Confirmed source',
+        caseId: 'case-merge-confirmed-source',
+        requirementIds: ['AC-2'],
+        status: 'confirmed',
+      },
+    });
+    const merged = mergeRoots({
+      stateDir,
+      taskId: TASK_ID,
+      sourceRootId: source.rootId,
+      targetRootId: target.rootId,
+      reason: 'Same root cause confirmed by source',
+    });
+    assert.equal(merged.ok, true);
+    assert.equal(merged.target.status, 'confirmed');
+    assert.equal(merged.target.statusHistory.at(-1).previousStatus, 'pending');
+    assert.equal(merged.target.reopenHistory.length, 0);
+    assert.equal(merged.source.statusHistory.at(-1).previousStatus, 'confirmed');
+    assert.equal(merged.source.statusHistory.at(-1).status, 'duplicate');
+    const gate = evaluateFindingsPassGate(
+      getFindingsState({ stateDir, taskId: TASK_ID }).state
+    );
+    assert.equal(gate.pass, false);
+    assert.ok(
+      gate.blockers.some(
+        (b) => b.type === 'confirmed_defect' && b.rootId === target.rootId
+      )
+    );
+  });
+
+  withSandbox((stateDir) => {
+    const target = recordFinding({
+      stateDir,
+      taskId: TASK_ID,
+      finding: completeEvidence({
+        title: 'Resolved target',
+        caseId: 'case-merge-terminal-target',
+        requirementIds: ['AC-1'],
+        status: 'resolved',
+        reason: 'Previously fixed',
+      }),
+    });
+    const source = recordFinding({
+      stateDir,
+      taskId: TASK_ID,
+      finding: {
+        ...completeEvidence(),
+        title: 'Confirmed source',
+        caseId: 'case-merge-confirmed-source-terminal',
+        requirementIds: ['AC-2'],
+        status: 'confirmed',
+      },
+    });
+    const merged = mergeRoots({
+      stateDir,
+      taskId: TASK_ID,
+      sourceRootId: source.rootId,
+      targetRootId: target.rootId,
+      reason: 'Same root cause confirmed by source',
+    });
+    assert.equal(merged.ok, true);
+    assert.equal(merged.target.status, 'confirmed');
+    assert.equal(merged.target.reopenHistory.at(-1).previousStatus, 'resolved');
+    assert.equal(merged.target.reopenHistory.at(-1).newStatus, 'confirmed');
+    assert.equal(merged.source.statusHistory.at(-1).previousStatus, 'confirmed');
+    const gate = evaluateFindingsPassGate(
+      getFindingsState({ stateDir, taskId: TASK_ID }).state
+    );
+    assert.equal(gate.pass, false);
+    assert.ok(
+      gate.blockers.some(
+        (b) => b.type === 'confirmed_defect' && b.rootId === target.rootId
+      )
+    );
+  });
+
+  withSandbox((stateDir) => {
+    const target = recordFinding({
+      stateDir,
+      taskId: TASK_ID,
+      finding: completeEvidence({
+        title: 'Pending target',
+        caseId: 'case-merge-pending-target-risk',
+        requirementIds: ['AC-1'],
+        status: 'pending',
+        reason: 'Waiting for verification',
+      }),
+    });
+    const source = recordFinding({
+      stateDir,
+      taskId: TASK_ID,
+      finding: {
+        ...completeEvidence(),
+        title: 'Significant pending source',
+        caseId: 'case-merge-significant-source',
+        requirementIds: ['AC-2'],
+        status: 'pending',
+        significant: true,
+        severity: 'critical',
+        reason: 'Credible severe risk needs targeted verification',
+      },
+    });
+    const merged = mergeRoots({
+      stateDir,
+      taskId: TASK_ID,
+      sourceRootId: source.rootId,
+      targetRootId: target.rootId,
+      reason: 'Same risk root cause',
+    });
+    assert.equal(merged.ok, true);
+    assert.equal(merged.target.status, 'pending');
+    assert.equal(merged.target.significant, true);
+    assert.equal(merged.target.severity, 'critical');
+    assert.equal(merged.source.statusHistory.at(-1).previousStatus, 'pending');
+    const gate = evaluateFindingsPassGate(
+      getFindingsState({ stateDir, taskId: TASK_ID }).state
+    );
+    assert.equal(gate.pass, false);
+    assert.ok(
+      gate.blockers.some(
+        (b) => b.type === 'unverified_significant_risk' && b.rootId === target.rootId
+      )
+    );
+  });
+
+  withSandbox((stateDir) => {
+    const target = recordFinding({
+      stateDir,
+      taskId: TASK_ID,
+      finding: completeEvidence({
+        title: 'Resolved target',
+        caseId: 'case-merge-terminal-target-risk',
+        requirementIds: ['AC-1'],
+        status: 'resolved',
+        reason: 'Previously fixed',
+      }),
+    });
+    const source = recordFinding({
+      stateDir,
+      taskId: TASK_ID,
+      finding: {
+        ...completeEvidence(),
+        title: 'Critical pending source',
+        caseId: 'case-merge-critical-source',
+        requirementIds: ['AC-2'],
+        status: 'pending',
+        severity: 'critical',
+        reason: 'Credible severe risk needs targeted verification',
+      },
+    });
+    const merged = mergeRoots({
+      stateDir,
+      taskId: TASK_ID,
+      sourceRootId: source.rootId,
+      targetRootId: target.rootId,
+      reason: 'Same risk root cause',
+    });
+    assert.equal(merged.ok, true);
+    assert.equal(merged.target.status, 'pending');
+    assert.equal(merged.target.severity, 'critical');
+    assert.equal(merged.target.reopenHistory.at(-1).previousStatus, 'resolved');
+    assert.equal(merged.target.reopenHistory.at(-1).newStatus, 'pending');
+    assert.equal(merged.source.statusHistory.at(-1).previousStatus, 'pending');
+    const gate = evaluateFindingsPassGate(
+      getFindingsState({ stateDir, taskId: TASK_ID }).state
+    );
+    assert.equal(gate.pass, false);
+    assert.ok(
+      gate.blockers.some(
+        (b) => b.type === 'unverified_significant_risk' && b.rootId === target.rootId
+      )
+    );
+  });
+});
+
+test('explicit finding IDs keep idempotent replay and do not collide with later auto-generated IDs', () => {
+  withSandbox((stateDir) => {
+    const explicit = recordFinding({
+      stateDir,
+      taskId: TASK_ID,
+      finding: {
+        ...completeEvidence(),
+        findingId: 'finding-1',
+        title: 'Explicit finding',
+        caseId: 'case-explicit-id',
+        requirementIds: ['AC-1'],
+        evidence: ['original evidence bytes'],
+      },
+    });
+    assert.equal(explicit.ok, true);
+    assert.equal(explicit.finding.findingId, 'finding-1');
+    assert.equal(explicit.rootId, 'root-1');
+
+    const auto = recordFinding({
+      stateDir,
+      taskId: TASK_ID,
+      finding: {
+        ...completeEvidence(),
+        title: 'Auto finding',
+        caseId: 'case-auto-id',
+        requirementIds: ['AC-2'],
+      },
+    });
+    assert.equal(auto.ok, true);
+    assert.notEqual(auto.finding.findingId, 'finding-1');
+    assert.equal(auto.finding.findingId, 'finding-2');
+    assert.equal(auto.rootId, 'root-2');
+
+    const replay = recordFinding({
+      stateDir,
+      taskId: TASK_ID,
+      finding: {
+        ...completeEvidence(),
+        findingId: 'finding-1',
+        title: 'Explicit finding',
+        caseId: 'case-explicit-id',
+        requirementIds: ['AC-1'],
+        evidence: ['original evidence bytes'],
+      },
+    });
+    assert.equal(replay.ok, true);
+    assert.equal(replay.reused, true);
+    assert.equal(replay.finding.findingId, 'finding-1');
+    assert.equal(replay.rootId, 'root-1');
+
+    const state = getFindingsState({ stateDir, taskId: TASK_ID }).state;
+    assert.deepEqual(state.findings['finding-1'].evidence, ['original evidence bytes']);
+    assert.equal(state.findings['finding-1'].rootId, 'root-1');
+    assert.equal(state.findings['finding-2'].rootId, 'root-2');
+    assert.deepEqual(state.roots['root-1'].findings, ['finding-1']);
+    assert.deepEqual(state.roots['root-2'].findings, ['finding-2']);
+  });
+});

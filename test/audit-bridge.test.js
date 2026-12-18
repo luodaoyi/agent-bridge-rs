@@ -1149,6 +1149,220 @@ test('runtime restart after fetch/adoption failure adopts persisted report exact
   assert.equal(persistence.snapshot().requests['req-once'].adoptedAt, adoptedState.adoptedAt);
 });
 
+test('malformed report in report_ready fails terminally, closes owned session, and retries cached', async (t) => {
+  const scenario = createScenario(t);
+  const { root, runtime, persistence, controller } = scenario;
+  const malformed = '<<<AGENT_BRIDGE_REPORT_BEGIN>>>\n{"not":"valid report"}\n';
+  runtime.onCreate = (session, _options, rt) => {
+    rt.setOutput(session, 1, malformed);
+  };
+  const result = await controller.executeRequest(baseParams(root));
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 'invalid_report');
+  assert.equal(result.classification, 'report_validation');
+  assert.equal(result.reason, 'missing_end_marker');
+  assert.equal(result.requestId, 'req-1');
+  assert.equal(result.role, 'auditor');
+  assert.equal(result.snapshotId, 'snap-1');
+  assert.equal(result.sessionId, 'sess-1');
+  assert.equal(result.closed, true);
+  const saved = persistence.snapshot().requests['req-1'];
+  assert.equal(saved.phase, 'failed');
+  assert.equal(saved.adopted, false);
+  assert.equal(saved.closed, true);
+  assert.equal(saved.lastOutcome.reason, 'missing_end_marker');
+  assert.deepEqual(runtime.closed, ['sess-1']);
+  assert.equal(runtime.sessions.has('sess-1'), false);
+
+  const outputCalls = callsOf(runtime, 'output').length;
+  const cached = await controller.executeRequest(baseParams(root));
+  assert.equal(cached.ok, false);
+  assert.equal(cached.reused, true);
+  assert.equal(cached.status, 'invalid_report');
+  assert.equal(cached.reason, 'missing_end_marker');
+  assert.equal(cached.requestId, 'req-1');
+  assert.equal(cached.role, 'auditor');
+  assert.equal(cached.snapshotId, 'snap-1');
+  assert.equal(cached.sessionId, 'sess-1');
+  assert.equal(cached.closed, true);
+  assert.equal(callsOf(runtime, 'output').length, outputCalls);
+  assert.equal(callsOf(runtime, 'create').length, 1);
+});
+
+test('prepared CAS miss retries and does not clobber concurrent report_ready state', async (t) => {
+  const scenario = createScenario(t);
+  const { root, runtime, persistence, controller } = scenario;
+  const report = makeReport({ requestId: 'req-1', snapshotId: 'snap-1', summary: '并发报告' });
+  runtime.addSession('sess-concurrent', {
+    owner: 'bridge:req-1',
+    model: 'astra-config-model:low',
+    cwd: root,
+  });
+  const originalUpdate = persistence.update.bind(persistence);
+  let interleaved = false;
+  persistence.update = (mutator) => {
+    const snapshot = persistence.snapshot();
+    if (!interleaved && snapshot.requests['req-1']) {
+      interleaved = true;
+      originalUpdate((state) => {
+        const rec = state.requests['req-1'];
+        rec.phase = 'report_ready';
+        rec.sessionId = 'sess-concurrent';
+        rec.owned = true;
+        rec.reportRaw = report;
+        rec.reportMeta = {
+          sessionId: 'sess-concurrent',
+          turn: 1,
+          source: 'pi_turn_transcript',
+          totalBytes: Buffer.byteLength(report),
+          pages: 1,
+        };
+        rec.updatedAt = runtime.now;
+      });
+    }
+    return originalUpdate(mutator);
+  };
+  const result = await controller.executeRequest(baseParams(root));
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.status, 'adopted');
+  assert.equal(result.adopted, true);
+  assert.equal(result.report.raw, report);
+  assert.equal(result.sessionId, 'sess-concurrent');
+  assert.equal(result.closed, true);
+  const saved = persistence.snapshot().requests['req-1'];
+  assert.equal(saved.phase, 'adopted');
+  assert.equal(saved.adopted, true);
+  assert.equal(saved.lastOutcome, null);
+  assert.deepEqual(runtime.closed, ['sess-concurrent']);
+});
+
+test('adoptReport CAS miss retries against latest report instead of reporting adopted and closing', async (t) => {
+  const scenario = createScenario(t);
+  const { root, runtime, persistence, controller } = scenario;
+  const reportA = makeReport({ requestId: 'req-1', snapshotId: 'snap-1', summary: '旧报告' });
+  const reportB = makeReport({ requestId: 'req-1', snapshotId: 'snap-1', summary: '新报告' });
+  runtime.onCreate = (session, _options, rt) => {
+    rt.setOutput(session, 1, reportA);
+  };
+  const originalUpdate = persistence.update.bind(persistence);
+  let interleaved = false;
+  persistence.update = (mutator) => {
+    const snapshot = persistence.snapshot();
+    const rec = snapshot.requests['req-1'];
+    if (
+      !interleaved &&
+      rec &&
+      rec.phase === 'report_ready' &&
+      !rec.adopted &&
+      rec.reportRaw === reportA
+    ) {
+      interleaved = true;
+      originalUpdate((state) => {
+        state.requests['req-1'].reportRaw = reportB;
+        state.requests['req-1'].updatedAt = runtime.now;
+      });
+    }
+    return originalUpdate(mutator);
+  };
+  const result = await controller.executeRequest(baseParams(root));
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.status, 'adopted');
+  assert.equal(result.adopted, true);
+  assert.equal(result.reused, false);
+  assert.ok(result.report);
+  assert.equal(result.report.raw, reportB);
+  assert.equal(result.report.parsed.summary, '新报告');
+  assert.equal(result.closed, true);
+  const saved = persistence.snapshot().requests['req-1'];
+  assert.equal(saved.adopted, true);
+  assert.equal(saved.phase, 'adopted');
+  assert.equal(saved.report.raw, reportB);
+  assert.deepEqual(runtime.closed, ['sess-1']);
+});
+
+test('cached terminal failure retry preserves request identity fields', async (t) => {
+  // Early return after prepare sees the persisted terminal failure.
+  const scenario = createScenario(t, {
+    autoAck: false,
+    limits: { readyTimeoutMs: 30, readyPollMs: 5 },
+  });
+  const { root, runtime, controller } = scenario;
+  const first = await controller.executeRequest(baseParams(root));
+  assert.equal(first.ok, false);
+  assert.equal(first.status, 'incomplete');
+  assert.equal(first.reason, 'ready_ack_timeout');
+  assert.equal(first.requestId, 'req-1');
+  assert.equal(first.role, 'auditor');
+  assert.equal(first.snapshotId, 'snap-1');
+  assert.equal(first.sessionId, 'sess-1');
+  assert.equal(first.closed, true);
+  const cached = await controller.executeRequest(baseParams(root));
+  assert.equal(cached.ok, false);
+  assert.equal(cached.reused, true);
+  assert.equal(cached.status, first.status);
+  assert.equal(cached.reason, first.reason);
+  assert.equal(cached.requestId, 'req-1');
+  assert.equal(cached.role, 'auditor');
+  assert.equal(cached.snapshotId, 'snap-1');
+  assert.equal(cached.sessionId, 'sess-1');
+  assert.equal(cached.closed, true);
+  assert.equal(callsOf(runtime, 'create').length, 1);
+
+  // Early return inside the loop sees a concurrent terminal failure after prepare.
+  const secondScenario = createScenario(t);
+  const secondRuntime = secondScenario.runtime;
+  const secondPersistence = secondScenario.persistence;
+  const secondController = secondScenario.controller;
+  secondRuntime.observe = (method, _args, rt) => {
+    if (method === '--version') {
+      secondPersistence.update((state) => {
+        const rec = state.requests['req-1'];
+        rec.phase = 'failed';
+        rec.sessionId = 'sess-concurrent';
+        rec.lastOutcome = {
+          ok: false,
+          status: 'incomplete',
+          classification: 'communication_error',
+          reason: 'concurrent_failure',
+          codeRejection: false,
+          noBenefit: false,
+        };
+        rec.updatedAt = rt.now;
+      });
+    }
+  };
+  const second = await secondController.executeRequest(baseParams(secondScenario.root));
+  assert.equal(second.ok, false);
+  assert.equal(second.reused, true);
+  assert.equal(second.reason, 'concurrent_failure');
+  assert.equal(second.requestId, 'req-1');
+  assert.equal(second.role, 'auditor');
+  assert.equal(second.snapshotId, 'snap-1');
+  assert.equal(second.sessionId, 'sess-concurrent');
+  assert.equal(second.closed, false);
+  assert.equal(callsOf(secondRuntime, 'create').length, 0);
+
+  // Cached close failure reason is retained across retries.
+  const closeScenario = createScenario(t, {
+    autoAck: false,
+    limits: { readyTimeoutMs: 30, readyPollMs: 5 },
+  });
+  closeScenario.runtime.handlers.show = async ({ options, runtime: rt }) => {
+    const state = rt.sessionState(options['--session']);
+    return rt.raw(rt.ok({ type: 'session', value: { ...state, owner: 'different-owner' } }));
+  };
+  const closeFirst = await closeScenario.controller.executeRequest(baseParams(closeScenario.root));
+  assert.equal(closeFirst.ok, false);
+  assert.equal(closeFirst.closeReason, 'owner_mismatch');
+  assert.equal(closeFirst.closed, false);
+  const closeCached = await closeScenario.controller.executeRequest(baseParams(closeScenario.root));
+  assert.equal(closeCached.reused, true);
+  assert.equal(closeCached.requestId, 'req-1');
+  assert.equal(closeCached.sessionId, 'sess-1');
+  assert.equal(closeCached.closeReason, 'owner_mismatch');
+  assert.equal(closeCached.closed, false);
+});
+
 test('stall uses real progress_revision, ignores terminal redraws, and absolute limit still bounds progress', async (t) => {
   // Terminal redraw: same progress_revision never resets stall timer.
   const stallScenario = createScenario(t, {
