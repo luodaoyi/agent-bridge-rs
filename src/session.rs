@@ -45,8 +45,8 @@ use portable_pty::{MasterPty, PtySize, native_pty_system};
 use crate::{
     protocol::{
         ClientKind, ClientLeaseState, CloseGroupResult, CodexSandboxMode, HookActivity, HookEvent,
-        HookEventKind, MAX_WRITE_BYTES, ReadResult, SessionPhase, SessionState,
-        TerminalStreamEntry, WaitCondition, WaitResult, WebEventsMessage, WorkerKind,
+        HookEventKind, MAX_WRITE_BYTES, ProgressKind, ReadResult, SessionPhase, SessionState,
+        TerminalStreamEntry, WaitCondition, WaitReason, WaitResult, WebEventsMessage, WorkerKind,
         validate_client_session_id, validate_owner, validate_terminal_size,
     },
     worker::{
@@ -218,6 +218,10 @@ struct SessionInner {
     transcript_bytes: usize,
     next_cursor: u64,
     progress_revision: u64,
+    last_progress_kind: Option<ProgressKind>,
+    last_progress_at_ms: Option<u64>,
+    structured_progress_seen: bool,
+    last_normalized_screen: String,
     last_output_at_ms: Option<u64>,
     process_done: bool,
     reader_done: bool,
@@ -235,6 +239,7 @@ struct HookState {
     last_event: Option<HookEventKind>,
     last_event_at_ms: Option<u64>,
     tool_name: Option<String>,
+    active_tools: Vec<(Option<String>, Option<String>)>,
     waiting_reason: Option<String>,
     turn_done: bool,
 }
@@ -346,6 +351,10 @@ impl Session {
                 transcript_bytes: 0,
                 next_cursor: 0,
                 progress_revision: 0,
+                last_progress_kind: None,
+                last_progress_at_ms: None,
+                structured_progress_seen: false,
+                last_normalized_screen: String::new(),
                 last_output_at_ms: None,
                 process_done: false,
                 reader_done: false,
@@ -440,55 +449,7 @@ impl Session {
         }
 
         let now = now_millis();
-        let effect = if inner.hook.turn_done
-            && !matches!(
-                event.kind,
-                HookEventKind::SessionStart
-                    | HookEventKind::UserPromptSubmit
-                    | HookEventKind::Stop
-                    | HookEventKind::StopFailure
-                    | HookEventKind::SessionEnd
-            ) {
-            HookEffect::RecordOnly
-        } else {
-            hook_effect(&event)
-        };
-        match effect {
-            HookEffect::Reset => {
-                inner.hook.activity = HookActivity::Unknown;
-                inner.hook.tool_name = None;
-                inner.hook.waiting_reason = None;
-                inner.hook.turn_done = false;
-            }
-            HookEffect::Working { tool_name } => {
-                inner.hook.activity = HookActivity::Working;
-                inner.hook.tool_name = tool_name;
-                inner.hook.waiting_reason = None;
-                if event.kind == HookEventKind::UserPromptSubmit {
-                    inner.hook.turn_done = false;
-                }
-                set_phase(&mut inner, SessionPhase::Running, now);
-            }
-            HookEffect::Waiting { tool_name, reason } => {
-                inner.hook.activity = HookActivity::Waiting;
-                inner.hook.tool_name = tool_name;
-                inner.hook.waiting_reason = Some(reason);
-                set_phase(&mut inner, SessionPhase::Running, now);
-            }
-            HookEffect::Done => {
-                inner.hook.activity = HookActivity::Done;
-                inner.hook.tool_name = None;
-                inner.hook.waiting_reason = None;
-                inner.hook.turn_done = true;
-                set_phase(&mut inner, SessionPhase::Idle, now);
-            }
-            HookEffect::RecordOnly => {}
-        }
-
-        inner.hook.last_event = Some(event.kind);
-        inner.hook.last_event_at_ms = Some(now);
-        inner.updated_at_ms = now;
-        inner.progress_revision = inner.progress_revision.saturating_add(1);
+        state::apply_hook_event_state(&mut inner, event, now);
         drop(inner);
         self.signal_changed();
         Ok(())
@@ -502,10 +463,36 @@ impl Session {
             .lock()
             .map_err(|_| anyhow::anyhow!("session state lock was poisoned"))?;
         loop {
+            if condition == WaitCondition::Exit && wait_satisfied(&mut inner, condition) {
+                return Ok(inner.wait_result(
+                    condition,
+                    true,
+                    false,
+                    None,
+                    Some(WaitReason::ProcessExited),
+                ));
+            }
+            if condition == WaitCondition::TuiIdle
+                && (phase_is_terminal(inner.phase) || inner.process_done)
+            {
+                return Ok(inner.wait_result(
+                    condition,
+                    false,
+                    false,
+                    None,
+                    Some(WaitReason::ProcessExited),
+                ));
+            }
             if condition == WaitCondition::TuiIdle {
                 let screen = inner.parser.screen().contents();
                 if let Some(reason) = blocked_reason(inner.worker, &screen) {
-                    return Ok(inner.wait_result(condition, false, false, Some(reason)));
+                    return Ok(inner.wait_result(
+                        condition,
+                        false,
+                        false,
+                        Some(reason),
+                        Some(WaitReason::WaitingForInput),
+                    ));
                 }
                 if inner.hook.activity == HookActivity::Waiting {
                     let reason = inner
@@ -513,20 +500,27 @@ impl Session {
                         .waiting_reason
                         .as_deref()
                         .unwrap_or("agent-hook-waiting");
-                    return Ok(inner.wait_result(condition, false, false, Some(reason)));
+                    return Ok(inner.wait_result(
+                        condition,
+                        false,
+                        false,
+                        Some(reason),
+                        Some(WaitReason::WaitingForInput),
+                    ));
                 }
-            }
-            if wait_satisfied(&mut inner, condition) {
-                return Ok(inner.wait_result(condition, true, false, None));
-            }
-            if condition == WaitCondition::TuiIdle
-                && (phase_is_terminal(inner.phase) || inner.process_done)
-            {
-                return Ok(inner.wait_result(condition, false, false, None));
+                if wait_satisfied(&mut inner, condition) {
+                    return Ok(inner.wait_result(
+                        condition,
+                        true,
+                        false,
+                        None,
+                        Some(WaitReason::Completed),
+                    ));
+                }
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                return Ok(inner.wait_result(condition, false, true, None));
+                return Ok(inner.wait_result(condition, false, true, None, None));
             }
             let poll = remaining.min(Duration::from_millis(250));
             let waited = self

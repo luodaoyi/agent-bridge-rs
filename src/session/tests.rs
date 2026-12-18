@@ -216,6 +216,8 @@ fn hook_event(kind: HookEventKind) -> HookEvent {
         message: None,
         notification_type: None,
         level: None,
+        progress_kind: None,
+        tool_call_id: None,
     }
 }
 
@@ -263,6 +265,10 @@ fn test_session_with_revision(phase: SessionPhase, host_revision: Arc<HostRevisi
             transcript_bytes: 0,
             next_cursor: 0,
             progress_revision: 0,
+            last_progress_kind: None,
+            last_progress_at_ms: None,
+            structured_progress_seen: false,
+            last_normalized_screen: String::new(),
             last_output_at_ms: None,
             process_done: terminal,
             reader_done: terminal,
@@ -3467,14 +3473,19 @@ fn progress_revision_advances_on_output_phase_change_and_hook_events() {
     session.append_output(Vec::new());
     assert_eq!(session.state().unwrap().progress_revision, 0);
 
+    // Non-Pi fallback mode advances when meaningful visible terminal content changes,
+    // but ignores pure ANSI cursor/spinner redraws.
     session.append_output(b"hello".to_vec());
+    assert_eq!(session.state().unwrap().progress_revision, 1);
+    session.append_output(b"\x1b[2K\r\xe2\xa0\x8b hello".to_vec());
     assert_eq!(session.state().unwrap().progress_revision, 1);
 
     {
         let mut inner = session.inner.lock().unwrap();
-        state::set_phase(&mut inner, SessionPhase::Idle, 10);
+        assert!(state::set_phase(&mut inner, SessionPhase::Idle, 10));
+        state::record_progress(&mut inner, ProgressKind::TurnCompleted, 10);
         assert_eq!(inner.progress_revision, 2);
-        state::set_phase(&mut inner, SessionPhase::Idle, 11);
+        assert!(!state::set_phase(&mut inner, SessionPhase::Idle, 11));
         assert_eq!(inner.progress_revision, 2);
     }
 
@@ -3486,9 +3497,11 @@ fn progress_revision_advances_on_output_phase_change_and_hook_events() {
             message: None,
             notification_type: None,
             level: None,
+            progress_kind: None,
+            tool_call_id: None,
         })
         .unwrap();
-    assert_eq!(session.state().unwrap().progress_revision, 4);
+    assert_eq!(session.state().unwrap().progress_revision, 3);
 }
 
 #[test]
@@ -3586,4 +3599,555 @@ impl SessionHost {
             .sessions
             .insert(handle.to_owned(), session);
     }
+}
+
+#[test]
+fn pi_redraw_noise_does_not_advance_progress_revision_after_input_or_stop() {
+    let session = test_session(SessionPhase::Running);
+    {
+        let mut inner = session.inner.lock().unwrap();
+        inner.worker = WorkerKind::Pi;
+    }
+    let session = Arc::new(session);
+
+    session
+        .apply_hook_event(hook_event(HookEventKind::UserPromptSubmit))
+        .unwrap();
+    let base_state = session.state().unwrap();
+    assert_eq!(base_state.progress_revision, 1);
+    assert_eq!(
+        base_state.last_progress_kind,
+        Some(ProgressKind::TurnStarted)
+    );
+
+    // Pure spinner, cursor control, title updates, and Preparing tools redraws must NOT advance progress_revision.
+    for frame in [
+        b"\x1b]0;\xe2\xa0\x8b pi\x07\x1b[2K\r\xe2\xa0\x8b Preparing tools...".to_vec(),
+        b"\x1b]0;\xe2\xa0\x99 pi\x07\x1b[2K\r\xe2\xa0\x99 Preparing tools...".to_vec(),
+        b"\x1b[?2026h\x1b[1;1HPreparing tools...\x1b[?2026l".to_vec(),
+    ] {
+        session.append_output(frame);
+    }
+    let after_redraws = session.state().unwrap();
+    assert_eq!(after_redraws.progress_revision, 1);
+    assert!(after_redraws.last_cursor > 0);
+
+    // tool_args_delta advances progress_revision without setting hook.tool_name.
+    session
+        .apply_hook_event(HookEvent {
+            kind: HookEventKind::Progress,
+            progress_kind: Some(ProgressKind::ToolArgsDelta),
+            tool_name: Some("bash".to_owned()),
+            ..hook_event(HookEventKind::Progress)
+        })
+        .unwrap();
+    let after_args = session.state().unwrap();
+    assert_eq!(after_args.progress_revision, 2);
+    assert_eq!(
+        after_args.last_progress_kind,
+        Some(ProgressKind::ToolArgsDelta)
+    );
+    assert_eq!(after_args.tool_name, None);
+
+    // Duplicate UserPromptSubmit or RecordOnly events do not advance progress_revision.
+    session
+        .apply_hook_event(hook_event(HookEventKind::SubagentStart))
+        .unwrap();
+    assert_eq!(session.state().unwrap().progress_revision, 2);
+
+    // Stop transitions to Idle and advances once; post-Stop redraws and late progress events do not advance.
+    session
+        .apply_hook_event(hook_event(HookEventKind::Stop))
+        .unwrap();
+    assert_eq!(session.state().unwrap().progress_revision, 3);
+
+    session.append_output(b"\x1b[2K\rIdle redraw".to_vec());
+    session
+        .apply_hook_event(HookEvent {
+            kind: HookEventKind::Progress,
+            progress_kind: Some(ProgressKind::TextDelta),
+            ..hook_event(HookEventKind::Progress)
+        })
+        .unwrap();
+    session
+        .apply_hook_event(hook_event(HookEventKind::Stop))
+        .unwrap();
+    assert_eq!(session.state().unwrap().progress_revision, 3);
+}
+
+#[test]
+fn fallback_worker_filters_ansi_spinner_redraws_but_tracks_new_text() {
+    let session = test_session(SessionPhase::Running);
+
+    session.append_output(b"Thinking...".to_vec());
+    assert_eq!(session.state().unwrap().progress_revision, 1);
+
+    // Braille spinner + cursor redraw on the same text does not advance.
+    session.append_output(b"\x1b[2K\r\xe2\xa0\x8b Thinking...".to_vec());
+    session.append_output(b"\x1b[2K\r\xe2\xa0\xb8 Thinking...".to_vec());
+    assert_eq!(session.state().unwrap().progress_revision, 1);
+
+    // Actual new visible text advances progress_revision.
+    session.append_output(b"\r\nResult ready.".to_vec());
+    let state = session.state().unwrap();
+    assert_eq!(state.progress_revision, 2);
+    assert_eq!(
+        state.last_progress_kind,
+        Some(ProgressKind::TerminalContent)
+    );
+}
+
+#[test]
+fn long_silent_tool_keeps_session_alive_and_completes_on_post_tool_use_and_stop() {
+    let session = test_session(SessionPhase::Running);
+    {
+        let mut inner = session.inner.lock().unwrap();
+        inner.worker = WorkerKind::Pi;
+    }
+    let session = Arc::new(session);
+
+    session
+        .apply_hook_event(HookEvent {
+            tool_name: Some("bash".to_owned()),
+            ..hook_event(HookEventKind::PreToolUse)
+        })
+        .unwrap();
+
+    let slice = session.wait(WaitCondition::TuiIdle, 10).unwrap();
+    assert!(!slice.satisfied);
+    assert!(slice.timed_out);
+    assert_eq!(slice.tool_name.as_deref(), Some("bash"));
+    assert_eq!(slice.activity, Some(HookActivity::Working));
+    assert_eq!(slice.phase, SessionPhase::Running);
+
+    // Session was NOT killed by wait timeout; subsequent PostToolUse + Stop succeeds.
+    session
+        .apply_hook_event(HookEvent {
+            tool_name: Some("bash".to_owned()),
+            ..hook_event(HookEventKind::PostToolUse)
+        })
+        .unwrap();
+    session
+        .apply_hook_event(hook_event(HookEventKind::Stop))
+        .unwrap();
+
+    let done = session.wait(WaitCondition::TuiIdle, 10).unwrap();
+    assert!(done.satisfied);
+    assert_eq!(done.wait_reason, Some(WaitReason::Completed));
+}
+
+#[test]
+fn blocking_prompt_returns_waiting_for_input_reason() {
+    let session = test_session(SessionPhase::Running);
+    session
+        .apply_hook_event(HookEvent {
+            message: Some("Approve command".to_owned()),
+            ..hook_event(HookEventKind::PermissionRequest)
+        })
+        .unwrap();
+
+    let wait = session.wait(WaitCondition::TuiIdle, 50).unwrap();
+    assert!(!wait.satisfied);
+    assert!(!wait.timed_out);
+    assert!(!wait.stalled);
+    assert_eq!(wait.wait_reason, Some(WaitReason::WaitingForInput));
+    assert_eq!(wait.blocked_reason.as_deref(), Some("Approve command"));
+
+    // Late Progress event while Waiting must NOT clear waiting_reason or overwrite activity.
+    session
+        .apply_hook_event(HookEvent {
+            progress_kind: Some(ProgressKind::TextDelta),
+            ..hook_event(HookEventKind::Progress)
+        })
+        .unwrap();
+    let still_waiting = session.wait(WaitCondition::TuiIdle, 50).unwrap();
+    assert_eq!(still_waiting.wait_reason, Some(WaitReason::WaitingForInput));
+    assert_eq!(
+        still_waiting.blocked_reason.as_deref(),
+        Some("Approve command")
+    );
+
+    // Once process exits, ProcessExited takes precedence over stale Waiting / screen prompt.
+    {
+        let mut inner = session.inner.lock().unwrap();
+        inner.process_done = true;
+        inner.phase = SessionPhase::Exited;
+    }
+    let exited = session.wait(WaitCondition::TuiIdle, 50).unwrap();
+    assert!(!exited.satisfied);
+    assert_eq!(exited.wait_reason, Some(WaitReason::ProcessExited));
+    assert_eq!(exited.blocked_reason, None);
+}
+
+#[test]
+fn quiet_blocking_screen_prompt_without_title_still_reports_waiting_for_input() {
+    let session = test_session(SessionPhase::Running);
+    {
+        let mut inner = session.inner.lock().unwrap();
+        inner.worker = WorkerKind::Codex;
+        inner.title = None;
+    }
+    session.append_output(b"Do you trust the contents of this directory?\r\n".to_vec());
+    {
+        let mut inner = session.inner.lock().unwrap();
+        let stale = now_millis().saturating_sub(QUIET_IDLE_MILLISECONDS + 1_000);
+        inner.last_output_at_ms = Some(stale);
+        inner.updated_at_ms = stale;
+    }
+
+    let wait = session.wait(WaitCondition::TuiIdle, 50).unwrap();
+    assert!(!wait.satisfied);
+    assert!(!wait.timed_out);
+    assert_eq!(wait.wait_reason, Some(WaitReason::WaitingForInput));
+    assert_eq!(
+        wait.blocked_reason.as_deref(),
+        Some("codex-trust-directory")
+    );
+}
+
+#[test]
+fn long_silent_tool_beyond_quiet_idle_window_does_not_auto_complete() {
+    let session = test_session(SessionPhase::Running);
+    {
+        let mut inner = session.inner.lock().unwrap();
+        inner.worker = WorkerKind::Pi;
+        inner.title = None;
+    }
+    session
+        .apply_hook_event(HookEvent {
+            tool_name: Some("bash".to_owned()),
+            ..hook_event(HookEventKind::PreToolUse)
+        })
+        .unwrap();
+    {
+        let mut inner = session.inner.lock().unwrap();
+        let stale = now_millis().saturating_sub(QUIET_IDLE_MILLISECONDS + 1_000);
+        inner.last_output_at_ms = Some(stale);
+        inner.updated_at_ms = stale;
+    }
+
+    let wait = session.wait(WaitCondition::TuiIdle, 30).unwrap();
+    assert!(!wait.satisfied);
+    assert!(wait.timed_out);
+    assert_eq!(wait.phase, SessionPhase::Running);
+    assert_eq!(wait.tool_name.as_deref(), Some("bash"));
+}
+
+#[test]
+fn stop_followed_by_braille_spinner_title_osc_does_not_reactivate_or_advance_progress() {
+    let session = test_session(SessionPhase::Running);
+    {
+        let mut inner = session.inner.lock().unwrap();
+        inner.worker = WorkerKind::Pi;
+    }
+    session
+        .apply_hook_event(hook_event(HookEventKind::UserPromptSubmit))
+        .unwrap();
+    session
+        .apply_hook_event(hook_event(HookEventKind::Stop))
+        .unwrap();
+    let rev_at_stop = session.state().unwrap().progress_revision;
+
+    // Late OSC Braille spinner title and subsequent redraw after Stop must keep Idle and flat progress_revision.
+    session.append_output(b"\x1b]0;\xe2\xa0\x8b pi\x07".to_vec());
+    session.append_output(b"\x1b[2K\rIdle".to_vec());
+
+    let state = session.state().unwrap();
+    assert_eq!(state.phase, SessionPhase::Idle);
+    assert_eq!(state.progress_revision, rev_at_stop);
+}
+
+#[test]
+fn parallel_tools_retain_remaining_tool_name_for_tool_silent_and_wait() {
+    let session = test_session(SessionPhase::Running);
+
+    session
+        .apply_hook_event(HookEvent {
+            tool_name: Some("bash".to_owned()),
+            tool_call_id: Some("call-1".to_owned()),
+            ..hook_event(HookEventKind::PreToolUse)
+        })
+        .unwrap();
+    let rev_after_call1 = session.state().unwrap().progress_revision;
+
+    // Starting a second parallel tool with the same name must still advance progress_revision.
+    session
+        .apply_hook_event(HookEvent {
+            tool_name: Some("bash".to_owned()),
+            tool_call_id: Some("call-3".to_owned()),
+            ..hook_event(HookEventKind::PreToolUse)
+        })
+        .unwrap();
+    assert_eq!(
+        session.state().unwrap().progress_revision,
+        rev_after_call1 + 1
+    );
+
+    // UI prompt end sentinel must resume Working while keeping active bash tools intact.
+    session
+        .apply_hook_event(HookEvent {
+            message: Some("Confirm".to_owned()),
+            ..hook_event(HookEventKind::PermissionRequest)
+        })
+        .unwrap();
+    session
+        .apply_hook_event(HookEvent {
+            tool_call_id: Some("__ui_prompt__".to_owned()),
+            ..hook_event(HookEventKind::PostToolUse)
+        })
+        .unwrap();
+    assert_eq!(session.state().unwrap().tool_name.as_deref(), Some("bash"));
+
+    session
+        .apply_hook_event(HookEvent {
+            tool_name: Some("bash".to_owned()),
+            tool_call_id: Some("call-3".to_owned()),
+            ..hook_event(HookEventKind::PostToolUse)
+        })
+        .unwrap();
+    assert_eq!(session.state().unwrap().tool_name.as_deref(), Some("bash"));
+
+    session
+        .apply_hook_event(HookEvent {
+            tool_name: Some("read".to_owned()),
+            tool_call_id: Some("call-2".to_owned()),
+            ..hook_event(HookEventKind::PreToolUse)
+        })
+        .unwrap();
+    assert_eq!(session.state().unwrap().tool_name.as_deref(), Some("read"));
+
+    // Finishing the parallel short tool (read) must keep the still-running long tool (bash).
+    session
+        .apply_hook_event(HookEvent {
+            tool_name: Some("read".to_owned()),
+            tool_call_id: Some("call-2".to_owned()),
+            ..hook_event(HookEventKind::PostToolUse)
+        })
+        .unwrap();
+    assert_eq!(session.state().unwrap().tool_name.as_deref(), Some("bash"));
+
+    let slice = session.wait(WaitCondition::TuiIdle, 10).unwrap();
+    assert!(slice.timed_out);
+    assert_eq!(slice.tool_name.as_deref(), Some("bash"));
+    assert_eq!(slice.activity, Some(HookActivity::Working));
+
+    // Finishing the remaining tool clears tool_name.
+    session
+        .apply_hook_event(HookEvent {
+            tool_name: Some("bash".to_owned()),
+            tool_call_id: Some("call-1".to_owned()),
+            ..hook_event(HookEventKind::PostToolUse)
+        })
+        .unwrap();
+    assert_eq!(session.state().unwrap().tool_name, None);
+}
+
+#[test]
+fn parallel_tool_finish_during_ui_waiting_preserves_waiting_for_input() {
+    let session = test_session(SessionPhase::Running);
+
+    session
+        .apply_hook_event(HookEvent {
+            tool_name: Some("bash".to_owned()),
+            tool_call_id: Some("call-1".to_owned()),
+            ..hook_event(HookEventKind::PreToolUse)
+        })
+        .unwrap();
+    session
+        .apply_hook_event(HookEvent {
+            tool_name: Some("read".to_owned()),
+            tool_call_id: Some("call-2".to_owned()),
+            ..hook_event(HookEventKind::PreToolUse)
+        })
+        .unwrap();
+    session
+        .apply_hook_event(HookEvent {
+            message: Some("ui_prompt:confirm".to_owned()),
+            ..hook_event(HookEventKind::PermissionRequest)
+        })
+        .unwrap();
+
+    // Finishing an unrelated parallel tool while UI prompt is open must keep Waiting.
+    session
+        .apply_hook_event(HookEvent {
+            tool_name: Some("read".to_owned()),
+            tool_call_id: Some("call-2".to_owned()),
+            ..hook_event(HookEventKind::PostToolUse)
+        })
+        .unwrap();
+
+    let still_waiting = session.wait(WaitCondition::TuiIdle, 20).unwrap();
+    assert_eq!(still_waiting.wait_reason, Some(WaitReason::WaitingForInput));
+    assert_eq!(
+        still_waiting.blocked_reason.as_deref(),
+        Some("ui_prompt:confirm")
+    );
+    assert_eq!(still_waiting.tool_name.as_deref(), Some("bash"));
+
+    // Only __ui_prompt__ resumes Working and preserves active bash.
+    session
+        .apply_hook_event(HookEvent {
+            tool_call_id: Some("__ui_prompt__".to_owned()),
+            ..hook_event(HookEventKind::PostToolUse)
+        })
+        .unwrap();
+    let resumed = session.state().unwrap();
+    assert_eq!(resumed.activity, HookActivity::Working);
+    assert_eq!(resumed.tool_name.as_deref(), Some("bash"));
+}
+
+#[test]
+fn simulated_pty_preparing_tools_redraw_triggers_stall_while_raw_read_remains_intact() {
+    let session = test_session(SessionPhase::Running);
+    {
+        let mut inner = session.inner.lock().unwrap();
+        inner.worker = WorkerKind::Pi;
+    }
+    let session = Arc::new(session);
+
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(PtySize {
+            cols: INITIAL_COLS,
+            rows: INITIAL_ROWS,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .unwrap();
+    let reader = pair.master.try_clone_reader().unwrap();
+    let mut pty_writer = pair.master.take_writer().unwrap();
+    let mut command = portable_pty::CommandBuilder::new("node");
+    command.args([
+        "-e",
+        "process.stdout.write('Preparing tools...\\n'); let i = 0; const frames = ['⠋','⠙','⠹','⠸']; const t = setInterval(() => { process.stdout.write('\\x1b[2K\\r' + frames[i++ % 4] + ' Preparing tools...'); }, 40); setTimeout(() => { clearInterval(t); process.exit(0); }, 4000);",
+    ]);
+    let mut child = pair.slave.spawn_command(command).unwrap();
+    drop(pair.slave);
+
+    let session_reader = Arc::clone(&session);
+    let reader_handle = thread::spawn(move || {
+        let mut reader = reader;
+        let mut buf = [0_u8; 4096];
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    let chunk = &buf[..n];
+                    if chunk.windows(4).any(|w| w == b"\x1b[6n") {
+                        let _ = pty_writer.write_all(b"\x1b[1;1R");
+                        let _ = pty_writer.flush();
+                    }
+                    session_reader.append_output(chunk.to_vec());
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    session
+        .apply_hook_event(hook_event(HookEventKind::UserPromptSubmit))
+        .unwrap();
+    let initial_rev = session.state().unwrap().progress_revision;
+
+    // Wait up to 3s for PTY spinner redraws to arrive and verify progress_revision stays flat.
+    let deadline = Instant::now() + Duration::from_millis(3_000);
+    while Instant::now() < deadline
+        && (!session
+            .state()
+            .unwrap()
+            .screen
+            .as_deref()
+            .unwrap_or("")
+            .contains("Preparing tools...")
+            || session.state().unwrap().last_cursor < 40)
+    {
+        thread::sleep(Duration::from_millis(20));
+    }
+    let before_wait = session.state().unwrap();
+    assert!(
+        before_wait.last_cursor >= 20,
+        "expected PTY redraw bytes to arrive, got {}",
+        before_wait.last_cursor
+    );
+    assert_eq!(before_wait.progress_revision, initial_rev);
+
+    // Run client wait loop with 150ms stall threshold while PTY keeps redrawing.
+    let mut wait_slices = 0_usize;
+    let start_rev = before_wait.progress_revision;
+    let mut last_progress_at = Instant::now();
+    loop {
+        let res = session.wait(WaitCondition::TuiIdle, 60).unwrap();
+        wait_slices += 1;
+        if res.progress_revision > start_rev {
+            last_progress_at = Instant::now();
+        }
+        if last_progress_at.elapsed() >= Duration::from_millis(180) {
+            assert!(res.timed_out);
+            assert!(!res.satisfied);
+            break;
+        }
+    }
+    assert!(wait_slices >= 2);
+
+    // Raw PTY bytes remain fully readable via Session::read and rendered screen shows Preparing tools...
+    let raw = session.read(0, 65_536, 0).unwrap();
+    let decoded = BASE64.decode(&raw.data_base64).unwrap();
+    assert!(!decoded.is_empty());
+    assert_eq!(raw.next_cursor, decoded.len() as u64);
+    assert!(
+        session
+            .state()
+            .unwrap()
+            .screen
+            .as_deref()
+            .unwrap_or("")
+            .contains("Preparing tools...")
+    );
+
+    let _ = child.kill();
+    drop(pair.master);
+    let _ = reader_handle.join();
+}
+
+#[test]
+fn lease_stays_connected_during_stalled_wait_slices_without_progress() {
+    let host = SessionHost::new(OrphanPolicy {
+        lease_ms: 120_000,
+        grace_ms: 600_000,
+    });
+    let lease = Arc::new(AtomicU64::new(now_millis().saturating_sub(110_000)));
+    let session = test_session(SessionPhase::Running);
+    {
+        let mut inner = session.inner.lock().unwrap();
+        inner.worker = WorkerKind::Pi;
+        inner.client_kind = Some(ClientKind::Agy);
+        inner.client_session_id = Some("agy:conv-lease".to_owned());
+        inner.client_lease = Some(Arc::clone(&lease));
+        inner.orphan_policy = OrphanPolicy {
+            lease_ms: 120_000,
+            grace_ms: 600_000,
+        };
+    }
+    let session = Arc::new(session);
+    {
+        let mut registry = host.registry.lock().unwrap();
+        registry
+            .clients
+            .insert("agy:conv-lease".to_owned(), Arc::clone(&lease));
+        registry
+            .sessions
+            .insert("gbt-lease".to_owned(), Arc::clone(&session));
+    }
+
+    // Redraw noise does not advance progress_revision, but wait slices still renew the client lease.
+    session.append_output(b"\x1b[2K\r\xe2\xa0\x8b Preparing tools...".to_vec());
+    assert_eq!(session.state().unwrap().progress_revision, 0);
+
+    host.touch_client("agy:conv-lease").unwrap();
+    let slice = host.wait("gbt-lease", WaitCondition::TuiIdle, 10).unwrap();
+    assert!(slice.timed_out);
+    assert_eq!(
+        session.state().unwrap().client_state,
+        ClientLeaseState::Connected
+    );
 }

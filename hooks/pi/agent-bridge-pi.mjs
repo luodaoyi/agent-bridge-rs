@@ -52,15 +52,112 @@ function nextTurnNumber(turnsDir) {
   return maxTurn + 1;
 }
 
-export default function agentBridgePiExtension(pi) {
-  const bridgeBin = (process.env.AGENT_BRIDGE_BIN || '').trim();
-  const sessionId = (process.env.AGENT_BRIDGE_SESSION_ID || '').trim();
-  const turnsDir = (process.env.AGENT_BRIDGE_TURNS_DIR || '').trim();
+const PROGRESS_THROTTLE_MS = 1000;
+
+function hashText(text) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16);
+}
+
+function hasMeaningfulValue(value) {
+  if (value == null) {
+    return false;
+  }
+  if (typeof value === 'string') {
+    return value.length > 0;
+  }
+  if (Array.isArray(value)) {
+    return value.some(hasMeaningfulValue);
+  }
+  if (typeof value === 'object') {
+    return Object.values(value).some(hasMeaningfulValue);
+  }
+  return true;
+}
+
+function partialResultSignature(partialResult) {
+  if (!hasMeaningfulValue(partialResult)) {
+    return null;
+  }
+  if (typeof partialResult === 'string') {
+    return `str:${partialResult.length}:${hashText(partialResult)}`;
+  }
+  if (Array.isArray(partialResult)) {
+    try {
+      const serialized = JSON.stringify(partialResult);
+      return `arr:${partialResult.length}:${hashText(serialized)}`;
+    } catch {
+      return `arr:${partialResult.length}`;
+    }
+  }
+  if (typeof partialResult === 'object') {
+    try {
+      const serialized = JSON.stringify(partialResult);
+      return serialized && serialized.length > 2
+        ? `obj:${serialized.length}:${hashText(serialized)}`
+        : null;
+    } catch {
+      return 'obj:nonempty';
+    }
+  }
+  const str = String(partialResult);
+  return `val:${str.length}:${hashText(str)}`;
+}
+
+function classifyAssistantMessageUpdate(event) {
+  const ame = event?.assistantMessageEvent;
+  if (!ame || typeof ame !== 'object') {
+    return null;
+  }
+  switch (ame.type) {
+    case 'text_delta':
+      return typeof ame.delta === 'string' && ame.delta.length > 0
+        ? { progressKind: 'text_delta' }
+        : null;
+    case 'thinking_delta':
+      return typeof ame.delta === 'string' && ame.delta.length > 0
+        ? { progressKind: 'thinking_delta' }
+        : null;
+    case 'toolcall_start':
+    case 'toolcall_end': {
+      const toolName =
+        typeof ame.toolName === 'string' && ame.toolName.length > 0
+          ? ame.toolName
+          : undefined;
+      return toolName
+        ? { progressKind: 'tool_args_delta', toolName }
+        : { progressKind: 'tool_args_delta' };
+    }
+    case 'toolcall_delta':
+      return typeof ame.delta === 'string' && ame.delta.length > 0
+        ? { progressKind: 'tool_args_delta' }
+        : null;
+    default:
+      return null;
+  }
+}
+
+export function createAgentBridgePiExtension(pi, deps = {}) {
+  const bridgeBin = (deps.bridgeBin ?? process.env.AGENT_BRIDGE_BIN ?? '').trim();
+  const sessionId = (deps.sessionId ?? process.env.AGENT_BRIDGE_SESSION_ID ?? '').trim();
+  const turnsDir = (deps.turnsDir ?? process.env.AGENT_BRIDGE_TURNS_DIR ?? '').trim();
+  const nowMs = deps.nowMs ?? (() => Date.now());
+  const cwd = deps.cwd ?? (() => process.cwd());
   if (!bridgeBin || !sessionId) {
     return;
   }
 
   let pendingText = '';
+  let lastProgressKind = null;
+  let lastProgressTool = null;
+  let lastProgressAt = -PROGRESS_THROTTLE_MS;
+  let lastTurnIndex = null;
+  const activeToolCallIds = new Set();
+  const lastToolSignatures = new Map();
 
   const flushTurnOutput = () => {
     if (!turnsDir || pendingText.length === 0) {
@@ -80,32 +177,89 @@ export default function agentBridgePiExtension(pi) {
     }
   };
 
+  const emitPayload =
+    deps.emitPayload ??
+    ((payloadObj) => {
+      try {
+        const payload = JSON.stringify(payloadObj);
+        const child = spawn(bridgeBin, ['__hook', '--worker', 'pi'], {
+          stdio: ['pipe', 'ignore', 'ignore'],
+          windowsHide: true,
+          detached: true,
+        });
+        child.on('error', () => {});
+        child.stdin.on('error', () => {});
+        child.stdin.end(payload);
+        child.unref();
+      } catch {
+        // Strictly fail-open: never disrupt the Pi worker session.
+      }
+    });
+
   const emit = (hookEventName, extra = {}) => {
-    try {
-      const payload = JSON.stringify({
-        hook_event_name: hookEventName,
-        session_id: sessionId,
-        cwd: process.cwd(),
-        ...extra,
-      });
-      const child = spawn(bridgeBin, ['__hook', '--worker', 'pi'], {
-        stdio: ['pipe', 'ignore', 'ignore'],
-        windowsHide: true,
-        detached: true,
-      });
-      child.on('error', () => {});
-      child.stdin.on('error', () => {});
-      child.stdin.end(payload);
-      child.unref();
-    } catch {
-      // Strictly fail-open: never disrupt the Pi worker session.
+    emitPayload({
+      hook_event_name: hookEventName,
+      session_id: sessionId,
+      cwd: cwd(),
+      ...extra,
+    });
+  };
+
+  const resetProgressThrottle = (clearTools = false) => {
+    lastProgressKind = null;
+    lastProgressTool = null;
+    lastProgressAt = -PROGRESS_THROTTLE_MS;
+    if (clearTools) {
+      lastTurnIndex = null;
+      activeToolCallIds.clear();
+      lastToolSignatures.clear();
     }
   };
 
-  pi.on('session_start', () => emit('SessionStart'));
-  pi.on('input', () => emit('UserPromptSubmit'));
+  const emitProgress = (progressKind, toolName, immediate = false) => {
+    const now = nowMs();
+    const normalizedTool = toolName ?? null;
+    const changed = progressKind !== lastProgressKind || normalizedTool !== lastProgressTool;
+    if (!immediate && !changed && now - lastProgressAt < PROGRESS_THROTTLE_MS) {
+      return;
+    }
+    lastProgressKind = progressKind;
+    lastProgressTool = normalizedTool;
+    lastProgressAt = now;
+    const extra = { progress_kind: progressKind };
+    if (normalizedTool) {
+      extra.tool_name = normalizedTool;
+    }
+    emit('Progress', extra);
+  };
+
+  pi.on('session_start', () => {
+    resetProgressThrottle(true);
+    emit('SessionStart');
+  });
+  pi.on('input', () => {
+    resetProgressThrottle(true);
+    emit('UserPromptSubmit');
+  });
   pi.on('agent_start', () => {
     pendingText = '';
+    resetProgressThrottle(true);
+  });
+  pi.on('turn_start', (event) => {
+    if (typeof event?.turnIndex === 'number') {
+      if (event.turnIndex === lastTurnIndex) {
+        return;
+      }
+      lastTurnIndex = event.turnIndex;
+    }
+    emitProgress('turn_started', undefined, true);
+  });
+  pi.on('message_update', (event) => {
+    const classified = classifyAssistantMessageUpdate(event);
+    if (!classified) {
+      return;
+    }
+    emitProgress(classified.progressKind, classified.toolName);
   });
   pi.on('turn_end', (event) => {
     const text = extractAssistantText(event?.message);
@@ -116,19 +270,59 @@ export default function agentBridgePiExtension(pi) {
   pi.on('agent_end', (event) => {
     pendingText = extractLatestAssistantText(event?.messages);
   });
-  pi.on('tool_execution_start', (event) =>
-    emit('PreToolUse', event?.toolName ? { tool_name: event.toolName } : {})
-  );
-  pi.on('tool_execution_end', (event) =>
-    emit('PostToolUse', event?.toolName ? { tool_name: event.toolName } : {})
-  );
-  pi.on('ui_prompt_start', (event) =>
+  pi.on('tool_execution_start', (event) => {
+    resetProgressThrottle();
+    const extra = {};
+    if (event?.toolName) {
+      extra.tool_name = event.toolName;
+    }
+    if (event?.toolCallId) {
+      extra.tool_call_id = event.toolCallId;
+      activeToolCallIds.add(event.toolCallId);
+      lastToolSignatures.delete(event.toolCallId);
+    }
+    emit('PreToolUse', extra);
+  });
+  pi.on('tool_execution_update', (event) => {
+    if (event?.toolCallId && !activeToolCallIds.has(event.toolCallId)) {
+      return;
+    }
+    const sig = partialResultSignature(event?.partialResult);
+    if (!sig) {
+      return;
+    }
+    const key = event?.toolCallId || event?.toolName || '__default__';
+    if (lastToolSignatures.get(key) === sig) {
+      return;
+    }
+    lastToolSignatures.set(key, sig);
+    emitProgress('tool_output', event?.toolName || undefined);
+  });
+  pi.on('tool_execution_end', (event) => {
+    resetProgressThrottle();
+    const extra = {};
+    if (event?.toolName) {
+      extra.tool_name = event.toolName;
+    }
+    if (event?.toolCallId) {
+      extra.tool_call_id = event.toolCallId;
+      activeToolCallIds.delete(event.toolCallId);
+      lastToolSignatures.delete(event.toolCallId);
+    }
+    emit('PostToolUse', extra);
+  });
+  pi.on('ui_prompt_start', (event) => {
+    resetProgressThrottle();
     emit('PermissionRequest', {
-      message: event?.title || event?.message || 'ui_prompt',
-    })
-  );
-  pi.on('ui_prompt_end', () => emit('PostToolUse'));
+      message: event?.kind ? `ui_prompt:${event.kind}` : 'ui_prompt',
+    });
+  });
+  pi.on('ui_prompt_end', () => {
+    resetProgressThrottle();
+    emit('PostToolUse', { tool_call_id: '__ui_prompt__' });
+  });
   pi.on('agent_settled', (event) => {
+    resetProgressThrottle(true);
     if (event?.aborted) {
       pendingText = '';
     } else {
@@ -138,5 +332,12 @@ export default function agentBridgePiExtension(pi) {
   });
   pi.on('session_before_compact', () => emit('PreCompact'));
   pi.on('session_compact', () => emit('PostCompact'));
-  pi.on('session_shutdown', () => emit('SessionEnd'));
+  pi.on('session_shutdown', () => {
+    resetProgressThrottle(true);
+    emit('SessionEnd');
+  });
+}
+
+export default function agentBridgePiExtension(pi) {
+  createAgentBridgePiExtension(pi);
 }

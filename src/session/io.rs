@@ -197,15 +197,15 @@ impl Session {
             Ok(()) => {
                 let now = now_millis();
                 if starts_turn {
-                    let prev_rev = inner.progress_revision;
                     set_phase(&mut inner, SessionPhase::Running, now);
-                    if inner.progress_revision == prev_rev {
-                        inner.progress_revision = inner.progress_revision.saturating_add(1);
-                    }
                     inner.hook.activity = HookActivity::Working;
                     inner.hook.tool_name = None;
+                    inner.hook.active_tools.clear();
                     inner.hook.waiting_reason = None;
                     inner.hook.turn_done = false;
+                    inner.last_normalized_screen =
+                        normalize_screen_content(&inner.parser.screen().contents());
+                    record_progress(&mut inner, ProgressKind::TurnStarted, now);
                 }
                 inner.updated_at_ms = now;
                 drop(writer_guard);
@@ -289,9 +289,25 @@ impl Session {
             inner.error.is_some(),
             self.shutdown.load(Ordering::Acquire),
         );
-        set_phase(&mut inner, phase, now);
-        if !data.is_empty() {
-            inner.progress_revision = inner.progress_revision.saturating_add(1);
+        let phase_changed = set_phase(&mut inner, phase, now);
+        if phase_changed {
+            let kind = if phase == SessionPhase::Idle {
+                ProgressKind::TurnCompleted
+            } else {
+                ProgressKind::PhaseChanged
+            };
+            record_progress(&mut inner, kind, now);
+        } else if !data.is_empty()
+            && inner.worker != WorkerKind::Pi
+            && !inner.structured_progress_seen
+            && inner.phase == SessionPhase::Running
+            && !inner.hook.turn_done
+        {
+            let normalized = normalize_screen_content(&inner.parser.screen().contents());
+            if !normalized.is_empty() && normalized != inner.last_normalized_screen {
+                inner.last_normalized_screen = normalized;
+                record_progress(&mut inner, ProgressKind::TerminalContent, now);
+            }
         }
         inner.last_output_at_ms = Some(now);
         inner.updated_at_ms = now;

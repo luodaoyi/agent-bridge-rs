@@ -479,6 +479,8 @@ fn mock_session_state(progress_revision: u64) -> crate::protocol::SessionState {
         screen_ansi_base64: String::new(),
         last_cursor: 0,
         progress_revision,
+        last_progress_kind: None,
+        last_progress_at_ms: None,
         last_output_at_ms: None,
         created_at_ms: 1,
         updated_at_ms: 1,
@@ -531,6 +533,11 @@ fn execute_wait_fires_stall_timeout_when_progress_revision_does_not_advance() {
                         phase: crate::protocol::SessionPhase::Running,
                         exit_code: None,
                         blocked_reason: None,
+                        wait_reason: None,
+                        last_progress_kind: None,
+                        since_last_progress_ms: None,
+                        tool_name: None,
+                        activity: None,
                     }),
                 ))
             }
@@ -593,6 +600,11 @@ fn execute_wait_resets_stall_clock_when_progress_revision_advances() {
                             phase: crate::protocol::SessionPhase::Running,
                             exit_code: None,
                             blocked_reason: None,
+                            wait_reason: None,
+                            last_progress_kind: None,
+                            since_last_progress_ms: None,
+                            tool_name: None,
+                            activity: None,
                         }),
                     ))
                 } else {
@@ -609,6 +621,11 @@ fn execute_wait_resets_stall_clock_when_progress_revision_advances() {
                             phase: crate::protocol::SessionPhase::Idle,
                             exit_code: None,
                             blocked_reason: None,
+                            wait_reason: Some(crate::protocol::WaitReason::Completed),
+                            last_progress_kind: Some(crate::protocol::ProgressKind::TurnCompleted),
+                            since_last_progress_ms: Some(0),
+                            tool_name: None,
+                            activity: Some(crate::protocol::HookActivity::Done),
                         }),
                     ))
                 }
@@ -677,6 +694,11 @@ fn execute_wait_no_timeout_continues_beyond_default_stall_limit() {
                         },
                         exit_code: if done { Some(0) } else { None },
                         blocked_reason: None,
+                        wait_reason: done.then_some(crate::protocol::WaitReason::ProcessExited),
+                        last_progress_kind: None,
+                        since_last_progress_ms: None,
+                        tool_name: None,
+                        activity: None,
                     }),
                 ))
             }
@@ -829,6 +851,11 @@ fn execute_wait_fires_wall_timeout_even_when_progress_revision_advances() {
                         phase: crate::protocol::SessionPhase::Running,
                         exit_code: None,
                         blocked_reason: None,
+                        wait_reason: None,
+                        last_progress_kind: None,
+                        since_last_progress_ms: None,
+                        tool_name: None,
+                        activity: None,
                     }),
                 ))
             }
@@ -914,6 +941,11 @@ fn execute_wait_returns_immediately_on_non_timeout_early_server_result() {
                         phase: crate::protocol::SessionPhase::Stopped,
                         exit_code: None,
                         blocked_reason: None,
+                        wait_reason: Some(crate::protocol::WaitReason::ProcessExited),
+                        last_progress_kind: None,
+                        since_last_progress_ms: None,
+                        tool_name: None,
+                        activity: None,
                     }),
                 ))
             }
@@ -1129,5 +1161,166 @@ fn output_export_assembles_multipage_utf8_report_with_compact_stdout_summary() {
     assert!(written.ends_with("END-TURN-2\n"));
     for i in 1..=700 {
         assert!(written.contains(&format!("[{i}] ")), "missing item {i}");
+    }
+}
+
+#[test]
+fn execute_wait_reports_tool_silent_when_working_tool_stalls_and_keeps_lease_calls_flowing() {
+    use std::cell::{Cell, RefCell};
+    use std::time::{Duration, Instant};
+
+    let base = Instant::now();
+    let clock = Cell::new(base);
+    let wait_calls = Cell::new(0_usize);
+    let mut initial = mock_session_state(3);
+    initial.worker = WorkerKind::Pi;
+    initial.last_progress_kind = Some(crate::protocol::ProgressKind::ToolStarted);
+    initial.tool_name = Some("bash".to_owned());
+    initial.activity = crate::protocol::HookActivity::Working;
+    let initial_cell = RefCell::new(Some(initial));
+
+    let resp = wait::execute_wait_with(
+        "gbt-1",
+        WaitCondition::TuiIdle,
+        WaitTimeoutPolicy::StallMs(5_000),
+        |req, _auto| match req {
+            Request::ServerStatus => Ok(ResponseEnvelope::success(
+                "s",
+                ResponseResult::ServerInfo(mock_server_info("inst-1", 10, 100)),
+            )),
+            Request::Show { .. } => Ok(ResponseEnvelope::success(
+                "sh",
+                ResponseResult::Session(Box::new(initial_cell.borrow_mut().take().unwrap())),
+            )),
+            Request::Wait { timeout_ms, .. } => {
+                assert_eq!(timeout_ms, Some(5_000));
+                wait_calls.set(wait_calls.get() + 1);
+                clock.set(clock.get() + Duration::from_millis(5_000));
+                Ok(ResponseEnvelope::success(
+                    "w",
+                    ResponseResult::Wait(crate::protocol::WaitResult {
+                        session: "gbt-1".to_owned(),
+                        condition: WaitCondition::TuiIdle,
+                        satisfied: false,
+                        timed_out: true,
+                        stalled: false,
+                        progress_revision: 3,
+                        runtime_restarted: None,
+                        phase: crate::protocol::SessionPhase::Running,
+                        exit_code: None,
+                        blocked_reason: None,
+                        wait_reason: None,
+                        last_progress_kind: Some(crate::protocol::ProgressKind::ToolStarted),
+                        since_last_progress_ms: Some(5_000),
+                        tool_name: Some("bash".to_owned()),
+                        activity: Some(crate::protocol::HookActivity::Working),
+                    }),
+                ))
+            }
+            other => panic!("unexpected request: {other:?}"),
+        },
+        || clock.get(),
+    )
+    .unwrap();
+
+    assert_eq!(wait_calls.get(), 1);
+    match resp.result {
+        Some(ResponseResult::Wait(result)) => {
+            assert!(!result.satisfied);
+            assert!(result.timed_out);
+            assert!(result.stalled);
+            assert_eq!(
+                result.wait_reason,
+                Some(crate::protocol::WaitReason::ToolSilent)
+            );
+            assert_eq!(
+                result.last_progress_kind,
+                Some(crate::protocol::ProgressKind::ToolStarted)
+            );
+            assert_eq!(result.tool_name.as_deref(), Some("bash"));
+            assert_eq!(result.since_last_progress_ms, Some(5_000));
+        }
+        other => panic!("unexpected result: {other:?}"),
+    }
+}
+
+#[test]
+fn execute_wait_distinguishes_args_stall_from_tool_silent_and_valid_delta_resets_clock() {
+    use std::cell::{Cell, RefCell};
+    use std::time::{Duration, Instant};
+
+    let base = Instant::now();
+    let clock = Cell::new(base);
+    let slices = Cell::new(0_usize);
+    let mut initial = mock_session_state(2);
+    initial.worker = WorkerKind::Pi;
+    initial.last_progress_kind = Some(crate::protocol::ProgressKind::TurnStarted);
+    initial.tool_name = None;
+    initial.activity = crate::protocol::HookActivity::Working;
+    let initial_cell = RefCell::new(Some(initial));
+
+    let resp = wait::execute_wait_with(
+        "gbt-1",
+        WaitCondition::TuiIdle,
+        WaitTimeoutPolicy::StallMs(5_000),
+        |req, _auto| match req {
+            Request::ServerStatus => Ok(ResponseEnvelope::success(
+                "s",
+                ResponseResult::ServerInfo(mock_server_info("inst-1", 10, 100)),
+            )),
+            Request::Show { .. } => Ok(ResponseEnvelope::success(
+                "sh",
+                ResponseResult::Session(Box::new(initial_cell.borrow_mut().take().unwrap())),
+            )),
+            Request::Wait { .. } => {
+                let n = slices.get() + 1;
+                slices.set(n);
+                clock.set(clock.get() + Duration::from_millis(3_000));
+                // Slice 1 advances via tool_args_delta (tool_name remains None); slices 2-3 stall.
+                let rev = 3;
+                Ok(ResponseEnvelope::success(
+                    "w",
+                    ResponseResult::Wait(crate::protocol::WaitResult {
+                        session: "gbt-1".to_owned(),
+                        condition: WaitCondition::TuiIdle,
+                        satisfied: false,
+                        timed_out: true,
+                        stalled: false,
+                        progress_revision: rev,
+                        runtime_restarted: None,
+                        phase: crate::protocol::SessionPhase::Running,
+                        exit_code: None,
+                        blocked_reason: None,
+                        wait_reason: None,
+                        last_progress_kind: Some(crate::protocol::ProgressKind::ToolArgsDelta),
+                        since_last_progress_ms: Some(0),
+                        tool_name: None,
+                        activity: Some(crate::protocol::HookActivity::Working),
+                    }),
+                ))
+            }
+            other => panic!("unexpected request: {other:?}"),
+        },
+        || clock.get(),
+    )
+    .unwrap();
+
+    assert_eq!(slices.get(), 3);
+    match resp.result {
+        Some(ResponseResult::Wait(result)) => {
+            assert!(result.timed_out);
+            assert!(result.stalled);
+            assert_eq!(
+                result.wait_reason,
+                Some(crate::protocol::WaitReason::Stalled)
+            );
+            assert_eq!(
+                result.last_progress_kind,
+                Some(crate::protocol::ProgressKind::ToolArgsDelta)
+            );
+            assert_eq!(result.tool_name, None);
+            assert_eq!(result.since_last_progress_ms, Some(6_000));
+        }
+        other => panic!("unexpected result: {other:?}"),
     }
 }

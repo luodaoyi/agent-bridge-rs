@@ -30,3 +30,31 @@ pub(crate) struct TurnOutputExportResult {
     pub(crate) head_preview: String,
     pub(crate) tail_preview: String,
 }
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ProgressKind {
+    TurnStarted,
+    TextDelta,
+    ThinkingDelta,
+    ToolArgsDelta,
+    ToolStarted,
+    ToolOutput,
+    ToolFinished,
+    TurnCompleted,
+    WaitingForInput,
+    PhaseChanged,
+    TerminalContent,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum WaitReason {
+    Completed,
+    ProcessExited,
+    WaitingForInput,
+    Stalled,
+    ToolSilent,
+    WallTimeout,
+    RuntimeRestarted,
+}

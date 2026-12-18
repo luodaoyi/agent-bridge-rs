@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Separated terminal output activity (`last_cursor`, `chunks`, `last_output_at_ms`, and client lease renewal) from task progress (`progress_revision`, `last_progress_kind`, `last_progress_at_ms`) so pure ANSI cursor/spinner/title redraws (including `Preparing tools...` animations) no longer reset `wait` stall timers; enhanced the session-scoped Pi `-e` extension (`hooks/pi/agent-bridge-pi.mjs`) to emit throttled, deduplicated, and sanitized `Progress` events (`turn_start`, `message_update`, `tool_execution_update`) and `tool_call_id`-tracked tool lifecycles, classified `WaitResult::wait_reason` (`completed`, `process_exited`, `waiting_for_input`, `stalled`, `tool_silent`, `wall_timeout`, `runtime_restarted`) without killing silent running tools, and added deterministic PTY and binary E2E regression tests in `test/launcher.test.js` and `test/pi-extension.test.mjs` (Issue #88).
+
 ## 0.12.0 - 2026-12-18
 
 - Fixed `read --limit` validation and IPC error propagation: CLI now validates `--limit` (`1..=65536` bytes) upfront, supports subcommand `--help` (including `read --help` and `output --help`), and the server preserves valid `request_id` on `invalid_request` errors instead of returning `"invalid-request"` and triggering `response id mismatch`; `ReadResult` now includes `requested_cursor` and `dropped_bytes` when `truncated` is true.

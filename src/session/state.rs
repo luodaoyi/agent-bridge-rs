@@ -1,11 +1,221 @@
 use super::*;
 
-pub(super) fn set_phase(inner: &mut SessionInner, phase: SessionPhase, now: u64) {
+pub(super) fn apply_hook_event_state(inner: &mut SessionInner, event: HookEvent, now: u64) {
+    inner.structured_progress_seen = true;
+    let effect = if inner.hook.turn_done
+        && !matches!(
+            event.kind,
+            HookEventKind::SessionStart
+                | HookEventKind::UserPromptSubmit
+                | HookEventKind::Stop
+                | HookEventKind::StopFailure
+                | HookEventKind::SessionEnd
+        ) {
+        HookEffect::RecordOnly
+    } else {
+        hook_effect(&event)
+    };
+    let mut progress_to_record: Option<ProgressKind> = None;
+    match effect {
+        HookEffect::Reset => {
+            inner.hook.activity = HookActivity::Unknown;
+            inner.hook.tool_name = None;
+            inner.hook.active_tools.clear();
+            inner.hook.waiting_reason = None;
+            inner.hook.turn_done = false;
+        }
+        HookEffect::Working { tool_name } => {
+            let was_working = inner.hook.activity == HookActivity::Working;
+            let same_event = inner.hook.last_event == Some(event.kind);
+            let prev_tool_name = inner.hook.tool_name.clone();
+            let mut active_tools_changed = false;
+
+            match event.kind {
+                HookEventKind::PreToolUse => {
+                    if let Some(call_id) = event.tool_call_id.as_deref() {
+                        if let Some(existing) = inner
+                            .hook
+                            .active_tools
+                            .iter_mut()
+                            .find(|(id, _)| id.as_deref() == Some(call_id))
+                        {
+                            if existing.1 != tool_name {
+                                existing.1 = tool_name.clone();
+                                active_tools_changed = true;
+                            }
+                        } else {
+                            inner
+                                .hook
+                                .active_tools
+                                .push((Some(call_id.to_owned()), tool_name.clone()));
+                            active_tools_changed = true;
+                        }
+                    } else {
+                        inner.hook.active_tools.push((None, tool_name.clone()));
+                        active_tools_changed = true;
+                    }
+                    inner.hook.tool_name = inner
+                        .hook
+                        .active_tools
+                        .last()
+                        .and_then(|(_, name)| name.clone())
+                        .or(tool_name.clone());
+                }
+                HookEventKind::PostToolUse
+                | HookEventKind::PostToolUseFailure
+                | HookEventKind::PermissionDenied => {
+                    if let Some(call_id) = event.tool_call_id.as_deref() {
+                        if let Some(pos) = inner
+                            .hook
+                            .active_tools
+                            .iter()
+                            .rposition(|(id, _)| id.as_deref() == Some(call_id))
+                        {
+                            inner.hook.active_tools.remove(pos);
+                            active_tools_changed = true;
+                        }
+                    } else if let Some(name) = event.tool_name.as_deref() {
+                        if let Some(pos) = inner
+                            .hook
+                            .active_tools
+                            .iter()
+                            .rposition(|(_, active_name)| active_name.as_deref() == Some(name))
+                        {
+                            inner.hook.active_tools.remove(pos);
+                            active_tools_changed = true;
+                        } else if inner.hook.active_tools.pop().is_some() {
+                            active_tools_changed = true;
+                        }
+                    } else if inner.hook.active_tools.pop().is_some() {
+                        active_tools_changed = true;
+                    }
+                    inner.hook.tool_name = inner
+                        .hook
+                        .active_tools
+                        .last()
+                        .and_then(|(_, name)| name.clone());
+                }
+                _ => {
+                    if event.kind == HookEventKind::UserPromptSubmit {
+                        inner.hook.active_tools.clear();
+                        inner.hook.turn_done = false;
+                    }
+                    inner.hook.tool_name = tool_name;
+                }
+            }
+
+            let is_duplicate = was_working
+                && !active_tools_changed
+                && prev_tool_name == inner.hook.tool_name
+                && same_event
+                && !inner.hook.turn_done
+                && inner.phase == SessionPhase::Running;
+
+            let preserve_waiting = inner.hook.activity == HookActivity::Waiting
+                && matches!(
+                    event.kind,
+                    HookEventKind::PostToolUse
+                        | HookEventKind::PostToolUseFailure
+                        | HookEventKind::PermissionDenied
+                )
+                && event.tool_call_id.as_deref() != Some("__ui_prompt__");
+
+            if !preserve_waiting {
+                inner.hook.activity = HookActivity::Working;
+                inner.hook.waiting_reason = None;
+            }
+            let phase_changed = set_phase(inner, SessionPhase::Running, now);
+            if !preserve_waiting && (!is_duplicate || phase_changed) {
+                progress_to_record = Some(match event.kind {
+                    HookEventKind::UserPromptSubmit => ProgressKind::TurnStarted,
+                    HookEventKind::PreToolUse => ProgressKind::ToolStarted,
+                    HookEventKind::PostToolUse
+                    | HookEventKind::PostToolUseFailure
+                    | HookEventKind::PermissionDenied => ProgressKind::ToolFinished,
+                    _ => ProgressKind::PhaseChanged,
+                });
+            }
+        }
+        HookEffect::Progress { kind } => {
+            if !inner.hook.turn_done
+                && inner.phase != SessionPhase::Idle
+                && inner.hook.activity != HookActivity::Waiting
+            {
+                inner.hook.activity = HookActivity::Working;
+                inner.hook.waiting_reason = None;
+                set_phase(inner, SessionPhase::Running, now);
+                progress_to_record = Some(kind);
+            }
+        }
+        HookEffect::Waiting { tool_name, reason } => {
+            let is_duplicate = inner.hook.activity == HookActivity::Waiting
+                && inner.hook.tool_name == tool_name
+                && inner.hook.waiting_reason.as_deref() == Some(reason.as_str())
+                && inner.phase == SessionPhase::Running;
+            inner.hook.activity = HookActivity::Waiting;
+            inner.hook.tool_name = tool_name;
+            inner.hook.waiting_reason = Some(reason);
+            let phase_changed = set_phase(inner, SessionPhase::Running, now);
+            if !is_duplicate || phase_changed {
+                progress_to_record = Some(ProgressKind::WaitingForInput);
+            }
+        }
+        HookEffect::Done => {
+            let already_done = inner.hook.turn_done && inner.phase == SessionPhase::Idle;
+            inner.hook.activity = HookActivity::Done;
+            inner.hook.tool_name = None;
+            inner.hook.active_tools.clear();
+            inner.hook.waiting_reason = None;
+            inner.hook.turn_done = true;
+            let phase_changed = set_phase(inner, SessionPhase::Idle, now);
+            if !already_done || phase_changed {
+                progress_to_record = Some(ProgressKind::TurnCompleted);
+            }
+        }
+        HookEffect::RecordOnly => {}
+    }
+
+    inner.hook.last_event = Some(event.kind);
+    inner.hook.last_event_at_ms = Some(now);
+    inner.updated_at_ms = now;
+    if let Some(kind) = progress_to_record {
+        record_progress(inner, kind, now);
+    }
+}
+
+pub(super) fn record_progress(inner: &mut SessionInner, kind: ProgressKind, now: u64) {
+    inner.progress_revision = inner.progress_revision.saturating_add(1);
+    inner.last_progress_kind = Some(kind);
+    inner.last_progress_at_ms = Some(now);
+}
+
+pub(super) fn set_phase(inner: &mut SessionInner, phase: SessionPhase, now: u64) -> bool {
     if inner.phase != phase {
         inner.phase = phase;
         inner.phase_changed_at_ms = now;
-        inner.progress_revision = inner.progress_revision.saturating_add(1);
+        true
+    } else {
+        false
     }
+}
+
+/// Normalize a rendered VT100 screen for fallback progress detection when no
+/// structured hook channel is active. Strips Braille spinner frames and
+/// collapses transient whitespace so pure cursor/spinner/redraw frames produce
+/// identical output.
+pub(super) fn normalize_screen_content(screen: &str) -> String {
+    let mut lines = Vec::new();
+    for raw_line in screen.lines() {
+        let cleaned: String = raw_line
+            .chars()
+            .filter(|ch| !('\u{2800}'..='\u{28ff}').contains(ch))
+            .collect();
+        let trimmed = cleaned.trim();
+        if !trimmed.is_empty() {
+            lines.push(trimmed.to_owned());
+        }
+    }
+    lines.join("\n")
 }
 
 pub(super) fn phase_is_safe_for_orphan_cleanup(phase: SessionPhase) -> bool {
@@ -58,7 +268,9 @@ pub(super) fn finalize_session(inner: &mut SessionInner, shutdown: bool) -> bool
         return false;
     };
     let now = now_millis();
-    set_phase(inner, phase, now);
+    if set_phase(inner, phase, now) {
+        record_progress(inner, ProgressKind::PhaseChanged, now);
+    }
     // The record is fully closed: clear the externally visible process id so a
     // naturally exited session never exposes a stale pid. The immutable
     // Session::scope_id keeps addressing the owned scope if a later close
@@ -109,6 +321,8 @@ pub(super) fn phase_after_output(
 ) -> SessionPhase {
     if phase_is_terminal(current) || process_done || failed || shutdown {
         current
+    } else if worker == WorkerKind::Pi && hook_activity == HookActivity::Done {
+        SessionPhase::Idle
     } else if title_updated && let Some(phase) = phase_from_title(worker, title) {
         phase
     } else if hook_activity == HookActivity::Done {
@@ -148,6 +362,9 @@ pub(super) fn wait_satisfied(inner: &mut SessionInner, condition: WaitCondition)
                     .max(inner.updated_at_ms),
             ) >= QUIET_IDLE_MILLISECONDS;
             if inner.phase == SessionPhase::Running
+                && inner.worker != WorkerKind::Pi
+                && !inner.structured_progress_seen
+                && inner.hook.tool_name.is_none()
                 && inner.title.is_none()
                 && matches!(
                     inner.hook.activity,
@@ -156,7 +373,9 @@ pub(super) fn wait_satisfied(inner: &mut SessionInner, condition: WaitCondition)
                 && quiet
             {
                 let now = now_millis();
-                set_phase(inner, SessionPhase::Idle, now);
+                if set_phase(inner, SessionPhase::Idle, now) {
+                    record_progress(inner, ProgressKind::TurnCompleted, now);
+                }
                 inner.updated_at_ms = now;
                 return true;
             }

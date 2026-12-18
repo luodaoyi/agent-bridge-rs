@@ -283,6 +283,14 @@ fn validate_response_result(result: &ResponseResult) -> Result<()> {
             if wait.satisfied && wait.timed_out {
                 bail!("wait result cannot be satisfied and timed out");
             }
+            if wait.stalled && !wait.timed_out {
+                bail!("a stalled wait must also report timed_out");
+            }
+            validate_optional_hook_text(
+                wait.tool_name.as_deref(),
+                "wait tool_name",
+                MAX_HOOK_SHORT_TEXT_BYTES,
+            )?;
             if let Some(reason) = wait.blocked_reason.as_deref() {
                 validate_identifier(reason, "wait blocked reason")?;
                 if wait.satisfied || wait.timed_out {
@@ -394,6 +402,11 @@ fn validate_hook_event(event: &HookEvent) -> Result<()> {
     validate_optional_hook_text(
         event.level.as_deref(),
         "hook level",
+        MAX_HOOK_SHORT_TEXT_BYTES,
+    )?;
+    validate_optional_hook_text(
+        event.tool_call_id.as_deref(),
+        "hook tool_call_id",
         MAX_HOOK_SHORT_TEXT_BYTES,
     )
 }
