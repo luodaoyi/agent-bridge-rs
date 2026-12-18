@@ -30,7 +30,7 @@ export function loadPolicy(path, cwd) {
 }
 
 function checkedPath(policy, input, write, directory = false) {
-  if (typeof input !== 'string' || !input || input.includes(String.fromCharCode(92)) || input.includes(':') || isAbsolute(input) || input.split('/').some(p => !p || p === '.' || p === '..' || /[. ]$/.test(p) || ['.git', '.pi'].includes(p))) throw new Error('Invalid relative path');
+  if (typeof input !== 'string' || !input || input.includes(String.fromCharCode(92)) || input.includes(':') || isAbsolute(input) || input.split('/').some(p => !p || p === '.' || p === '..' || /[. ]$/.test(p) || ['.git', '.pi'].includes(p.toLowerCase()))) throw new Error('Invalid relative path');
   if (write && policy.role !== 'implementer') throw new Error('Read-only role');
   if (!directory && !matches(input, write ? policy.write : policy.read)) throw new Error('Outside scope');
   const path = resolve(policy.root, input);
@@ -46,6 +46,14 @@ function checkedPath(policy, input, write, directory = false) {
     }
   }
   return path;
+}
+
+function readBoundedFile(path) {
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
+  try {
+    if (fstatSync(fd).size > 1024 * 1024) throw new Error('File exceeds 1 MiB');
+    return readFileSync(fd, 'utf8');
+  } finally { closeSync(fd); }
 }
 
 export function operate(policy, operation, input) {
@@ -71,16 +79,10 @@ export function operate(policy, operation, input) {
   if (!['read', 'write', 'edit'].includes(operation)) throw new Error('Unsupported operation');
   const write = operation !== 'read';
   const path = checkedPath(policy, input.path, write);
-  if (operation === 'read') {
-    const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
-    try {
-      if (fstatSync(fd).size > 1024 * 1024) throw new Error('File exceeds 1 MiB');
-      return readFileSync(fd, 'utf8');
-    } finally { closeSync(fd); }
-  }
+  if (operation === 'read') return readBoundedFile(path);
   let content = input.content;
   if (operation === 'edit') {
-    const original = readFileSync(path, 'utf8');
+    const original = readBoundedFile(path);
     if (typeof input.oldText !== 'string' || !input.oldText || typeof input.newText !== 'string' || original.split(input.oldText).length !== 2) throw new Error('Edit requires exactly one match');
     content = original.replace(input.oldText, () => input.newText);
   }

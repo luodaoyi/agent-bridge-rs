@@ -4333,19 +4333,23 @@ fn simulated_pty_preparing_tools_redraw_triggers_stall_while_raw_read_remains_in
 
     // Wait up to 3s for PTY spinner redraws to arrive and verify progress_revision stays flat.
     let deadline = Instant::now() + Duration::from_millis(3_000);
-    while Instant::now() < deadline
-        && (!session
-            .state()
-            .unwrap()
+    let before_wait = loop {
+        let observed = session.state().unwrap();
+        if observed
             .screen
             .as_deref()
             .unwrap_or("")
             .contains("Preparing tools...")
-            || session.state().unwrap().last_cursor < 40)
-    {
+            && observed.last_cursor >= 40
+        {
+            break observed;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "PTY redraw did not arrive before deadline"
+        );
         thread::sleep(Duration::from_millis(20));
-    }
-    let before_wait = session.state().unwrap();
+    };
     assert!(
         before_wait.last_cursor >= 20,
         "expected PTY redraw bytes to arrive, got {}",
@@ -4376,10 +4380,11 @@ fn simulated_pty_preparing_tools_redraw_triggers_stall_while_raw_read_remains_in
     let decoded = BASE64.decode(&raw.data_base64).unwrap();
     assert!(!decoded.is_empty());
     assert_eq!(raw.next_cursor, decoded.len() as u64);
+    assert!(String::from_utf8_lossy(&decoded).contains("Preparing tools..."));
+    // A later live read can observe the middle of a clear-and-redraw sequence.
+    // Check the immutable complete frame observed above, plus retained raw bytes.
     assert!(
-        session
-            .state()
-            .unwrap()
+        before_wait
             .screen
             .as_deref()
             .unwrap_or("")
