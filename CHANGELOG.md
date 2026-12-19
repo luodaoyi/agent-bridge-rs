@@ -6,6 +6,8 @@
 
 - Added opt-in Pi role policies through create --pi-policy: scoped file tools, disabled extension/MCP discovery and Shell entry points, and a session-bound initialization check enforced before queued input. Includes an explicit live Pi capability probe. Existing sessions remain unrestricted by default.
 
+- Recover controller-owned restricted Pi creates by their unique session binding without starting a duplicate session, and keep send progress when a late acknowledgement arrives.
+
 ## 0.12.1 - 2026-12-18
 
 - Separated terminal output activity (`last_cursor`, `chunks`, `last_output_at_ms`, and client lease renewal) from task progress (`progress_revision`, `last_progress_kind`, `last_progress_at_ms`) so pure ANSI cursor/spinner/title redraws (including `Preparing tools...` animations) no longer reset `wait` stall timers; enhanced the session-scoped Pi `-e` extension (`hooks/pi/agent-bridge-pi.mjs`) to emit throttled, deduplicated, and sanitized `Progress` events (`turn_start`, `message_update`, `tool_execution_update`) and `tool_call_id`-tracked tool lifecycles, classified `WaitResult::wait_reason` (`completed`, `process_exited`, `waiting_for_input`, `stalled`, `tool_silent`, `wall_timeout`, `runtime_restarted`) without killing silent running tools, and added deterministic PTY and binary E2E regression tests in `test/launcher.test.js` and `test/pi-extension.test.mjs` (Issue #88).
