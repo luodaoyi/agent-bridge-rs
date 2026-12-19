@@ -24,7 +24,7 @@ pub(super) fn build_unix_worker_command(
     provider_session_id: &str,
     state_dir: Option<&std::path::Path>,
 ) -> anyhow::Result<portable_pty::CommandBuilder> {
-    use super::{WorkerKind, agy, worker};
+    use super::{agy, worker};
     if config.worker.is_headless() {
         return agy::wrap(config);
     }
