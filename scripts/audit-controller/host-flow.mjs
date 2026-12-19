@@ -9,7 +9,8 @@ import * as budget from './budget.mjs';
 import * as findings from './findings.mjs';
 import { appendAcceptanceCases, freezeAcceptanceContract, loadLatestContract, runValidation } from './validation.mjs';
 import { actions, canExempt, checked, checkConflict, checkSource, createManaged, initLedger, ledgers, outcome,
-  pendingItems, reconcileMerge, requireThat, resolveBridgeBin, text, validateDecision, validationPassed } from './host-gates.mjs';
+  pendingItems, reconcileMerge, requireThat, resolveBridgeBin, text, validateDecision, validationPassed,
+  workerReplayBlocker } from './host-gates.mjs';
 
 function freeze(ctx) {
   const { key, task, h } = ctx;
@@ -189,10 +190,8 @@ async function dispatch(ctx) {
   const { requestId, role, snapshotId } = params;
   const audit = role === 'auditor';
   const previous = persistence.read().requests[requestId];
-  requireThat(!h.intent.started || previous, 'Missing Bridge record, refusing to resend');
-  requireThat(ctx.diff.safeToApply && (ctx.diff.snapshotId === snapshotId || (!audit && previous?.sessionId &&
-    ['sending', 'sent', 'waiting', 'collecting', 'report_ready', 'adopted', 'failed'].includes(previous.phase))),
-    'Unexpected replica or source change');
+  const blocker = workerReplayBlocker(ctx, previous);
+  requireThat(!blocker, blocker);
   if (audit) {
     checked(budget.reserveAudit({ ...key, requestId, kind, reason }));
     checked(budget.claimAuditDispatch({ ...key, requestId }));
@@ -252,7 +251,7 @@ async function advance(ctx, action) {
   if (action.type === 'finish') {
     requireThat(text(action.reason), 'Final assessment required');
     checkConflict(action.conflict);
-    const canValidate = h.phase !== 'blocked' && h.phase !== 'freeze' && !h.batch && !ctx.proofMissing &&
+    const canValidate = h.phase !== 'blocked' && h.phase !== 'freeze' && !h.intent && !h.batch && !ctx.proofMissing &&
       diff.safeToApply && diff.snapshotId === h.snapshotId;
     if (canValidate) validate(ctx);
     h.finish = { ...action, validated: canValidate && !h.failure && h.validation?.verdict === 'PASSED' };

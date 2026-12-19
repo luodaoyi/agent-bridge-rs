@@ -353,6 +353,26 @@ test('host recovers a lost create response without another create or audit reser
   assert.equal((await f.finish()).status, 'PASSED');
 });
 
+test('source changes let a pending audit finish incomplete without retrying the worker', async t => {
+  const f = fixture(t, good);
+  await f.start();
+  f.dropCreateOnce = true;
+  const waiting = await f.step('audit');
+  assert.ok(waiting.activeRequestId);
+  assert.deepEqual(waiting.allowedActions, ['recover']);
+  const sent = [...f.commands];
+  writeFileSync(join(f.repoDir, 'app.mjs'), good + '// concurrent edit\n');
+  const changed = await f.run('show');
+  assert.deepEqual(changed.allowedActions, ['finish']);
+  await assert.rejects(f.step('recover'), /Action unavailable/);
+  const finished = await f.finish();
+  assert.equal(finished.status, 'INCOMPLETE');
+  assert.equal(finished.activeRequestId, waiting.activeRequestId);
+  assert.equal((await f.run('report')).status, 'INCOMPLETE');
+  assert.deepEqual(f.commands, sent);
+  assert.deepEqual(f.calls, []);
+});
+
 test('pending validation blocks repair and resumes without sending a second patch', async t => {
   const f = fixture(t);
   const { evidenceRefs: refs } = await f.start();

@@ -162,10 +162,27 @@ export function validationPassed(ctx) {
     pass.contractHash === h.validation?.contractHash && h.snapshotId === diff.snapshotId;
 }
 
+export function workerReplayBlocker({ h, diff, proofMissing }, previous) {
+  const { started, params: { role, snapshotId } } = h.intent;
+  if (proofMissing) return 'Missing prior report or budget evidence';
+  if (started && !previous) return 'Missing Bridge record, refusing to resend';
+  const resumedWrite = role === 'implementer' && previous?.sessionId &&
+    ['sending', 'sent', 'waiting', 'collecting', 'report_ready', 'adopted', 'failed'].includes(previous.phase);
+  return diff.safeToApply && (diff.snapshotId === snapshotId || resumedWrite)
+    ? null : 'Unexpected replica or source change';
+}
+
 export function actions(ctx) {
   const { h, diff, budget: ledger, records, task } = ctx;
   if (h.phase === 'terminal') return [];
-  if (h.intent) return ctx.proofMissing ? [] : ['recover'];
+  if (h.intent) {
+    if (ctx.proofMissing) return ['finish'];
+    if (h.intent.params) {
+      const previous = ctx.persistence.read().requests[h.intent.params.requestId];
+      if (workerReplayBlocker(ctx, previous)) return ['finish'];
+    }
+    return ['recover'];
+  }
   if (h.phase === 'blocked' || ctx.proofMissing || !diff.safeToApply || diff.snapshotId !== h.snapshotId) return ['finish'];
   if (h.phase === 'freeze') return ['recover', 'finish'];
   if (h.phase === 'validation') return ['validate', 'finish'];
