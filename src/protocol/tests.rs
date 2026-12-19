@@ -44,6 +44,7 @@ mod tests {
                 cwd: r"C:\work tree\repo".to_owned(),
                 prompt: Some("fix the terminal".to_owned()),
                 model: Some("gpt-5-codex".to_owned()),
+                effort: Some(LaunchEffort::High),
                 owner: Some("agy-conv-42".to_owned()),
                 always_approve: true,
                 sandbox: Some(CodexSandboxMode::WorkspaceWrite),
@@ -68,6 +69,7 @@ mod tests {
                 cwd: ".".to_owned(),
                 prompt: None,
                 model: None,
+                effort: None,
                 owner: None,
                 always_approve: false,
                 sandbox: Some(CodexSandboxMode::WorkspaceWrite),
@@ -86,6 +88,7 @@ mod tests {
                 cwd: ".".to_owned(),
                 prompt: None,
                 model: None,
+                effort: None,
                 owner: None,
                 always_approve: false,
                 sandbox: None,
@@ -230,6 +233,7 @@ mod tests {
                 cwd: ".".to_owned(),
                 prompt: None,
                 model: None,
+                effort: None,
                 owner,
                 always_approve: false,
                 sandbox: None,
@@ -533,6 +537,7 @@ mod tests {
                 title: Some("Grok".to_owned()),
                 cwd: ".".to_owned(),
                 model: None,
+                launch: None,
                 always_approve: false,
                 sandbox: None,
                 dangerously_bypass: false,
@@ -622,6 +627,7 @@ mod tests {
             title: None,
             cwd: "/tmp".to_owned(),
             model: None,
+            launch: None,
             always_approve: false,
             sandbox: Some(CodexSandboxMode::WorkspaceWrite),
             dangerously_bypass: false,
@@ -697,6 +703,7 @@ mod tests {
                 cwd: "/tmp/repo".to_owned(),
                 prompt: Some("fix".to_owned()),
                 model: Some("openai/gpt-5:high".to_owned()),
+                effort: None,
                 owner: None,
                 always_approve: true,
                 sandbox: None,
@@ -716,6 +723,7 @@ mod tests {
                 cwd: "/tmp/repo".to_owned(),
                 prompt: None,
                 model: None,
+                effort: None,
                 owner: None,
                 always_approve: false,
                 sandbox: Some(CodexSandboxMode::WorkspaceWrite),
@@ -876,5 +884,76 @@ mod tests {
             let err = decode_request_preserving_id(&encode_frame(&bad).unwrap()).unwrap_err();
             assert_eq!(err.request_id.as_deref(), Some("req-out-bad-limit"));
         }
+    }
+
+    #[test]
+    fn create_without_effort_keeps_legacy_wire_shape_and_legacy_decoder_rejects_effort() {
+        // Match #109's tagged Create shape; assert the former decoder cannot silently ignore effort.
+        #[derive(Deserialize)]
+        #[serde(
+            tag = "method",
+            content = "params",
+            rename_all = "snake_case",
+            deny_unknown_fields
+        )]
+        enum LegacyCreate {
+            Create {
+                #[serde(default)]
+                worker: WorkerKind,
+                cwd: String,
+                #[serde(default)]
+                pi_policy: Option<String>,
+                prompt: Option<String>,
+                model: Option<String>,
+                #[serde(default)]
+                owner: Option<String>,
+                #[serde(default)]
+                always_approve: bool,
+                #[serde(default)]
+                sandbox: Option<CodexSandboxMode>,
+                #[serde(default)]
+                dangerously_bypass: bool,
+            },
+        }
+        let create = |effort| Request::Create {
+            worker: WorkerKind::Pi,
+            cwd: "/workspace".into(),
+            pi_policy: None,
+            prompt: None,
+            model: Some("example/model:low".to_owned()),
+            effort,
+            owner: None,
+            always_approve: false,
+            sandbox: None,
+            dangerously_bypass: false,
+        };
+
+        let legacy_wire = serde_json::to_value(create(None)).unwrap();
+        let LegacyCreate::Create {
+            worker,
+            cwd,
+            pi_policy,
+            prompt,
+            model,
+            owner,
+            always_approve,
+            sandbox,
+            dangerously_bypass,
+        } = serde_json::from_value(legacy_wire).unwrap();
+        assert_eq!(worker, WorkerKind::Pi);
+        assert_eq!(cwd, "/workspace");
+        assert_eq!(model.as_deref(), Some("example/model:low"));
+        assert!(pi_policy.is_none() && prompt.is_none() && owner.is_none() && sandbox.is_none());
+        assert!(!always_approve && !dangerously_bypass);
+
+        let new_wire = serde_json::to_value(create(Some(LaunchEffort::High))).unwrap();
+        let error = serde_json::from_value::<LegacyCreate>(new_wire.clone())
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains("unknown field `effort`"));
+        assert_eq!(
+            serde_json::from_value::<Request>(new_wire).unwrap(),
+            create(Some(LaunchEffort::High))
+        );
     }
 }

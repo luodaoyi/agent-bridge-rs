@@ -7,9 +7,11 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 
+mod launch;
 mod output;
 mod validation;
 
+pub(crate) use launch::{LaunchEffort, LaunchReceipt, LaunchSelection, ServerInfo};
 pub(crate) use output::{
     DEFAULT_OUTPUT_LIMIT, ProgressKind, TURN_OUTPUT_SOURCE_PI, TurnOutputExportResult,
     TurnOutputResult, WaitReason,
@@ -195,6 +197,8 @@ pub(crate) enum Request {
         pi_policy: Option<String>,
         prompt: Option<String>,
         model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<LaunchEffort>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         owner: Option<String>,
         #[serde(default)]
@@ -392,24 +396,6 @@ pub(crate) struct HookDiagnostics {
     pub(crate) last_unmatched_at_ms: Option<u64>,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub(crate) struct ServerInfo {
-    pub(crate) version: String,
-    #[serde(default)]
-    pub(crate) instance_id: String,
-    pub(crate) executable_path: Option<String>,
-    pub(crate) installed_version: Option<String>,
-    #[serde(default)]
-    pub(crate) upgrade_available: bool,
-    pub(crate) process_id: u32,
-    pub(crate) started_at_ms: u64,
-    pub(crate) active_sessions: u32,
-    pub(crate) web_url: Option<String>,
-    pub(crate) stopping: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) hook_diagnostics: Option<HookDiagnostics>,
-}
-
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum SessionPhase {
@@ -459,6 +445,8 @@ pub(crate) struct SessionState {
     pub(crate) title: Option<String>,
     pub(crate) cwd: String,
     pub(crate) model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) launch: Option<LaunchReceipt>,
     pub(crate) always_approve: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) sandbox: Option<CodexSandboxMode>,

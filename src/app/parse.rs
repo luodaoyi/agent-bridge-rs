@@ -10,7 +10,9 @@ use anyhow::{Context, Result, bail};
 use crate::{
     hooks::HooksTarget,
     install::InstallTarget,
-    protocol::{CodexSandboxMode, MAX_READ_LIMIT, Request, WaitCondition, WorkerKind},
+    protocol::{
+        CodexSandboxMode, LaunchEffort, MAX_READ_LIMIT, Request, WaitCondition, WorkerKind,
+    },
 };
 
 use super::{
@@ -199,6 +201,7 @@ fn parse_create(arguments: &[OsString]) -> Result<Action> {
             "--cwd",
             "--prompt",
             "--model",
+            "--effort",
             "--owner",
             "--always-approve",
             "--sandbox",
@@ -232,6 +235,7 @@ fn parse_create(arguments: &[OsString]) -> Result<Action> {
             pi_policy,
             prompt: options.get("--prompt").cloned(),
             model: options.get("--model").cloned(),
+            effort: parse_effort(&options)?,
             owner: options.get("--owner").cloned().or_else(default_owner),
             always_approve: options.contains_key("--always-approve"),
             sandbox,
@@ -250,6 +254,7 @@ fn parse_terminal(arguments: &[OsString]) -> Result<Action> {
             "--cwd",
             "--prompt",
             "--model",
+            "--effort",
             "--owner",
             "--always-approve",
             "--sandbox",
@@ -263,6 +268,7 @@ fn parse_terminal(arguments: &[OsString]) -> Result<Action> {
             "--cwd",
             "--prompt",
             "--model",
+            "--effort",
             "--owner",
             "--always-approve",
             "--sandbox",
@@ -294,11 +300,19 @@ fn parse_terminal(arguments: &[OsString]) -> Result<Action> {
         cwd: options.get("--cwd").cloned(),
         prompt: options.get("--prompt").cloned(),
         model: options.get("--model").cloned(),
+        effort: parse_effort(&options)?,
         owner: options.get("--owner").cloned().or_else(default_owner),
         always_approve: options.contains_key("--always-approve"),
         sandbox,
         dangerously_bypass,
     }))
+}
+
+fn parse_effort(options: &BTreeMap<String, String>) -> Result<Option<LaunchEffort>> {
+    options
+        .get("--effort")
+        .map(|value| value.parse())
+        .transpose()
 }
 
 fn default_owner() -> Option<String> {

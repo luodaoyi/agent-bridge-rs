@@ -264,6 +264,7 @@ impl SessionHost {
         cwd: &str,
         prompt: Option<String>,
         model: Option<String>,
+        effort: Option<LaunchEffort>,
         owner: Option<String>,
         always_approve: bool,
         sandbox: Option<CodexSandboxMode>,
@@ -291,6 +292,7 @@ impl SessionHost {
         if worker == WorkerKind::Pi && !crate::worker::worker_bin_exists_for_launch(&bin) {
             bail!("{}", crate::worker::pi_missing_install_hint(&bin));
         }
+        let launch = crate::worker::plan_worker_launch(worker, &bin, model.clone(), effort)?;
         let pi_extension_path = if worker == WorkerKind::Pi {
             Some(crate::worker::ensure_pi_bridge_extension()?)
         } else {
@@ -341,6 +343,7 @@ impl SessionHost {
                 cwd,
                 prompt,
                 model,
+                launch: Some(launch),
                 owner,
                 always_approve,
                 sandbox,

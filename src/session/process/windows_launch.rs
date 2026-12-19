@@ -34,8 +34,11 @@ pub(in crate::session) fn build_windows_launcher_command(
         config.worker,
         &config.bin,
         &config.cwd,
-        config.prompt.as_deref(),
-        config.model.as_deref(),
+        None,
+        config
+            .launch
+            .as_ref()
+            .map_or(config.model.as_deref(), worker::WorkerLaunch::model),
         config.always_approve,
         config.sandbox,
         config.dangerously_bypass,
@@ -43,6 +46,12 @@ pub(in crate::session) fn build_windows_launcher_command(
         state_dir,
         codex_no_daemon,
     );
+    if let Some(launch) = config.launch.as_ref() {
+        launch.apply(&mut worker_cmd);
+    }
+    if let Some(prompt) = config.prompt.as_deref() {
+        worker_cmd.arg(prompt);
+    }
     let gate = WindowsLaunchGate::create()?;
     if let Some(policy) = config.pi_policy.as_ref() {
         worker::apply_pi_policy(&mut worker_cmd, policy.path())?;
