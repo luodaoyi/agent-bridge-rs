@@ -7,7 +7,8 @@ exports.run = function run({ trace, modeFile, model }) {
     try { return readFileSync(modeFile, 'utf8'); }
     catch (err) { if (err.code === 'ENOENT') return 'default'; throw err; }
   })();
-  const send = value => console.log(JSON.stringify({ jsonrpc: '2.0', ...value }));
+  const send = (value, afterFlush) =>
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...value }) + '\n', afterFlush);
   const config = current => [{
     id: 'model', category: 'model', type: 'select', name: 'Model', currentValue: current,
     options: [{ value: 'fixture-default', name: 'Default' }, { value: model, name: 'Selected' }],
@@ -43,16 +44,19 @@ exports.run = function run({ trace, modeFile, model }) {
         }
         const contents = readFileSync('kimi-sample.txt', 'utf8');
         console.error('Not a report; vendor stderr is not the structured output');
-        send({ method: 'session/update', params: { sessionId: prompt === 'Kimi fixture foreign session' ? 'foreign' : sessionId,
+        const update = { method: 'session/update', params: { sessionId: prompt === 'Kimi fixture foreign session' ? 'foreign' : sessionId,
           update: { sessionUpdate: 'agent_message_chunk', messageId: 'fixture-message',
-            content: { type: 'text', text: contents } } } });
+            content: { type: 'text', text: contents } } } };
+        // These cases simulate a CLI that exits without a valid prompt result.
+        // Flush the last event and exit rather than waiting on the Bridge's stdin.
+        const exitAfterOutput = () => process.exit(0);
         if (prompt === 'Kimi fixture truncated') {
-          input.close();
-          process.stdin.pause();
-        } else if (prompt === 'Kimi fixture wrong request') {
-          send({ id: 999, result: { stopReason: 'end_turn' } });
-          input.close();
-          process.stdin.pause();
+          send(update, exitAfterOutput);
+          break;
+        }
+        send(update);
+        if (prompt === 'Kimi fixture wrong request') {
+          send({ id: 999, result: { stopReason: 'end_turn' } }, exitAfterOutput);
         } else {
           result({ stopReason: prompt === 'Kimi fixture refused' ? 'refusal' : 'end_turn' });
         }

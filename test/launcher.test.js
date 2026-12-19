@@ -773,8 +773,13 @@ async function runAll() {
         try {
           await dispatchedKimi(before, prompt);
           const state = kimiWait(session, 5000);
-          assert(state.satisfied && !state.timed_out && Number.isInteger(state.exit_code) && state.exit_code !== 0);
-          assert.equal(state.outcome, 'process_failed');
+          const diagnostic = JSON.stringify({
+            fixture: prompt, satisfied: state.satisfied, timedOut: state.timed_out,
+            exitCode: state.exit_code, outcome: state.outcome, waitReason: state.wait_reason,
+          });
+          assert(state.satisfied && !state.timed_out && Number.isInteger(state.exit_code) && state.exit_code !== 0,
+            diagnostic);
+          assert.equal(state.outcome, 'process_failed', diagnostic);
           assertNoKimiOutput(session);
           assert.deepStrictEqual(readTrace().slice(before).filter(entry => entry.argv[0] === 'acp').map(entry => entry.worker), ['kimi']);
         } finally {
