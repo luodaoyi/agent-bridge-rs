@@ -251,7 +251,11 @@ fn is_managed_handler(worker: WorkerKind, handler: &Value) -> bool {
                 || command_matches_managed_worker(handler, WorkerKind::Grok)
         }
         WorkerKind::Codex => command_matches_managed_worker(handler, WorkerKind::Codex),
-        WorkerKind::Pi | WorkerKind::Agy | WorkerKind::OpenCode | WorkerKind::Gemini => false,
+        WorkerKind::Pi
+        | WorkerKind::Agy
+        | WorkerKind::OpenCode
+        | WorkerKind::Gemini
+        | WorkerKind::CursorAgent => false,
     }
 }
 
@@ -300,7 +304,11 @@ fn is_expected_handler(worker: WorkerKind, handler: &Value, command: &str) -> bo
                 && has_expected_runtime_identity(handler)
         }
         WorkerKind::Codex => handler.get("env").is_none(),
-        WorkerKind::Pi | WorkerKind::Agy | WorkerKind::OpenCode | WorkerKind::Gemini => false,
+        WorkerKind::Pi
+        | WorkerKind::Agy
+        | WorkerKind::OpenCode
+        | WorkerKind::Gemini
+        | WorkerKind::CursorAgent => false,
     }
 }
 
@@ -409,7 +417,10 @@ fn add_managed_hooks(worker: WorkerKind, document: &mut Value, command: &str) ->
                     "timeout": HOOK_TIMEOUT_SECONDS,
                 })
             }
-            WorkerKind::Agy | WorkerKind::OpenCode | WorkerKind::Gemini => {
+            WorkerKind::Agy
+            | WorkerKind::OpenCode
+            | WorkerKind::Gemini
+            | WorkerKind::CursorAgent => {
                 bail!("Headless Worker does not install global hooks")
             }
             WorkerKind::Pi => bail!(

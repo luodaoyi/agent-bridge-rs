@@ -86,6 +86,16 @@ node scripts/gemini-worker-probe.mjs --run-live <绝对 Bridge 路径> <绝对 G
 
 用同一待验提交，复用已配置的原生 Gemini CLI。探针借助合成 Codex 标记运行真实 Bridge，不调用 Codex CLI，校验随机内容、未改工作区、退出、关闭和清理；它不是 OS 沙箱，不隔离 CLI 自己的会话、历史、缓存或日志。Windows 若已有 Runtime，不接管它；和 AGY 探针相同，可用独立子进程管道标识避开现有实例，不更改真实用户身份或凭据。实际报告请记录平台、CLI 版本、已知和未知参数及清理结果，不记录凭据。
 
+## Cursor Agent 单次 Worker（#115）
+
+候选：只接受已识别的 Codex 宿主 `create --worker cursor-agent --prompt …`。不开放 Cursor 宿主、无标记调用、AGY 派发、交互终端创建、后续输入、Hooks、受限审计角色或权限覆盖。
+
+使用已安装的 [Cursor Agent CLI](https://cursor.com/cli)，按 `CURSOR_AGENT_BIN` 与 PATH 中的 `cursor-agent` 解析；通用名 `agent` 需经 `CURSOR_AGENT_BIN` 明确选择，不尝试编辑器启动入口 `cursor`。`doctor --worker cursor-agent` 只查本机 `--version` 和 `--help`，要求 CLI 的日期及修订版本（如 `2026.10.22-27dcf5f`）和明确的 `--print`、`--output-format` JSON 能力；`--model` 以实际帮助为准。仅改变该子进程的工作目录及明确指定的模型 ID，保留原生登录、配置和审批策略；不加 `--force`、`--trust`、续跑、后台或云代理参数。无单次 `--effort` 映射，显式指定时直接拒绝。已传递不等于实际生效。
+
+按 [Cursor 支持说明](https://forum.cursor.com/t/cursor-cli-on-windows-official-way-to-run-headless-without-powershell-wrapper/179972) 的 JSON 模式，Bridge 以离散 argv 启动 `agent --print --output-format json [--model <native-id>] -- <prompt>`，stdout 必须只含一个结构化成功结果：`type=result`、`subtype=success`、`is_error=false`、非空原生会话 ID 和文本，并且进程成功退出。未观察到完整结果（例如审批或登录等待）、错误、非零退出、超限和取消不发布报告；不推断审批状态、模型或实际副作用。结果按 Bridge 会话原子写入，通过 `output --session <handle> --turn 1` 读取（来源 `cursor_agent_headless_json`）。现有 Runtime 进程组或 Job Object 负责停止本次拥有的进程。
+
+Windows 原生发行版有 PowerShell 包装入口，但供应商尚未文档化稳定的直接启动路径；本候选只接受原生可执行文件或可解包为直接 Node 调用的 npm/pnpm shim，不把提示词交给通用 shell。遇到原生包装脚本或缺少安全入口时只报告阻塞，不安装、不切 WSL、不改用户配置。macOS/Linux 和 Windows 的真实账户验收均未运行。默认离线覆盖用替身；经授权、确认可限制额外写入后，使用待验二进制和当前原生登录执行 `node scripts/cursor-agent-worker-probe.mjs --run-live <绝对 Bridge 路径> <绝对 Cursor Agent 路径> <系统临时目录下专用空目录的绝对路径> [模型]`。记录真实版本/平台、请求与传递参数、随机文件读取、无越界写入和本次关闭；探针不修改登录配置，不替代 OS 隔离。
+
 ## 验证命令
 
 ```sh

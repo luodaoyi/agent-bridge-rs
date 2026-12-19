@@ -1,6 +1,7 @@
 mod activity;
 mod agy;
 mod command;
+pub(crate) mod cursor_agent;
 mod gemini;
 mod launch_options;
 pub(crate) mod opencode;
@@ -29,7 +30,7 @@ pub(crate) fn validate_host_worker(
     }
     if client_kind == Some(ClientKind::Codex) && worker == WorkerKind::Codex {
         anyhow::bail!(
-            "Codex hosts can use Grok, Pi, AGY, OpenCode, or Gemini workers, not a Codex worker"
+            "Codex hosts can use Grok, Pi, AGY, OpenCode, Gemini, or Cursor Agent workers, not a Codex worker"
         );
     }
     Ok(())
@@ -43,11 +44,14 @@ pub(crate) fn validate_headless_create(
     if worker == WorkerKind::Agy {
         return validate_agy_create(prompt, always_approve);
     }
-    if matches!(worker, WorkerKind::OpenCode | WorkerKind::Gemini) {
-        let name = if worker == WorkerKind::OpenCode {
-            "OpenCode"
-        } else {
-            "Gemini"
+    if matches!(
+        worker,
+        WorkerKind::OpenCode | WorkerKind::Gemini | WorkerKind::CursorAgent
+    ) {
+        let name = match worker {
+            WorkerKind::OpenCode => "OpenCode",
+            WorkerKind::Gemini => "Gemini",
+            _ => "Cursor Agent",
         };
         if always_approve {
             anyhow::bail!("--always-approve is not supported for the {name} worker");

@@ -69,7 +69,7 @@ pub(in crate::session) fn build_windows_launcher_command(
     launcher.env("COLORTERM", "truecolor");
     worker::strip_parent_host_env(&mut launcher);
     match config.worker {
-        WorkerKind::Agy | WorkerKind::OpenCode | WorkerKind::Gemini => {}
+        WorkerKind::Agy | WorkerKind::OpenCode | WorkerKind::Gemini | WorkerKind::CursorAgent => {}
         WorkerKind::Grok => {
             if let Some(state_dir) = state_dir {
                 launcher.env("GROK_HOME", state_dir.as_os_str());
