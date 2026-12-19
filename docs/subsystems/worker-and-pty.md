@@ -66,3 +66,13 @@ AGY 跑在现有 Runtime 创建的进程组或 Job Object 里；`close --session
 cargo test --locked worker::
 cargo test --locked session::
 ```
+
+## Qwen Code 单次 Worker 候选（#118）
+
+只允许已识别的 Codex 宿主使用 `create --worker qwen --prompt …`。不支持 AGY、手工无标记客户端、自派、PTY、第二次任务、Pi 审计策略、自动批准、权限绕过或 `--effort`。仅从 `QWEN_BIN` 或 PATH 发现独立 `qwen`；不使用 Gemini、Gemini 的配置目录或代理。Windows 接受原生可执行文件或可直接解析成 Node 与离散 argv 的已知 npm 包装，不用 shell 转发原始任务。 `doctor --worker qwen` 检查稳定 0.30.x（至少 0.30.6）、Qwen Code 自身帮助和所需配置项，不登录，不请求模型。
+
+以 [官方 0.30.6 启动配置](https://github.com/QwenLM/qwen-code/blob/7bb85f7084c9a3f81210c23cf6b1bf40cacbe70a/packages/cli/src/config/config.ts) 为依据，原生参数为 `--input-format text --output-format stream-json --approval-mode plan --session-id <Bridge 本轮唯一 UUID>`。只有明确请求且 CLI 帮助支持时才传 `--model`；回执不把 argv 当作模型实际生效。文本按原字节通过私有、有限的 stdin 传入，使用真实 cwd；原生程序可自行拼接管道输入和上下文。入口拒绝原生斜杠命令，防止改变审核模式或启动其他流程。Plan 是有意限制：自动运行的写入或 Shell 任务并非本步支持目标。Bridge 不传 `--yolo`、`--safe-mode`，不关闭既有拒绝规则，不开批准通道，不改实时用户认证、工具许可或项目设置。现有原生规则、扩展、副作用仍由 Qwen Code 管理。Plan 并非操作系统沙箱。
+
+Bridge 为每次任务启动独占子进程，不恢复旧会话。按 [原生初始化帧](https://github.com/QwenLM/qwen-code/blob/7bb85f7084c9a3f81210c23cf6b1bf40cacbe70a/packages/cli/src/nonInteractive/nonInteractiveHelpers.ts) 核对 `system/init`、本轮原生 UUID、`permission_mode=plan` 和可识别的 Qwen Code 版本。只有同 UUID 的末条 `result` 明确 `success`、`is_error=false`、`terminal_reason=completed`、无权限拒绝、正文非空且进程零退出时，才发布 `output --turn 1`（`qwen_headless_jsonl`）。不将早先正文、流式进度、拒绝、截断、历史结果或原始诊断发布为答复。没有原生许可批准通道，不推测未回报的等待类型；`close --session` 使用现有 Runtime 回收本次拥有的进程树。
+
+默认 CI 使用临时 CLI 子进程验证，无账号消耗。原生实测由操作者显式执行：`node scripts/qwen-worker-probe.mjs --run-live <绝对 Bridge 路径> <绝对 Qwen Code 路径> <系统临时目录下专用空目录的绝对路径> [模型]`。只有获授权且能够让 `QWEN_HOME`、 `QWEN_RUNTIME_DIR` 和工作文件停留在专用目录内的原生账户环境才运行，不复制正式配置或凭据。记录待验提交、版本、平台、随机读取、权限/越界检查和关闭证据；未实测的组合保持候选。

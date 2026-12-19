@@ -117,7 +117,9 @@ impl Session {
             data.extend_from_slice(b"\x1b[201~");
             match worker {
                 WorkerKind::Codex => (data, Some((CODEX_PASTE_SUBMIT_DELAY, b"\r".to_vec()))),
-                WorkerKind::Agy => bail!("AGY is single-prompt; use close to cancel it"),
+                WorkerKind::Agy | WorkerKind::Qwen => {
+                    bail!("headless worker is single-prompt; use close to cancel it")
+                }
                 WorkerKind::Grok | WorkerKind::Pi => {
                     data.push(b'\r');
                     (data, None)
@@ -159,8 +161,8 @@ impl Session {
         if inner.process_done || phase_is_terminal(inner.phase) || inner.error.is_some() {
             bail!("session is not writable");
         }
-        if inner.worker == WorkerKind::Agy {
-            bail!("AGY is single-prompt; use close to cancel the running session");
+        if inner.worker.is_headless() {
+            bail!("headless worker is single-prompt; use close to cancel the running session");
         }
         if let Some(policy) = self.pi_policy.as_ref() {
             policy.verify_ready()?;
