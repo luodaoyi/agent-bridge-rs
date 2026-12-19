@@ -206,6 +206,7 @@ impl Session {
                     inner.hook.active_tools.clear();
                     inner.hook.waiting_reason = None;
                     inner.hook.turn_end = None;
+                    inner.hook.result_turn = None;
                     inner.last_normalized_screen =
                         normalize_screen_content(&inner.parser.screen().contents());
                     record_progress(&mut inner, ProgressKind::TurnStarted, now);

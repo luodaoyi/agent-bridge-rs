@@ -487,6 +487,7 @@ fn deliver_hook_event_falls_back_to_loopback_http_when_ipc_fails() {
         message: None,
         notification_type: None,
         level: None,
+        result_turn: None,
         progress_kind: None,
         tool_call_id: None,
     };
@@ -503,4 +504,22 @@ fn deliver_hook_event_falls_back_to_loopback_http_when_ipc_fails() {
     assert!(received.contains("X-Agent-Bridge-Hook-Token: 0123456789abcdef0123456789abcdef"));
     assert!(received.contains("\"worker\":\"codex\""));
     assert!(received.contains("\"kind\":\"stop\""));
+}
+
+#[test]
+fn parse_pi_stop_preserves_only_valid_result_turn_numbers() {
+    for (value, expected) in [
+        ("1", Some(1)),
+        ("0", None),
+        ("-1", None),
+        ("1.5", None),
+        ("4294967296", None),
+        (r#""1""#, None),
+    ] {
+        let payload = format!(
+            r#"{{"hook_event_name":"Stop","session_id":"01234567-89ab-4def-8123-456789abcdef","result_turn":{value}}}"#
+        );
+        let (_, event) = parse_event(payload.as_bytes(), None).unwrap();
+        assert_eq!(event.result_turn.map(std::num::NonZeroU32::get), expected);
+    }
 }

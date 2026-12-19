@@ -27,6 +27,7 @@ use std::{
     env,
     ffi::OsString,
     fmt,
+    num::NonZeroU32,
     io::{ErrorKind, Read, Write},
     path::{Path, PathBuf},
     sync::{
@@ -249,6 +250,8 @@ struct HookState {
     active_tools: Vec<(Option<String>, Option<String>)>,
     waiting_reason: Option<String>,
     turn_end: Option<HookEventKind>,
+    result_turn: Option<NonZeroU32>,
+    last_result_turn: Option<NonZeroU32>,
     permission_waiting: bool,
     permission_call_id: Option<String>,
 }

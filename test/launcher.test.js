@@ -260,6 +260,9 @@ async function runAll() {
     const expectedCwd = realPath(cwd);
     const trace = join(home, 'worker-trace.jsonl');
     const grokEffort = join(home, 'fixture-grok-effort');
+    const permissionPrompt = 'fixture structured permission';
+    const permissionTrace = join(home, 'permission-events');
+    const permissionStage = join(home, 'permission-stage');
     const versionOverride = join(home, 'fixture-version');
     const hostKeys = [
       'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_TRAJECTORY_ID', 'ANTIGRAVITY_AGENT',
@@ -293,6 +296,28 @@ async function runAll() {
         '  if (' + JSON.stringify('grok') + ' === ' + JSON.stringify(worker) +
           ' && require("node:fs").existsSync(' + JSON.stringify(grokEffort) + ')) console.log("  --effort <level>  Reasoning effort");',
         '  process.exit(0);',
+        '}',
+        'if (argv.includes(' + JSON.stringify(permissionPrompt) + ')) {',
+        '  const session_id = argv[argv.indexOf("--session-id") + 1];',
+        '  const fire = (kind, tool) => {',
+        '    const result = require("node:child_process").spawnSync(' + JSON.stringify(binary) +
+          ', ["__hook", "--worker", "grok"], { windowsHide: true, input: JSON.stringify({' +
+          ' hook_event_name: kind, session_id, cwd: process.cwd(), tool_name: "fixture-helper", tool_call_id: tool }) });',
+        '    if (result.status !== 0) process.exit(3);',
+        '    appendFileSync(' + JSON.stringify(permissionTrace) + ', tool + "\\n");',
+        '  };',
+        '  fire("PermissionRequest", "permission-1");',
+        '  let lastStage = "";',
+        '  const fs = require("node:fs"), stagePath = ' + JSON.stringify(permissionStage) + ';',
+        '  const stages = setInterval(() => {',
+        '    const stage = fs.existsSync(stagePath) ? fs.readFileSync(stagePath, "utf8") : "";',
+        '    if (stage === lastStage) return;',
+        '    lastStage = stage;',
+        '    if (stage === "unrelated") fire("PostToolUse", "other-2");',
+        '    if (stage === "resolved") {',
+        '      fire("PostToolUse", "permission-1"); fire("Stop", "permission-1"); clearInterval(stages);',
+        '    }',
+        '  }, 25);',
         '}',
         'setTimeout(() => {}, 20000);',
       ].join('\n'));
@@ -396,9 +421,9 @@ async function runAll() {
       deniedEffort('grok', 'fixture-grok', 'off', true);
       writeFileSync(grokEffort, 'help capability applies only to fixture');
 
-      const discover = (override) => {
+      const discover = (override, worker = 'grok') => {
         const first = readTrace().length;
-        const result = spawnSync(binary, ['doctor', '--worker', 'grok'], {
+        const result = spawnSync(binary, ['doctor', '--worker', worker], {
           cwd: home, env: { ...isoEnv, ...hostEnv.agy, ...(override ? { GROK_BIN: override } : {}) },
           encoding: 'utf8', timeout: 8000, windowsHide: true,
         });
@@ -419,6 +444,10 @@ async function runAll() {
       assert.equal(capabilities.availability, 'available');
       assert.equal(capabilities.version, '1.10.0');
       assert.equal(capabilities.effort, 'available');
+      assert.deepStrictEqual(capabilities.result,
+        { completion_evidence: 'worker_hooks', output: 'terminal_only', quota: 'unknown' });
+      assert.deepStrictEqual(discover(undefined, 'pi').result,
+        { completion_evidence: 'pi_extension', output: 'pi_turn_transcript', quota: 'unknown' });
 
 
       const active = [];
@@ -489,6 +518,24 @@ async function runAll() {
         assert.deepStrictEqual(readFileSync(config), configBytes);
       } finally {
         for (const id of active) assert.strictEqual(success(['close', '--session', id], 'agy').accepted, true);
+      }
+
+      const permission = success(['create', '--worker', 'grok', '--cwd', cwd,
+        '--prompt', permissionPrompt], 'agy').session;
+      try {
+        const waiting = success(['wait', '--session', permission, '--for', 'tui-idle',
+          '--timeout-ms', '5000'], 'agy');
+        assert.strictEqual(waiting.outcome, 'permission_waiting');
+        assert.strictEqual(waiting.satisfied, false);
+        writeFileSync(permissionStage, 'unrelated');
+        await poll(() => existsSync(permissionTrace) &&
+          readFileSync(permissionTrace, 'utf8').includes('other-2'), 'fixture did not emit unrelated tool event');
+        assert.strictEqual(success(['show', '--session', permission], 'agy').outcome, 'permission_waiting');
+        writeFileSync(permissionStage, 'resolved');
+        const ended = success(['wait', '--session', permission, '--for', 'tui-idle', '--timeout-ms', '5000'], 'agy');
+        assert.strictEqual(ended.outcome, 'turn_completed');
+      } finally {
+        assert.strictEqual(success(['close', '--session', permission], 'agy').accepted, true);
       }
 
       const beforeRejected = readTrace();
@@ -586,6 +633,16 @@ process.stdin.on('data', (chunk) => {
   if (buf.includes('EXIT_NONZERO')) {
     clearInterval(timer);
     process.exit(7);
+  }
+  if (buf.includes('BEGIN_EMPTY')) {
+    buf = buf.replace('BEGIN_EMPTY', '');
+    emitExt('input', {});
+    emitExt('agent_start', {});
+  }
+  if (buf.includes('SETTLE_EMPTY')) {
+    buf = buf.replace('SETTLE_EMPTY', '');
+    emitExt('agent_end', { messages: [{ role: 'assistant', content: [] }] });
+    emitExt('agent_settled', { aborted: false });
   }
   if (buf.includes('FINISH')) {
     buf = buf.replace('FINISH', '');
@@ -726,7 +783,9 @@ setTimeout(() => {
       `expected rendered screen to contain Preparing tools..., got: ${rawRead.result.value.screen}`
     );
 
-    const first = runBridge(['output', '--session', sessionId, '--turn', 'latest']).result.value;
+    const reportTurn = completed.result.value.result_turn;
+    assert.strictEqual(reportTurn, 1);
+    const first = runBridge(['output', '--session', sessionId, '--turn', String(reportTurn)]).result.value;
     assert.strictEqual(first.session, sessionId);
     assert.strictEqual(first.eof, false);
     assert(first.next_offset > 0);
@@ -743,6 +802,22 @@ setTimeout(() => {
     assert.strictEqual(report.truncated, false);
     assert.strictEqual(report.total_bytes, Buffer.byteLength(failedChecksReport));
     assert.strictEqual(readFileSync(exportPath, 'utf8'), failedChecksReport);
+    const { setTimeout: delay } = require('node:timers/promises');
+    runBridge(['send', '--session', sessionId, '--text', 'BEGIN_EMPTY']);
+    for (let i = 0; i < 60; i++) {
+      const restarted = runBridge(['show', '--session', sessionId]).result.value;
+      if (restarted.phase === 'running' && restarted.result_turn == null) break;
+      assert(i < 59, 'new Pi turn did not clear its old receipt');
+      await delay(50);
+    }
+    runBridge(['send', '--session', sessionId, '--text', 'SETTLE_EMPTY']);
+    const empty = runBridge(['wait', '--session', sessionId, '--for', 'tui-idle',
+      '--timeout-ms', '5000']).result.value;
+    assert.strictEqual(empty.outcome, 'turn_completed');
+    assert.strictEqual(empty.result_turn ?? null, null, 'an empty turn must not inherit the previous report');
+    const historical = runBridge(['output', '--session', sessionId, '--turn', String(reportTurn)]).result.value;
+    assert.strictEqual(historical.turn, reportTurn);
+    assert.strictEqual(historical.text, first.text);
 
     // A fresh client can reconcile the original handle after losing its create response.
     const listed = runBridge(['list']).result.value.sessions;
@@ -750,7 +825,6 @@ setTimeout(() => {
     const aPid = runBridge(['show', '--session', sessionId]).result.value.process_id;
     assert(Number.isInteger(aPid) && aPid > 0);
     assert.strictEqual(runBridge(['close', '--session', sessionId]).result.value.accepted, true);
-    const { setTimeout: delay } = require('node:timers/promises');
     for (let i = 0; i < 60; i++) {
       try {
         process.kill(aPid, 0);

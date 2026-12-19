@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { createAgentBridgePiExtension } from '../hooks/pi/agent-bridge-pi.mjs';
 
@@ -246,4 +249,41 @@ test('Pi sends structured failure and interrupt rather than successful Stop', ()
   pi.emit('agent_end', { messages: [{ role: 'assistant', stopReason: 'stop' }] });
   pi.emit('agent_settled', { aborted: false });
   assert.equal(sent.at(-1).hook_event_name, 'Stop');
+});
+
+test('Pi attaches a result turn only after persisting that turn, never for an older report', () => {
+  const turnsDir = mkdtempSync(join(tmpdir(), 'bridge-pi-result-receipt-'));
+  const pi = createMockPi();
+  const sent = [];
+  createAgentBridgePiExtension(pi, {
+    bridgeBin: 'agent-bridge',
+    sessionId: '01234567-89ab-4def-8123-456789abcdef',
+    turnsDir,
+    cwd: () => turnsDir,
+    emitPayload: (payload) => sent.push(payload),
+  });
+  const finish = (content) => {
+    pi.emit('agent_start', {});
+    pi.emit('agent_end', { messages: [{ role: 'assistant', content, stopReason: 'stop' }] });
+    pi.emit('agent_settled', { aborted: false });
+    assert.equal(sent.at(-1).hook_event_name, 'Stop');
+    return sent.at(-1).result_turn;
+  };
+
+  try {
+    assert.equal(finish('当前报告'), 1);
+    assert.equal(readFileSync(join(turnsDir, 'turn-1.txt'), 'utf8'), '当前报告');
+    assert.equal(finish(''), undefined);
+    assert.deepEqual(readdirSync(turnsDir), ['turn-1.txt']);
+
+    const blockedWrite = join(turnsDir, `.turn-2.${process.pid}.tmp`);
+    mkdirSync(blockedWrite);
+    assert.equal(finish('不能写入'), undefined);
+    assert.equal(readdirSync(turnsDir).includes('turn-2.txt'), false);
+    rmSync(blockedWrite, { recursive: true });
+    assert.equal(finish('下一份报告'), 2);
+    assert.equal(readFileSync(join(turnsDir, 'turn-2.txt'), 'utf8'), '下一份报告');
+  } finally {
+    rmSync(turnsDir, { recursive: true, force: true });
+  }
 });

@@ -57,6 +57,7 @@ impl SessionInner {
         };
         let (client_state, client_last_seen_at_ms, orphaned_at_ms, auto_close_at_ms) =
             self.client_lifecycle(now, cleanup_claimed);
+        let outcome = self.outcome();
         SessionState {
             session: self.session.clone(),
             worker: self.worker,
@@ -79,7 +80,8 @@ impl SessionInner {
             cwd: self.cwd.clone(),
             model: self.model.clone(),
             launch: self.launch.clone(),
-            outcome: self.outcome(),
+            outcome,
+            result_turn: self.result_turn(outcome),
             always_approve: self.always_approve,
             sandbox: self.sandbox,
             dangerously_bypass: self.dangerously_bypass,
@@ -192,6 +194,12 @@ impl SessionInner {
         Some(outcome)
     }
 
+    fn result_turn(&self, outcome: Option<SessionOutcome>) -> Option<NonZeroU32> {
+        self.hook
+            .result_turn
+            .filter(|_| outcome == Some(SessionOutcome::TurnCompleted))
+    }
+
     pub(super) fn wait_result(
         &self,
         condition: WaitCondition,
@@ -202,6 +210,13 @@ impl SessionInner {
     ) -> WaitResult {
         let now = now_millis();
         let since_last_progress_ms = self.last_progress_at_ms.map(|at| now.saturating_sub(at));
+        let outcome = if wait_reason == Some(WaitReason::WaitingForInput)
+            && self.hook.activity != HookActivity::Waiting
+        {
+            Some(SessionOutcome::InputWaiting)
+        } else {
+            self.outcome()
+        };
         WaitResult {
             session: self.session.clone(),
             condition,
@@ -214,13 +229,8 @@ impl SessionInner {
             exit_code: self.exit_code,
             blocked_reason: blocked_reason.map(str::to_owned),
             wait_reason,
-            outcome: if wait_reason == Some(WaitReason::WaitingForInput)
-                && self.hook.activity != HookActivity::Waiting
-            {
-                Some(SessionOutcome::InputWaiting)
-            } else {
-                self.outcome()
-            },
+            outcome,
+            result_turn: self.result_turn(outcome),
             last_progress_kind: self.last_progress_kind,
             since_last_progress_ms,
             tool_name: self.hook.tool_name.clone(),

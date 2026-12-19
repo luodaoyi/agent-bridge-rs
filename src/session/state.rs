@@ -2,6 +2,14 @@ use super::*;
 
 pub(super) fn apply_hook_event_state(inner: &mut SessionInner, event: HookEvent, now: u64) {
     inner.structured_progress_seen = true;
+    let result_turn = if inner.worker == WorkerKind::Pi && event.kind == HookEventKind::Stop {
+        event.result_turn
+    } else {
+        None
+    };
+    if result_turn.is_some() && result_turn <= inner.hook.last_result_turn {
+        return;
+    }
     let effect = if inner.hook.turn_end.is_some()
         && !matches!(
             event.kind,
@@ -23,6 +31,7 @@ pub(super) fn apply_hook_event_state(inner: &mut SessionInner, event: HookEvent,
             inner.hook.active_tools.clear();
             inner.hook.waiting_reason = None;
             inner.hook.turn_end = None;
+            inner.hook.result_turn = None;
         }
         HookEffect::Working { tool_name } => {
             let was_working = inner.hook.activity == HookActivity::Working;
@@ -99,6 +108,7 @@ pub(super) fn apply_hook_event_state(inner: &mut SessionInner, event: HookEvent,
                     if event.kind == HookEventKind::UserPromptSubmit {
                         inner.hook.active_tools.clear();
                         inner.hook.turn_end = None;
+                        inner.hook.result_turn = None;
                     }
                     inner.hook.tool_name = tool_name;
                 }
@@ -177,7 +187,13 @@ pub(super) fn apply_hook_event_state(inner: &mut SessionInner, event: HookEvent,
             inner.hook.tool_name = None;
             inner.hook.active_tools.clear();
             inner.hook.waiting_reason = None;
-            inner.hook.turn_end.get_or_insert(event.kind);
+            if inner.hook.turn_end.is_none() {
+                inner.hook.turn_end = Some(event.kind);
+                inner.hook.result_turn = result_turn;
+                if result_turn.is_some() {
+                    inner.hook.last_result_turn = result_turn;
+                }
+            }
             let phase_changed = set_phase(inner, SessionPhase::Idle, now);
             if !already_done || phase_changed {
                 progress_to_record = Some(ProgressKind::TurnCompleted);

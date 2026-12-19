@@ -216,6 +216,7 @@ fn hook_event(kind: HookEventKind) -> HookEvent {
         message: None,
         notification_type: None,
         level: None,
+        result_turn: None,
         progress_kind: None,
         tool_call_id: None,
     }
@@ -3782,6 +3783,7 @@ fn progress_revision_advances_on_output_phase_change_and_hook_events() {
             message: None,
             notification_type: None,
             level: None,
+            result_turn: None,
             progress_kind: None,
             tool_call_id: None,
         })
@@ -4532,4 +4534,47 @@ fn permission_wait_survives_unrelated_tool_event_and_clears_for_exact_resolution
             .unwrap();
         assert_eq!(session.state().unwrap().outcome, expected);
     }
+}
+
+#[test]
+fn pi_result_turn_is_current_and_cannot_be_replayed_into_a_new_turn() {
+    let session = test_session(SessionPhase::Running);
+    session.inner.lock().unwrap().worker = WorkerKind::Pi;
+    let stop = |turn| HookEvent {
+        result_turn: NonZeroU32::new(turn),
+        ..hook_event(HookEventKind::Stop)
+    };
+    session.apply_hook_event(stop(1)).unwrap();
+    assert_eq!(session.state().unwrap().result_turn, NonZeroU32::new(1));
+    assert_eq!(
+        session.wait(WaitCondition::TuiIdle, 50).unwrap().result_turn,
+        NonZeroU32::new(1)
+    );
+
+    session
+        .apply_hook_event(hook_event(HookEventKind::UserPromptSubmit))
+        .unwrap();
+    assert_eq!(session.state().unwrap().result_turn, None);
+    session.apply_hook_event(stop(1)).unwrap();
+    let replay = session.state().unwrap();
+    assert_eq!(replay.result_turn, None);
+    assert_eq!(replay.outcome, None);
+    assert_eq!(replay.phase, SessionPhase::Running);
+
+    session
+        .apply_hook_event(hook_event(HookEventKind::Stop))
+        .unwrap();
+    let empty = session.wait(WaitCondition::TuiIdle, 50).unwrap();
+    assert_eq!(empty.outcome, Some(SessionOutcome::TurnCompleted));
+    assert_eq!(empty.result_turn, None);
+
+    session
+        .apply_hook_event(hook_event(HookEventKind::UserPromptSubmit))
+        .unwrap();
+    session.apply_hook_event(stop(2)).unwrap();
+    assert_eq!(session.state().unwrap().result_turn, NonZeroU32::new(2));
+
+    let other_worker = test_session(SessionPhase::Running);
+    other_worker.apply_hook_event(stop(1)).unwrap();
+    assert_eq!(other_worker.state().unwrap().result_turn, None);
 }

@@ -10,6 +10,7 @@ mod tests {
             message: None,
             notification_type: None,
             level: None,
+            result_turn: None,
             progress_kind: None,
             tool_call_id: None,
         }
@@ -109,6 +110,7 @@ mod tests {
                 message: Some("需要用户确认".to_owned()),
                 notification_type: Some("permission_prompt".to_owned()),
                 level: Some("info".to_owned()),
+                result_turn: None,
                 progress_kind: None,
                 tool_call_id: None,
             },
@@ -290,6 +292,7 @@ mod tests {
             message: Some("m".repeat(MAX_HOOK_MESSAGE_BYTES)),
             notification_type: Some("n".repeat(MAX_HOOK_SHORT_TEXT_BYTES)),
             level: Some("l".repeat(MAX_HOOK_SHORT_TEXT_BYTES)),
+            result_turn: None,
             progress_kind: Some(ProgressKind::ToolStarted),
             tool_call_id: Some("call-1".to_owned()),
         };
@@ -539,6 +542,7 @@ mod tests {
                 model: None,
                 launch: None,
                 outcome: None,
+                result_turn: None,
                 always_approve: false,
                 sandbox: None,
                 dangerously_bypass: false,
@@ -580,6 +584,7 @@ mod tests {
                 blocked_reason: None,
                 wait_reason: None,
                 outcome: None,
+                result_turn: None,
                 last_progress_kind: None,
                 since_last_progress_ms: None,
                 tool_name: None,
@@ -603,6 +608,7 @@ mod tests {
                 blocked_reason: None,
                 wait_reason: Some(WaitReason::Stalled),
                 outcome: None,
+                result_turn: None,
                 last_progress_kind: None,
                 since_last_progress_ms: None,
                 tool_name: None,
@@ -632,6 +638,7 @@ mod tests {
             model: None,
             launch: None,
             outcome: None,
+            result_turn: None,
             always_approve: false,
             sandbox: Some(CodexSandboxMode::WorkspaceWrite),
             dangerously_bypass: false,
@@ -754,6 +761,7 @@ mod tests {
                 blocked_reason: None,
                 wait_reason: Some(WaitReason::ToolSilent),
                 outcome: Some(SessionOutcome::Stalled),
+                result_turn: None,
                 last_progress_kind: Some(ProgressKind::ToolStarted),
                 since_last_progress_ms: Some(5000),
                 tool_name: Some("bash".to_owned()),
@@ -786,6 +794,7 @@ mod tests {
             parsed.result,
             Some(ResponseResult::Wait(WaitResult {
                 outcome: None,
+                result_turn: None,
                 stalled: true,
                 progress_revision: 7,
                 runtime_restarted: Some(true),
@@ -813,6 +822,7 @@ mod tests {
             parsed_legacy.result,
             Some(ResponseResult::Wait(WaitResult {
                 outcome: None,
+                result_turn: None,
                 stalled: false,
                 progress_revision: 0,
                 runtime_restarted: None,
@@ -962,5 +972,21 @@ mod tests {
             serde_json::from_value::<Request>(new_wire).unwrap(),
             create(Some(LaunchEffort::High))
         );
+    }
+
+    #[test]
+    fn hook_receipt_serializes_as_a_positive_number_and_is_optional() {
+        let mut event = hook_event(HookEventKind::Stop);
+        let legacy = serde_json::to_value(&event).unwrap();
+        assert!(legacy.get("result_turn").is_none());
+        event.result_turn = NonZeroU32::new(2);
+        let mut encoded = serde_json::to_value(&event).unwrap();
+        assert_eq!(encoded["result_turn"], 2);
+        assert_eq!(serde_json::from_value::<HookEvent>(encoded.clone()).unwrap(), event);
+        encoded["result_turn"] = 0.into();
+        assert!(serde_json::from_value::<HookEvent>(encoded).is_err());
+
+        event.kind = HookEventKind::Progress;
+        assert!(validate_hook_request("01234567-89ab-4def-8123-456789abcdef", &event).is_err());
     }
 }

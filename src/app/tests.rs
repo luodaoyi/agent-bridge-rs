@@ -501,6 +501,7 @@ fn mock_session_state(progress_revision: u64) -> crate::protocol::SessionState {
         model: None,
         launch: None,
         outcome: None,
+        result_turn: None,
         always_approve: false,
         sandbox: None,
         dangerously_bypass: false,
@@ -567,6 +568,7 @@ fn execute_wait_fires_stall_timeout_when_progress_revision_does_not_advance() {
                         blocked_reason: None,
                         wait_reason: None,
                         outcome: None,
+                        result_turn: None,
                         last_progress_kind: None,
                         since_last_progress_ms: None,
                         tool_name: None,
@@ -635,6 +637,7 @@ fn execute_wait_resets_stall_clock_when_progress_revision_advances() {
                             blocked_reason: None,
                             wait_reason: None,
                             outcome: None,
+                            result_turn: None,
                             last_progress_kind: None,
                             since_last_progress_ms: None,
                             tool_name: None,
@@ -657,6 +660,7 @@ fn execute_wait_resets_stall_clock_when_progress_revision_advances() {
                             blocked_reason: None,
                             wait_reason: Some(crate::protocol::WaitReason::Completed),
                             outcome: None,
+                            result_turn: None,
                             last_progress_kind: Some(crate::protocol::ProgressKind::TurnCompleted),
                             since_last_progress_ms: Some(0),
                             tool_name: None,
@@ -731,6 +735,7 @@ fn execute_wait_no_timeout_continues_beyond_default_stall_limit() {
                         blocked_reason: None,
                         wait_reason: done.then_some(crate::protocol::WaitReason::ProcessExited),
                         outcome: None,
+                        result_turn: None,
                         last_progress_kind: None,
                         since_last_progress_ms: None,
                         tool_name: None,
@@ -889,6 +894,7 @@ fn execute_wait_fires_wall_timeout_even_when_progress_revision_advances() {
                         blocked_reason: None,
                         wait_reason: None,
                         outcome: None,
+                        result_turn: None,
                         last_progress_kind: None,
                         since_last_progress_ms: None,
                         tool_name: None,
@@ -980,6 +986,7 @@ fn execute_wait_returns_immediately_on_non_timeout_early_server_result() {
                         blocked_reason: None,
                         wait_reason: Some(crate::protocol::WaitReason::ProcessExited),
                         outcome: None,
+                        result_turn: None,
                         last_progress_kind: None,
                         since_last_progress_ms: None,
                         tool_name: None,
@@ -1204,7 +1211,7 @@ fn output_export_assembles_multipage_utf8_report_with_compact_stdout_summary() {
 
 #[test]
 fn output_export_rejects_unrelated_or_incomplete_pages_without_replacing_a_report() {
-    use crate::protocol::{TURN_OUTPUT_SOURCE_PI, TurnOutputResult};
+    use crate::protocol::{TURN_OUTPUT_SOURCE_PI, TurnOutputResult, decode_response, encode_frame};
 
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("report.txt");
@@ -1238,6 +1245,15 @@ fn output_export_rejects_unrelated_or_incomplete_pages_without_replacing_a_repor
         },
         first.clone(),
         TurnOutputResult {
+            next_offset: 3,
+            text: String::new(),
+            ..last.clone()
+        },
+        TurnOutputResult {
+            text: String::new(),
+            ..last.clone()
+        },
+        TurnOutputResult {
             offset: 6,
             text: String::new(),
             ..last.clone()
@@ -1264,10 +1280,11 @@ fn output_export_rejects_unrelated_or_incomplete_pages_without_replacing_a_repor
                 out_path: Some(path.to_string_lossy().into_owned()),
             },
             |_| {
-                Ok(ResponseEnvelope::success(
+                let response = ResponseEnvelope::success(
                     "output-request",
                     ResponseResult::TurnOutput(pages.next().unwrap()),
-                ))
+                );
+                decode_response(&encode_frame(&response)?)
             },
         );
         assert!(result.is_err());
@@ -1325,6 +1342,7 @@ fn execute_wait_reports_tool_silent_when_working_tool_stalls_and_keeps_lease_cal
                         blocked_reason: None,
                         wait_reason: None,
                         outcome: None,
+                        result_turn: None,
                         last_progress_kind: Some(crate::protocol::ProgressKind::ToolStarted),
                         since_last_progress_ms: Some(5_000),
                         tool_name: Some("bash".to_owned()),
@@ -1412,6 +1430,7 @@ fn execute_wait_distinguishes_args_stall_from_tool_silent_and_valid_delta_resets
                         blocked_reason: None,
                         wait_reason: None,
                         outcome: None,
+                        result_turn: None,
                         last_progress_kind: Some(crate::protocol::ProgressKind::ToolArgsDelta),
                         since_last_progress_ms: Some(0),
                         tool_name: None,

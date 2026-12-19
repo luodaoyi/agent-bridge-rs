@@ -167,6 +167,7 @@ export function createAgentBridgePiExtension(pi, deps = {}) {
       const finalPath = join(turnsDir, `turn-${turnNumber}.txt`);
       writeFileSync(tmpPath, pendingText, 'utf8');
       renameSync(tmpPath, finalPath);
+      return turnNumber;
     } catch {
       // Strictly fail-open: never disrupt the Pi worker session.
     } finally {
@@ -333,8 +334,8 @@ export function createAgentBridgePiExtension(pi, deps = {}) {
       emit('StopFailure');
       return;
     }
-    flushTurnOutput();
-    emit('Stop');
+    const resultTurn = flushTurnOutput();
+    emit('Stop', resultTurn === undefined ? {} : { result_turn: resultTurn });
   });
   pi.on('session_before_compact', () => emit('PreCompact'));
   pi.on('session_compact', () => emit('PostCompact'));

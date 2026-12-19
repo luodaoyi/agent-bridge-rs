@@ -81,6 +81,7 @@ fn wait_outcome_response(
                 Some(WaitReason::RuntimeRestarted) => Some(SessionOutcome::RuntimeRestarted),
                 _ => None,
             },
+            result_turn: None,
             last_progress_kind,
             since_last_progress_ms,
             tool_name,

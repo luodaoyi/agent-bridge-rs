@@ -38,8 +38,16 @@ pub(crate) struct WorkerCapabilities {
     pub(crate) model: CapabilityStatus,
     pub(crate) effort: CapabilityStatus,
     effort_levels: Vec<&'static str>,
+    result: WorkerResultCapabilities,
     #[serde(skip)]
     effort_flag: Option<&'static str>,
+}
+
+#[derive(Serialize)]
+struct WorkerResultCapabilities {
+    completion_evidence: &'static str,
+    output: &'static str,
+    quota: CapabilityStatus,
 }
 
 pub(crate) struct WorkerLaunch {
@@ -138,6 +146,18 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         model: Unknown,
         effort: Unknown,
         effort_levels: Vec::new(),
+        result: match worker {
+            WorkerKind::Pi => WorkerResultCapabilities {
+                completion_evidence: "pi_extension",
+                output: "pi_turn_transcript",
+                quota: Unknown,
+            },
+            WorkerKind::Grok | WorkerKind::Codex => WorkerResultCapabilities {
+                completion_evidence: "worker_hooks",
+                output: "terminal_only",
+                quota: Unknown,
+            },
+        },
         effort_flag: None,
     };
     if !worker_bin_exists_for_launch(bin) {
