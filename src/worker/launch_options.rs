@@ -85,21 +85,21 @@ pub(crate) fn plan_worker_launch(
         {
             bail!("Pi model thinking suffix {suffix} conflicts with requested effort {level}");
         }
+        let capabilities = probe_worker_capabilities(worker, bin);
+        let Some(flag) = capabilities.effort_flag else {
+            bail!(
+                "{} reasoning effort capability is unavailable or could not be verified; run doctor",
+                worker.as_str()
+            );
+        };
+        if !capabilities.effort_levels.contains(&level) {
+            bail!(
+                "{} installed version does not have verified support for effort {level}",
+                worker.as_str()
+            );
+        }
         // Reuse the legacy suffix rather than adding an overriding flag.
         if existing.is_none() {
-            let capabilities = probe_worker_capabilities(worker, bin);
-            let Some(flag) = capabilities.effort_flag else {
-                bail!(
-                    "{} reasoning effort capability is unavailable or could not be verified; run doctor",
-                    worker.as_str()
-                );
-            };
-            if !capabilities.effort_levels.contains(&level) {
-                bail!(
-                    "{} installed version does not have verified support for effort {level}",
-                    worker.as_str()
-                );
-            }
             let native = if level == "off" && worker != WorkerKind::Pi {
                 "none"
             } else {

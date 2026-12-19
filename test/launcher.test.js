@@ -260,7 +260,7 @@ async function runAll() {
     const expectedCwd = realPath(cwd);
     const trace = join(home, 'worker-trace.jsonl');
     const grokEffort = join(home, 'fixture-grok-effort');
-    const unknownVersion = join(home, 'fixture-unknown-version');
+    const versionOverride = join(home, 'fixture-version');
     const hostKeys = [
       'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_TRAJECTORY_ID', 'ANTIGRAVITY_AGENT',
       'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'AGENT_BRIDGE_CLIENT_KIND', 'AGENT_BRIDGE_CLIENT_SESSION_ID',
@@ -284,12 +284,12 @@ async function runAll() {
           ', argv, cwd: process.cwd(), pid: process.pid, marker: process.env.AGENT_BRIDGE_WORKER ?? null,' +
           ' session: process.env.AGENT_BRIDGE_SESSION_ID ?? null, inheritedHost: ' + JSON.stringify(hostKeys) +
           '.some(key => Object.hasOwn(process.env, key)) }) + "\\n");',
-        'if (argv.includes("--version")) { console.log(require("node:fs").existsSync(' +
-          JSON.stringify(unknownVersion) + ') ? "fixture without a version" : "1.10.0"); process.exit(0); }',
+        'if (argv.includes("--version")) { const file = ' + JSON.stringify(versionOverride) +
+          '; console.log(require("node:fs").existsSync(file) ? require("node:fs").readFileSync(file, "utf8") : "1.10.0"); process.exit(0); }',
         "if (argv.includes('--help')) {",
         '  console.log("  --model <MODEL>");',
         '  if (' + JSON.stringify(worker) + ' === "codex") console.log("  -c, --config <key=value>");',
-        '  if (' + JSON.stringify(worker) + ' === "pi") console.log("  --thinking <level>");',
+        '  if (' + JSON.stringify(worker) + ' === "pi") console.log("  --thinking <level>  Thinking level (off, minimal, low, medium, high, xhigh)");',
         '  if (' + JSON.stringify('grok') + ' === ' + JSON.stringify(worker) +
           ' && require("node:fs").existsSync(' + JSON.stringify(grokEffort) + ')) console.log("  --effort <level>  Reasoning effort");',
         '  process.exit(0);',
@@ -412,9 +412,9 @@ async function runAll() {
           .worker_capabilities;
       };
       assert.equal(discover(join(home, 'missing-grok')).availability, 'not_installed');
-      writeFileSync(unknownVersion, 'fixture version missing');
+      writeFileSync(versionOverride, 'fixture without a version');
       assert.equal(discover().availability, 'unknown');
-      rmSync(unknownVersion);
+      rmSync(versionOverride);
       const capabilities = discover();
       assert.equal(capabilities.availability, 'available');
       assert.equal(capabilities.version, '1.10.0');
@@ -431,13 +431,11 @@ async function runAll() {
         const actual = await poll(() => readTrace().slice(before).find(entry => entry.argv.includes(prompt)),
           'missing launched effort fixture');
         assert.strictEqual(actual.argv.at(-1), prompt);
-        if (!model.endsWith(':' + nativeEffort)) {
-          const probes = readTrace().slice(before).filter(entry => entry.argv.length === 1 &&
-            ['--version', '--help'].includes(entry.argv[0]));
-          assert.ok(probes.some(entry => entry.argv[0] === '--version'));
-          assert.ok(probes.some(entry => entry.argv[0] === '--help'));
-          assert.ok(probes.every(entry => !entry.inheritedHost), 'capability probe inherited host session markers');
-        }
+        const probes = readTrace().slice(before).filter(entry => entry.argv.length === 1 &&
+          ['--version', '--help'].includes(entry.argv[0]));
+        assert.ok(probes.some(entry => entry.argv[0] === '--version'));
+        assert.ok(probes.some(entry => entry.argv[0] === '--help'));
+        assert.ok(probes.every(entry => !entry.inheritedHost), 'capability probe inherited host session markers');
         const value = flag => {
           assert.strictEqual(actual.argv.filter(arg => arg === flag).length, 1, 'expected exactly one ' + flag);
           return actual.argv[actual.argv.indexOf(flag) + 1];
@@ -463,8 +461,25 @@ async function runAll() {
         assert.notStrictEqual(a, b);
         const live = success(['list'], 'agy').sessions.map(s => s.session);
         assert.ok(live.includes(a) && live.includes(b), 'distinct effort sessions must overlap');
+        writeFileSync(versionOverride, '0.79.4');
+        deniedEffort('pi', 'fixture/pi:max', 'max', true);
+        const legacyModel = 'fixture/pi:max';
+        const legacyPrompt = 'legacy suffix-only launch';
+        const legacy = success(['create', '--worker', 'pi', '--cwd', cwd, '--model', legacyModel,
+          '--prompt', legacyPrompt], 'agy').session;
+        active.push(legacy);
+        const legacyTrace = await poll(() => readTrace().find(entry => entry.argv.includes(legacyPrompt)),
+          'missing Pi suffix-only launch');
+        assert.ok(legacyTrace.argv.includes(legacyModel));
+        assert.ok(!legacyTrace.argv.includes('--thinking'));
+        assert.strictEqual(success(['close', '--session', legacy], 'agy').accepted, true);
+        active.pop();
+        const supported = await launchEffort('pi', 'fixture/pi:low', 'low', 'low');
+        assert.strictEqual(success(['close', '--session', supported], 'agy').accepted, true);
+        active.pop();
+        rmSync(versionOverride);
         for (const [worker, model, effort, native] of [
-          ['pi', 'fixture/pi:low', 'low', 'low'], ['pi', 'fixture/pi', 'high', 'high'],
+          ['pi', 'fixture/pi', 'high', 'high'],
           ['grok', 'fixture-grok', 'off', 'none'],
         ]) {
           const id = await launchEffort(worker, model, effort, native);
