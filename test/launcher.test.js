@@ -300,133 +300,133 @@ async function runAll() {
     const { once } = require('node:events');
     const { setTimeout: delay } = require('node:timers/promises');
     const home = mkdtempSync(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'ab-matrix-'));
-    const cwd = join(home, 'worker cwd');
-    mkdirSync(cwd);
-    // The Windows runner may spell the same directory using a DOS 8.3 alias.
-    const expectedCwd = realPath(cwd);
-    const trace = join(home, 'worker-trace.jsonl');
-    const grokEffort = join(home, 'fixture-grok-effort');
-    const permissionPrompt = 'fixture structured permission';
-    const permissionTrace = join(home, 'permission-events');
-    const permissionStage = join(home, 'permission-stage');
-    const versionOverride = join(home, 'fixture-version');
-    const agyHelpVariant = join(home, 'agy-help-variant');
-    const kimiModeFile = join(home, 'kimi-permission-mode');
-    const kimiTrace = join(home, 'kimi-acp.jsonl');
-    const kimiFixture = join(home, 'node_modules', 'kimi-acp.cjs');
-    const kimiModel = 'fixture-kimi-model';
-    writeFileSync(kimiFixture, readFileSync(join(root, 'test', 'fixtures', 'kimi-acp.cjs')));
-    const hostKeys = [
-      'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_TRAJECTORY_ID', 'ANTIGRAVITY_AGENT',
-      'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'AGENT_BRIDGE_CLIENT_KIND', 'AGENT_BRIDGE_CLIENT_SESSION_ID',
-    ];
-    const isoEnv = {
-      ...process.env,
-      HOME: home, USERPROFILE: home, LOCALAPPDATA: home, CODEX_HOME: join(home, 'codex-state'),
-      GROK_HOME: join(home, 'grok-state'), AGENT_BRIDGE_HOME: join(home, 'bridge'),
-      XDG_RUNTIME_DIR: home, USERNAME: 'ab-matrix-' + process.pid, USERDOMAIN: 'local',
-      AGENT_BRIDGE_WEB_ADDR: '127.0.0.1:0',
-      PATH: home + delimiter + process.env.PATH,
-    };
-    for (const name of [...hostKeys, 'AGENT_BRIDGE_SESSION_ID', 'AGENT_BRIDGE_WORKER']) delete isoEnv[name];
-    mkdirSync(join(home, 'node_modules'));
-    const makeStub = (worker) => {
-      const script = join('node_modules', worker + '-stub.cjs');
-      writeFileSync(join(home, script), [
-        "const { appendFileSync } = require('node:fs');",
-        'const argv = process.argv.slice(2);',
-        'appendFileSync(' + JSON.stringify(trace) + ', JSON.stringify({ worker: ' + JSON.stringify(worker) +
-          ', argv, cwd: process.cwd(), pid: process.pid, marker: process.env.AGENT_BRIDGE_WORKER ?? null,' +
-          ' session: process.env.AGENT_BRIDGE_SESSION_ID ?? null, inheritedHost: ' + JSON.stringify(hostKeys) +
-          '.some(key => Object.hasOwn(process.env, key)) }) + "\\n");',
-        'if (argv.includes("--version")) { const file = ' + JSON.stringify(versionOverride) +
-          '; console.log(require("node:fs").existsSync(file) ? require("node:fs").readFileSync(file, "utf8") : ' +
-          JSON.stringify(worker === 'kimi' ? '2.10.1' : '1.10.0') + '); process.exit(0); }',
-        "if (argv.includes('--help')) {",
-        '  console.log("  --model <MODEL>");',
-        '  if (' + JSON.stringify(worker) + ' === "kimi") console.log("  acp  Run Agent Client Protocol (ACP) over stdio");',
-        '  if (' + JSON.stringify(worker) + ' === "codex") console.log("  -c, --config <key=value>");',
-        '  if (' + JSON.stringify(worker) + ' === "pi") console.log("  --thinking <level>  Thinking level (off, minimal, low, medium, high, xhigh)");',
-        '  if (' + JSON.stringify(worker) + ' === "agy") {',
-        '    const fs = require("node:fs"), variantPath = ' + JSON.stringify(agyHelpVariant) + ';',
-        '    const variant = fs.existsSync(variantPath) ? fs.readFileSync(variantPath, "utf8") : "";',
-        '    console.error("  --input-format                  Input format: it requires --output-format stream-json (default text)");',
-        '    const formats = variant === "no-json" ? "text, stream-json" : "text, json, stream-json";',
-        '    console.error("  --output-format                 Output format for print mode (" + formats + ") (default text)");',
-        '    for (const option of ["-p, --print <prompt>", "--disable-slash-commands", "--no-server", "--effort <level> (none|low|medium|high|xhigh|max)"]) console.error("  " + option);',
-        '    if (variant !== "no-settings") console.error("  --settings <json>");',
-        '  }',
-        '  if (' + JSON.stringify('grok') + ' === ' + JSON.stringify(worker) +
-          ' && require("node:fs").existsSync(' + JSON.stringify(grokEffort) + ')) console.log("  --effort <level>  Reasoning effort");',
-        '  process.exit(0);',
-        '}',
-        'if (argv.includes(' + JSON.stringify(permissionPrompt) + ')) {',
-        '  const session_id = argv[argv.indexOf("--session-id") + 1];',
-        '  const fire = (kind, tool) => {',
-        '    const result = require("node:child_process").spawnSync(' + JSON.stringify(binary) +
-          ', ["__hook", "--worker", "grok"], { windowsHide: true, input: JSON.stringify({' +
-          ' hook_event_name: kind, session_id, cwd: process.cwd(), tool_name: "fixture-helper", tool_call_id: tool }) });',
-        '    if (result.status !== 0) process.exit(3);',
-        '    appendFileSync(' + JSON.stringify(permissionTrace) + ', kind + ":" + tool + "\\n");',
-        '  };',
-        '  fire("PermissionRequest", "permission-1");',
-        '  let lastStage = "";',
-        '  const fs = require("node:fs"), stagePath = ' + JSON.stringify(permissionStage) + ';',
-        '  const stages = setInterval(() => {',
-        '    const stage = fs.existsSync(stagePath) ? fs.readFileSync(stagePath, "utf8") : "";',
-        '    if (stage === lastStage) return;',
-        '    lastStage = stage;',
-        '    if (stage === "unrelated") fire("PostToolUse", "other-2");',
-        '    if (stage === "resolved") fire("PostToolUse", "permission-1");',
-        '    if (stage === "stopped") { fire("Stop", "permission-1"); clearInterval(stages); }',
-        '  }, 25);',
-        '}',
-        'if (' + JSON.stringify(worker) + ' === "agy") {',
-        '  const prompt = argv[argv.indexOf("--print") + 1];',
-        '  if (prompt === "hold AGY fixture") { setTimeout(() => {}, 20000); } else {',
-        '    const input = require("node:fs").readFileSync("agy-sample.txt", "utf8");',
-        '    console.error(JSON.stringify({ conversation_id: "diagnostic", status: "SUCCESS", response: "stderr only" }));',
-        '    console.log(JSON.stringify({ conversation_id: "fixture-cid", status: prompt === "fail AGY fixture" ? "ERROR" : "SUCCESS", response: input }));',
-        '  }',
-        '} else if (' + JSON.stringify(worker) + ' === "kimi") {',
-        '  require(' + JSON.stringify(kimiFixture) + ').run(' + JSON.stringify({ trace: kimiTrace, modeFile: kimiModeFile, model: kimiModel }) + ');',
-        '} else { setTimeout(() => {}, 20000); }',
-      ].join('\n'));
-      const win = process.platform === 'win32';
-      const stub = join(home, worker + (win ? '.cmd' : ''));
-      writeFileSync(stub, win
-        ? '@echo off\r\n"' + process.execPath + '" "%~dp0' + script + '" %*\r\n'
-        : '#!/usr/bin/env sh\nexec "' + process.execPath + '" "' + join(home, script) + '" "$@"\n',
-      { mode: 0o700 });
-      return stub;
-    };
-    for (const worker of ['codex', 'grok', 'pi', 'agy', 'kimi']) isoEnv[worker.toUpperCase() + '_BIN'] = makeStub(worker);
-    isoEnv.GEMINI_BIN = makeStub('gemini');
-    for (const worker of ['claude', 'claude-code', 'anthropic', 'anthropic-agent', 'unknown-worker']) makeStub(worker);
-    const hostEnv = {
-      codex: { CODEX_THREAD_ID: 'fixture-codex-host' },
-      agy: { ANTIGRAVITY_CONVERSATION_ID: 'fixture-agy-host' },
-      claude: { AGENT_BRIDGE_CLIENT_KIND: 'claude', AGENT_BRIDGE_CLIENT_SESSION_ID: 'fixture-unsupported' },
-      anthropic: { AGENT_BRIDGE_CLIENT_KIND: 'anthropic', AGENT_BRIDGE_CLIENT_SESSION_ID: 'fixture-unsupported' },
-    };
-    const readTrace = () => existsSync(trace)
-      ? readFileSync(trace, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
-      : [];
-    const bridge = (args, host) => spawnSync(binary, args, {
-      cwd: home, env: { ...isoEnv, ...hostEnv[host] }, encoding: 'utf8', timeout: 8000, windowsHide: true,
-    });
-    const success = (args, host) => {
-      const result = bridge(args, host);
-      assert.strictEqual(result.status, 0, result.stdout || result.stderr || String(result.error));
-      const body = JSON.parse(result.stdout);
-      assert.strictEqual(body.ok, true, result.stdout);
-      return body.result.value;
-    };
-    const runtime = spawn(binary, ['server', 'run'], { cwd: home, stdio: 'ignore', windowsHide: true,
-      env: { ...isoEnv, CODEX_THREAD_ID: 'runtime-host-marker', ANTIGRAVITY_CONVERSATION_ID: 'runtime-host-marker' } });
-    const stopped = once(runtime, 'close');
-    let owned = false;
+    let runtime, stopped, bridge, owned = false;
     try {
+      const cwd = join(home, 'worker cwd');
+      mkdirSync(cwd);
+      // The Windows runner may spell the same directory using a DOS 8.3 alias.
+      const expectedCwd = realPath(cwd);
+      const trace = join(home, 'worker-trace.jsonl');
+      const grokEffort = join(home, 'fixture-grok-effort');
+      const permissionPrompt = 'fixture structured permission';
+      const permissionTrace = join(home, 'permission-events');
+      const permissionStage = join(home, 'permission-stage');
+      const versionOverride = join(home, 'fixture-version');
+      const agyHelpVariant = join(home, 'agy-help-variant');
+      const kimiModeFile = join(home, 'kimi-permission-mode');
+      const kimiTrace = join(home, 'kimi-acp.jsonl');
+      const kimiFixture = join(home, 'node_modules', 'kimi-acp.cjs');
+      const kimiModel = 'fixture-kimi-model';
+      mkdirSync(join(home, 'node_modules'));
+      writeFileSync(kimiFixture, readFileSync(join(root, 'test', 'fixtures', 'kimi-acp.cjs')));
+      const hostKeys = [
+        'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_TRAJECTORY_ID', 'ANTIGRAVITY_AGENT',
+        'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'AGENT_BRIDGE_CLIENT_KIND', 'AGENT_BRIDGE_CLIENT_SESSION_ID',
+      ];
+      const isoEnv = {
+        ...process.env,
+        HOME: home, USERPROFILE: home, LOCALAPPDATA: home, CODEX_HOME: join(home, 'codex-state'),
+        GROK_HOME: join(home, 'grok-state'), AGENT_BRIDGE_HOME: join(home, 'bridge'),
+        XDG_RUNTIME_DIR: home, USERNAME: 'ab-matrix-' + process.pid, USERDOMAIN: 'local',
+        AGENT_BRIDGE_WEB_ADDR: '127.0.0.1:0',
+        PATH: home + delimiter + process.env.PATH,
+      };
+      for (const name of [...hostKeys, 'AGENT_BRIDGE_SESSION_ID', 'AGENT_BRIDGE_WORKER']) delete isoEnv[name];
+      const makeStub = (worker) => {
+        const script = join('node_modules', worker + '-stub.cjs');
+        writeFileSync(join(home, script), [
+          "const { appendFileSync } = require('node:fs');",
+          'const argv = process.argv.slice(2);',
+          'appendFileSync(' + JSON.stringify(trace) + ', JSON.stringify({ worker: ' + JSON.stringify(worker) +
+            ', argv, cwd: process.cwd(), pid: process.pid, marker: process.env.AGENT_BRIDGE_WORKER ?? null,' +
+            ' session: process.env.AGENT_BRIDGE_SESSION_ID ?? null, inheritedHost: ' + JSON.stringify(hostKeys) +
+            '.some(key => Object.hasOwn(process.env, key)) }) + "\\n");',
+          'if (argv.includes("--version")) { const file = ' + JSON.stringify(versionOverride) +
+            '; console.log(require("node:fs").existsSync(file) ? require("node:fs").readFileSync(file, "utf8") : ' +
+            JSON.stringify(worker === 'kimi' ? '2.10.1' : '1.10.0') + '); process.exit(0); }',
+          "if (argv.includes('--help')) {",
+          '  console.log("  --model <MODEL>");',
+          '  if (' + JSON.stringify(worker) + ' === "kimi") console.log("  acp  Run Agent Client Protocol (ACP) over stdio");',
+          '  if (' + JSON.stringify(worker) + ' === "codex") console.log("  -c, --config <key=value>");',
+          '  if (' + JSON.stringify(worker) + ' === "pi") console.log("  --thinking <level>  Thinking level (off, minimal, low, medium, high, xhigh)");',
+          '  if (' + JSON.stringify(worker) + ' === "agy") {',
+          '    const fs = require("node:fs"), variantPath = ' + JSON.stringify(agyHelpVariant) + ';',
+          '    const variant = fs.existsSync(variantPath) ? fs.readFileSync(variantPath, "utf8") : "";',
+          '    console.error("  --input-format                  Input format: it requires --output-format stream-json (default text)");',
+          '    const formats = variant === "no-json" ? "text, stream-json" : "text, json, stream-json";',
+          '    console.error("  --output-format                 Output format for print mode (" + formats + ") (default text)");',
+          '    for (const option of ["-p, --print <prompt>", "--disable-slash-commands", "--no-server", "--effort <level> (none|low|medium|high|xhigh|max)"]) console.error("  " + option);',
+          '    if (variant !== "no-settings") console.error("  --settings <json>");',
+          '  }',
+          '  if (' + JSON.stringify('grok') + ' === ' + JSON.stringify(worker) +
+            ' && require("node:fs").existsSync(' + JSON.stringify(grokEffort) + ')) console.log("  --effort <level>  Reasoning effort");',
+          '  process.exit(0);',
+          '}',
+          'if (argv.includes(' + JSON.stringify(permissionPrompt) + ')) {',
+          '  const session_id = argv[argv.indexOf("--session-id") + 1];',
+          '  const fire = (kind, tool) => {',
+          '    const result = require("node:child_process").spawnSync(' + JSON.stringify(binary) +
+            ', ["__hook", "--worker", "grok"], { windowsHide: true, input: JSON.stringify({' +
+            ' hook_event_name: kind, session_id, cwd: process.cwd(), tool_name: "fixture-helper", tool_call_id: tool }) });',
+          '    if (result.status !== 0) process.exit(3);',
+          '    appendFileSync(' + JSON.stringify(permissionTrace) + ', kind + ":" + tool + "\\n");',
+          '  };',
+          '  fire("PermissionRequest", "permission-1");',
+          '  let lastStage = "";',
+          '  const fs = require("node:fs"), stagePath = ' + JSON.stringify(permissionStage) + ';',
+          '  const stages = setInterval(() => {',
+          '    const stage = fs.existsSync(stagePath) ? fs.readFileSync(stagePath, "utf8") : "";',
+          '    if (stage === lastStage) return;',
+          '    lastStage = stage;',
+          '    if (stage === "unrelated") fire("PostToolUse", "other-2");',
+          '    if (stage === "resolved") fire("PostToolUse", "permission-1");',
+          '    if (stage === "stopped") { fire("Stop", "permission-1"); clearInterval(stages); }',
+          '  }, 25);',
+          '}',
+          'if (' + JSON.stringify(worker) + ' === "agy") {',
+          '  const prompt = argv[argv.indexOf("--print") + 1];',
+          '  if (prompt === "hold AGY fixture") { setTimeout(() => {}, 20000); } else {',
+          '    const input = require("node:fs").readFileSync("agy-sample.txt", "utf8");',
+          '    console.error(JSON.stringify({ conversation_id: "diagnostic", status: "SUCCESS", response: "stderr only" }));',
+          '    console.log(JSON.stringify({ conversation_id: "fixture-cid", status: prompt === "fail AGY fixture" ? "ERROR" : "SUCCESS", response: input }));',
+          '  }',
+          '} else if (' + JSON.stringify(worker) + ' === "kimi") {',
+          '  require(' + JSON.stringify(kimiFixture) + ').run(' + JSON.stringify({ trace: kimiTrace, modeFile: kimiModeFile, model: kimiModel }) + ');',
+          '} else { setTimeout(() => {}, 20000); }',
+        ].join('\n'));
+        const win = process.platform === 'win32';
+        const stub = join(home, worker + (win ? '.cmd' : ''));
+        writeFileSync(stub, win
+          ? '@echo off\r\n"' + process.execPath + '" "%~dp0' + script + '" %*\r\n'
+          : '#!/usr/bin/env sh\nexec "' + process.execPath + '" "' + join(home, script) + '" "$@"\n',
+        { mode: 0o700 });
+        return stub;
+      };
+      for (const worker of ['codex', 'grok', 'pi', 'agy', 'kimi']) isoEnv[worker.toUpperCase() + '_BIN'] = makeStub(worker);
+      isoEnv.GEMINI_BIN = makeStub('gemini');
+      for (const worker of ['claude', 'claude-code', 'anthropic', 'anthropic-agent', 'unknown-worker']) makeStub(worker);
+      const hostEnv = {
+        codex: { CODEX_THREAD_ID: 'fixture-codex-host' },
+        agy: { ANTIGRAVITY_CONVERSATION_ID: 'fixture-agy-host' },
+        claude: { AGENT_BRIDGE_CLIENT_KIND: 'claude', AGENT_BRIDGE_CLIENT_SESSION_ID: 'fixture-unsupported' },
+        anthropic: { AGENT_BRIDGE_CLIENT_KIND: 'anthropic', AGENT_BRIDGE_CLIENT_SESSION_ID: 'fixture-unsupported' },
+      };
+      const readTrace = () => existsSync(trace)
+        ? readFileSync(trace, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
+        : [];
+      bridge = (args, host) => spawnSync(binary, args, {
+        cwd: home, env: { ...isoEnv, ...hostEnv[host] }, encoding: 'utf8', timeout: 8000, windowsHide: true,
+      });
+      const success = (args, host) => {
+        const result = bridge(args, host);
+        assert.strictEqual(result.status, 0, result.stdout || result.stderr || String(result.error));
+        const body = JSON.parse(result.stdout);
+        assert.strictEqual(body.ok, true, result.stdout);
+        return body.result.value;
+      };
+      runtime = spawn(binary, ['server', 'run'], { cwd: home, stdio: 'ignore', windowsHide: true,
+        env: { ...isoEnv, CODEX_THREAD_ID: 'runtime-host-marker', ANTIGRAVITY_CONVERSATION_ID: 'runtime-host-marker' } });
+      stopped = once(runtime, 'close');
       await poll(() => {
         const status = bridge(['server', 'status']);
         return (owned = status.status === 0 && JSON.parse(status.stdout).result.value.process_id === runtime.pid);
@@ -874,11 +874,13 @@ async function runAll() {
       assert.deepStrictEqual(success(['list']).sessions, []);
       assert.deepStrictEqual(readTrace(), beforeRejected, 'forbidden terminal must not launch or probe a Worker');
     } finally {
-      if (owned) bridge(['server', 'stop']);
-      await Promise.race([stopped, delay(2000)]);
-      if (runtime.exitCode === null && runtime.signalCode === null) {
-        runtime.kill();
-        await stopped;
+      if (runtime) {
+        if (owned) bridge(['server', 'stop']);
+        await Promise.race([stopped, delay(2000)]);
+        if (runtime.exitCode === null && runtime.signalCode === null) {
+          runtime.kill();
+          await stopped;
+        }
       }
       rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     }
