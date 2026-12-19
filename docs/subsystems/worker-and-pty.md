@@ -66,3 +66,13 @@ AGY 跑在现有 Runtime 创建的进程组或 Job Object 里；`close --session
 cargo test --locked worker::
 cargo test --locked session::
 ```
+
+## Qoder CLI 单次 Worker 候选（#119）
+
+只允许已识别的 Codex 宿主使用 `create --worker qoder --prompt …`。仅从 `QODER_BIN` 或 PATH 的 `qoder` 发现，不以 IDE、其他 CLI 或模型代替；仍可用 `QODER_BIN` 指定正式包中的 `qodercli`。探测只运行 `--version` 与 `--help`，目前仅接纳已核对发布包的稳定版 1.2.1。Windows 接受原生可执行文件或可直接解析成 Node 参数的 npm 包装，不以 shell 转发任务。宿主、PTY、策略、自动审批、绕过权限与 effort 的拒绝沿用既有入口。
+
+按 [官方脚本接口](https://docs.qoder.com/cli/run-in-scripts) 和 [官方权限说明](https://docs.qoder.com/cli/permissions)，以独占子进程运行 `--print --input-format text --output-format stream-json --permission-mode dont_ask --strict-mcp-config --setting-sources "" --no-session-persistence --session-id <本轮 UUID>`。任务原始字节写入有限的 stdin，不作 shell 拼接，不解释原生斜杠命令。仅显式请求且帮助确认支持时传 `--model`；回执不会将传递参数误作实际生效。禁止 Bridge 自动批准，跳过这些设置与 MCP 来源，不提供原生许可回复通道。这不是 OS 沙箱，不授予受限审计资格。
+
+以 [官方 1.2.1 npm 发布件](https://registry.npmjs.org/@qoder-ai/qodercli/-/qodercli-1.2.1.tgz) 的原生生产者和 [官方事件定义](https://docs.qoder.com/cli/sdk/references-typescript) 核对同一 UUID 的 `system/init` 及其 `permissionMode:dontAsk` 与版本。只有同会话的末条 `result` 为 `success`、`is_error=false`、`stop_reason:end_turn`、没有异常结束字段或许可拒绝、正文非空且进程零退出，才发布 `qoder_headless_jsonl`。不会把中间事件、旧结果或原始诊断当结论；关闭沿用 Runtime 回收本次进程树。
+
+默认 CI 使用临时子进程，不读取用户配置或消耗模型额度。真实探针由操作者显式执行：`node scripts/qoder-worker-probe.mjs --run-live <绝对 Bridge 路径> <绝对 Qoder 路径> <系统临时目录下专用空目录的绝对路径> [模型]`。只有已确认 CLI 的认证和写入可隔离时才运行；不复制、读取或修改正式配置和凭据。实际配置边界、跨平台适配和真实行为未验证时保持候选。
