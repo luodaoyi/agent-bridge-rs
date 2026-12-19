@@ -70,6 +70,9 @@ export async function dispatchRepair({
         maxTotalAudits: state.limits.maxTotalAudits,
       });
     }
+    const review = state.audits.designReview;
+    const reviewResult = state.audits.requests[review.requestId];
+    const reviewCompleted = reviewResult?.status === 'completed' && reviewResult.result?.valid === true;
     const alternateByRoot = {};
     for (const rootId of rootIdsResolved) {
       const account = ensureRoot(state, rootId, at);
@@ -78,8 +81,8 @@ export async function dispatchRepair({
         return resultError('ROOT_LOCKED', { rootId, reason: account.lockReason });
       }
       if (needsAlternate) {
-        if (!state.audits.designReview.used) {
-          return state.audits.designReview.required
+        if (!reviewCompleted) {
+          return review.required
             ? resultError('DESIGN_REVIEW_REQUIRED', { rootId })
             : resultError('FIX_ATTEMPT_LIMIT', { rootId, localAttempts: account.localAttempts });
         }
@@ -95,7 +98,7 @@ export async function dispatchRepair({
           });
         }
         alternateByRoot[rootId] = evidence;
-      } else if (state.audits.designReview.required && !state.audits.designReview.used) {
+      } else if (review.required && !reviewCompleted) {
         return resultError('DESIGN_REVIEW_REQUIRED', { rootId });
       }
     }
@@ -266,16 +269,6 @@ export function completeRepairValidation({
         account.lockReason = `alternate_design_failed:${batchId}`;
         account.alternate.failed = true;
       }
-      if (
-        account.consecutiveNoGain >= state.limits.maxNoGainBatches &&
-        !state.audits.designReview.used
-      ) {
-        const dr = state.audits.designReview;
-        dr.required = true;
-        dr.triggerRootId = rootId;
-        dr.triggerReason = 'consecutive_no_gain_batches';
-        dr.triggeredAt = at;
-      }
       account.updatedAt = at;
       normalizedOutcomes.push({
         rootId,
@@ -285,6 +278,16 @@ export function completeRepairValidation({
         regression,
         resolved: outcome.resolved === true,
       });
+    }
+    const netGain = normalizedOutcomes.some(({ gain }) => gain) &&
+      !normalizedOutcomes.some(({ regression }) => regression);
+    state.consecutiveNoGainBatches = netGain ? 0 : (state.consecutiveNoGainBatches ?? 0) + 1;
+    const review = state.audits.designReview;
+    if (state.consecutiveNoGainBatches >= state.limits.maxNoGainBatches &&
+        !review.used && !review.required) {
+      review.required = true;
+      review.triggerReason = 'consecutive_no_gain_batches';
+      review.triggeredAt = at;
     }
     batch.status = 'validated';
     batch.validatedAt = at;

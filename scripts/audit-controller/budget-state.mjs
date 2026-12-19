@@ -81,6 +81,7 @@ export function createBudgetState(taskId, limits = {}) {
     },
     roots: {},
     batches: {},
+    consecutiveNoGainBatches: 0,
     mergedRoots: {},
     unresolved: [],
     unresolvedSeq: 0,
@@ -222,6 +223,9 @@ export function requestedBudgetError(state, kind) {
       usedTotal: audits.usedTotal,
       maxTotalAudits: limits.maxTotalAudits,
     });
+  }
+  if (kind === 'normal' && audits.designReview.required) {
+    return resultError('DESIGN_REVIEW_REQUIRED');
   }
   if (kind === 'normal' && audits.usedNormal >= limits.maxNormalAudits) {
     return resultError('NORMAL_AUDIT_BUDGET_EXHAUSTED', {

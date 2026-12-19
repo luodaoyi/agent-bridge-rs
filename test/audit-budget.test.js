@@ -525,6 +525,7 @@ test('two failed local batches block third repair dispatch and interrupted batch
       }).ok,
       true
     );
+    assert.equal(completeAudit({ stateDir, taskId: TASK_ID, requestId: 'req-review-before-root-2', valid: true }).adopted, true);
     const interrupted = await dispatchRepair({
       stateDir,
       taskId: TASK_ID,
@@ -620,6 +621,7 @@ test('gain resets consecutive no-gain count, early design review allows one alte
     assert.equal(reviewState.audits.usedNormal, 0);
     assert.equal(reviewState.audits.usedTotal, 1);
 
+    assert.equal(completeAudit({ stateDir, taskId: TASK_ID, requestId: 'req-early-review', valid: true }).adopted, true);
     const missingEvidence = await dispatchRepair({
       stateDir,
       taskId: TASK_ID,
@@ -860,5 +862,56 @@ test('root merge deduplicates shared batch gain, no-gain, and regression histori
       merged.target.regressions.map((entry) => entry.batchId),
       ['shared-regression']
     );
+  });
+});
+
+test('net gain is counted per validated batch across roots and ignores duplicate settlement', async () => {
+  await withSandbox(async (stateDir) => {
+    const key = { stateDir, taskId: TASK_ID };
+    async function settle(batchId, outcomes) {
+      const batch = await dispatchRepair({
+        ...key, batchId, rootIds: outcomes.map(({ rootId }) => rootId),
+        dispatch: async () => ({}),
+      });
+      assert.equal(batch.ok, true);
+      assert.equal(completeRepairValidation({ ...key, batchId, outcomes }).adopted, true);
+      assert.equal(completeRepairValidation({ ...key, batchId, outcomes }).reused, true);
+      return getBudgetStatus(key).designReviewRequired;
+    }
+    assert.equal(await settle('no-gain', [{ rootId: 'root-1' }]), false);
+    assert.equal(await settle('gain', [
+      { rootId: 'root-1' }, { rootId: 'root-2', gain: gainEvidence() },
+    ]), false);
+    assert.equal(await settle('mixed-regression', [
+      { rootId: 'root-3', gain: gainEvidence() }, { rootId: 'root-4', regression: true },
+    ]), false);
+    assert.equal(await settle('no-gain-again', [{ rootId: 'root-5' }]), true);
+  });
+});
+
+test('reserving or invalidating a required review does not authorize repairs or another review', async () => {
+  await withSandbox(async (stateDir) => {
+    const key = { stateDir, taskId: TASK_ID };
+    assert.equal(reserveAudit({ ...key, requestId: 'normal-reserved', kind: 'normal' }).ok, true);
+    assert.equal(triggerDesignReview({ ...key, reason: 'rethink design', early: true }).ok, true);
+    assert.equal(reserveAudit({ ...key, requestId: 'review', kind: 'design_review' }).ok, true);
+    for (const suffix of ['reserved', 'invalid']) {
+      const repair = await dispatchRepair({
+        ...key, batchId: suffix, rootIds: ['root-1'],
+        dispatch: async () => assert.fail('premature repair dispatch'),
+      });
+      assert.equal(repair.errorCode, 'DESIGN_REVIEW_REQUIRED');
+      assert.equal(reserveAudit({ ...key, requestId: suffix, kind: 'normal' }).errorCode,
+        'DESIGN_REVIEW_REQUIRED');
+      assert.equal((await dispatchAudit({
+        ...key, requestId: 'normal-reserved', kind: 'normal',
+        dispatch: async () => assert.fail('premature audit dispatch'),
+      })).errorCode, 'DESIGN_REVIEW_REQUIRED');
+      if (suffix === 'reserved') {
+        assert.equal(completeAudit({ ...key, requestId: 'review', valid: false }).adopted, true);
+      }
+    }
+    assert.equal(reserveAudit({ ...key, requestId: 'repeat', kind: 'design_review' }).errorCode,
+      'DESIGN_REVIEW_ALREADY_USED');
   });
 });
