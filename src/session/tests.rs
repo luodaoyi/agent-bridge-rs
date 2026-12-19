@@ -621,7 +621,8 @@ fn builds_only_interactive_grok_arguments() {
         config.dangerously_bypass,
         TEST_PROVIDER_SESSION_ID,
         Some(&grok_home),
-    );
+    )
+    .unwrap();
     assert_eq!(command.get_env("GROK_BRIDGE_SESSION"), None);
     assert_eq!(command.get_env("GROK_BRIDGE_HOOK_TOKEN"), None);
     assert_eq!(command.get_env("GROK_HOME"), Some(grok_home.as_os_str()));

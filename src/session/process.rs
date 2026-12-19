@@ -18,6 +18,47 @@ use std::time::Duration;
 
 use super::TERMINATION_GRACE_MIN_MS;
 
+#[cfg(not(windows))]
+pub(super) fn build_unix_worker_command(
+    config: &super::LaunchConfig,
+    provider_session_id: &str,
+    state_dir: Option<&std::path::Path>,
+) -> anyhow::Result<portable_pty::CommandBuilder> {
+    use super::{WorkerKind, agy, worker};
+    if config.worker == WorkerKind::Agy {
+        return agy::wrap(config);
+    }
+    let mut command = worker::build_worker_command(
+        config.worker,
+        &config.bin,
+        &config.cwd,
+        None,
+        config
+            .launch
+            .as_ref()
+            .map_or(config.model.as_deref(), worker::WorkerLaunch::model),
+        config.always_approve,
+        config.sandbox,
+        config.dangerously_bypass,
+        provider_session_id,
+        state_dir,
+    )?;
+    if let Some(launch) = config.launch.as_ref() {
+        launch.apply(&mut command);
+    }
+    if let Some(prompt) = config.prompt.as_deref() {
+        command.arg(prompt);
+    }
+    if let Some(policy) = config.pi_policy.as_ref() {
+        worker::apply_pi_policy(&mut command, policy.path())?;
+    }
+    if let Some(dir) = config.pi_turns_dir.as_deref() {
+        command.env("AGENT_BRIDGE_TURNS_DIR", dir.as_os_str());
+    }
+    Ok(command)
+}
+
+
 /// Highest Unix process-group signal already sent for this session.
 #[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum TerminationLevel {

@@ -989,4 +989,12 @@ mod tests {
         event.kind = HookEventKind::Progress;
         assert!(validate_hook_request("01234567-89ab-4def-8123-456789abcdef", &event).is_err());
     }
+
+    #[test]
+    fn agy_worker_wire_name_is_distinct_from_host_and_gemini() {
+        assert_eq!(serde_json::from_str::<WorkerKind>(r#""agy""#).unwrap(), WorkerKind::Agy);
+        assert_eq!(WorkerKind::Agy.as_str(), "agy");
+        assert!(serde_json::from_str::<WorkerKind>(r#""gemini""#).is_err());
+        assert!(serde_json::from_str::<WorkerKind>(r#""antigravity""#).is_err());
+    }
 }

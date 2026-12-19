@@ -52,6 +52,7 @@ pub(crate) enum WorkerKind {
     Grok,
     Codex,
     Pi,
+    Agy,
 }
 
 impl WorkerKind {
@@ -60,6 +61,7 @@ impl WorkerKind {
             Self::Grok => "grok",
             Self::Codex => "codex",
             Self::Pi => "pi",
+            Self::Agy => "agy",
         }
     }
 }
@@ -78,7 +80,8 @@ impl FromStr for WorkerKind {
             "grok" => Ok(Self::Grok),
             "codex" => Ok(Self::Codex),
             "pi" => Ok(Self::Pi),
-            other => bail!("unsupported worker: {other}; expected 'grok', 'codex', or 'pi'"),
+            "agy" => Ok(Self::Agy),
+            other => bail!("unsupported worker: {other}; expected 'grok', 'codex', 'pi', or 'agy'"),
         }
     }
 }

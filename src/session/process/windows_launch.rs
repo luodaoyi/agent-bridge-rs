@@ -28,30 +28,35 @@ pub(in crate::session) fn build_windows_launcher_command(
     provider_session_id: &str,
     state_dir: Option<&Path>,
 ) -> Result<(CommandBuilder, WindowsLaunchGate, WindowsJob)> {
-    let codex_no_daemon = config.worker == WorkerKind::Codex
-        && worker::codex_supports_no_daemon(config.bin.as_os_str());
-    let mut worker_cmd = worker::build_worker_command_with_options(
-        config.worker,
-        &config.bin,
-        &config.cwd,
-        None,
-        config
-            .launch
-            .as_ref()
-            .map_or(config.model.as_deref(), worker::WorkerLaunch::model),
-        config.always_approve,
-        config.sandbox,
-        config.dangerously_bypass,
-        provider_session_id,
-        state_dir,
-        codex_no_daemon,
-    );
-    if let Some(launch) = config.launch.as_ref() {
-        launch.apply(&mut worker_cmd);
-    }
-    if let Some(prompt) = config.prompt.as_deref() {
-        worker_cmd.arg(prompt);
-    }
+    let mut worker_cmd = if config.worker == WorkerKind::Agy {
+        super::super::agy::wrap(config)?
+    } else {
+        let codex_no_daemon = config.worker == WorkerKind::Codex
+            && worker::codex_supports_no_daemon(config.bin.as_os_str());
+        let mut worker_cmd = worker::build_worker_command_with_options(
+            config.worker,
+            &config.bin,
+            &config.cwd,
+            None,
+            config
+                .launch
+                .as_ref()
+                .map_or(config.model.as_deref(), worker::WorkerLaunch::model),
+            config.always_approve,
+            config.sandbox,
+            config.dangerously_bypass,
+            provider_session_id,
+            state_dir,
+            codex_no_daemon,
+        )?;
+        if let Some(launch) = config.launch.as_ref() {
+            launch.apply(&mut worker_cmd);
+        }
+        if let Some(prompt) = config.prompt.as_deref() {
+            worker_cmd.arg(prompt);
+        }
+        worker_cmd
+    };
     let gate = WindowsLaunchGate::create()?;
     if let Some(policy) = config.pi_policy.as_ref() {
         worker::apply_pi_policy(&mut worker_cmd, policy.path())?;
@@ -64,6 +69,7 @@ pub(in crate::session) fn build_windows_launcher_command(
     launcher.env("COLORTERM", "truecolor");
     worker::strip_parent_host_env(&mut launcher);
     match config.worker {
+        WorkerKind::Agy => {}
         WorkerKind::Grok => {
             if let Some(state_dir) = state_dir {
                 launcher.env("GROK_HOME", state_dir.as_os_str());

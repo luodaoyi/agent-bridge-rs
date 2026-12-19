@@ -133,6 +133,9 @@ fn parse_internal_hook(arguments: &[OsString]) -> Result<Action> {
         Some(value) => value.parse()?,
         None => WorkerKind::Grok,
     };
+    if worker == WorkerKind::Agy {
+        bail!("AGY worker does not use agent-bridge hooks");
+    }
     Ok(Action::InternalHook(worker))
 }
 
@@ -209,6 +212,12 @@ fn parse_create(arguments: &[OsString]) -> Result<Action> {
         ],
     )?;
     let worker: WorkerKind = required(&options, "--worker")?.parse()?;
+    if worker == WorkerKind::Agy {
+        crate::worker::validate_agy_create(
+            options.get("--prompt").map(String::as_str),
+            options.contains_key("--always-approve"),
+        )?;
+    }
     let pi_policy = options.get("--pi-policy").cloned();
     if pi_policy.is_some() && worker != WorkerKind::Pi {
         bail!("--pi-policy is only supported with --worker pi");
@@ -284,6 +293,9 @@ fn parse_terminal(arguments: &[OsString]) -> Result<Action> {
     } else {
         Some(required(&options, "--worker")?.parse::<WorkerKind>()?)
     };
+    if worker == Some(WorkerKind::Agy) {
+        bail!("AGY worker is headless; use create --worker agy --prompt <text>");
+    }
     let sandbox = options
         .get("--sandbox")
         .map(|value| value.parse::<CodexSandboxMode>())
