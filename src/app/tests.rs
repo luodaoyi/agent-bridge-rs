@@ -1348,7 +1348,10 @@ fn execute_wait_reports_tool_silent_when_working_tool_stalls_and_keeps_lease_cal
                 result.wait_reason,
                 Some(crate::protocol::WaitReason::ToolSilent)
             );
-            assert_eq!(result.outcome, Some(crate::protocol::SessionOutcome::Stalled));
+            assert_eq!(
+                result.outcome,
+                Some(crate::protocol::SessionOutcome::Stalled)
+            );
             assert_eq!(
                 result.last_progress_kind,
                 Some(crate::protocol::ProgressKind::ToolStarted)

@@ -3,8 +3,8 @@ use std::time::Instant;
 use anyhow::{Result, bail};
 
 use crate::protocol::{
-    HookActivity, ProgressKind, Request, ResponseEnvelope, ResponseResult, ServerInfo, SessionOutcome,
-    SessionPhase, WaitCondition, WaitReason, WaitResult,
+    HookActivity, ProgressKind, Request, ResponseEnvelope, ResponseResult, ServerInfo,
+    SessionOutcome, SessionPhase, WaitCondition, WaitReason, WaitResult,
 };
 use crate::transport;
 

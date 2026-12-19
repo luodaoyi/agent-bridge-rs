@@ -4048,7 +4048,10 @@ fn blocking_prompt_returns_waiting_for_input_reason() {
         .unwrap();
     let still_waiting = session.wait(WaitCondition::TuiIdle, 50).unwrap();
     assert_eq!(still_waiting.wait_reason, Some(WaitReason::WaitingForInput));
-    assert_eq!(still_waiting.outcome, Some(SessionOutcome::PermissionWaiting));
+    assert_eq!(
+        still_waiting.outcome,
+        Some(SessionOutcome::PermissionWaiting)
+    );
     assert_eq!(
         still_waiting.blocked_reason.as_deref(),
         Some("Approve command")
@@ -4482,7 +4485,10 @@ fn outcome_distinguishes_pty_idle_terminal_hooks_and_process_failure() {
         (HookEventKind::Stop, SessionOutcome::TurnCompleted),
         (HookEventKind::StopFailure, SessionOutcome::TurnFailed),
         (HookEventKind::Interrupt, SessionOutcome::TurnInterrupted),
-        (HookEventKind::SessionEnd, SessionOutcome::SettledUnconfirmed),
+        (
+            HookEventKind::SessionEnd,
+            SessionOutcome::SettledUnconfirmed,
+        ),
     ] {
         session
             .apply_hook_event(hook_event(HookEventKind::UserPromptSubmit))
@@ -4490,7 +4496,10 @@ fn outcome_distinguishes_pty_idle_terminal_hooks_and_process_failure() {
         assert_eq!(session.state().unwrap().outcome, None);
         session.apply_hook_event(hook_event(event)).unwrap();
         let result = session.wait(WaitCondition::TuiIdle, 50).unwrap();
-        assert!(result.satisfied, "legacy idle semantics must remain unchanged");
+        assert!(
+            result.satisfied,
+            "legacy idle semantics must remain unchanged"
+        );
         assert_eq!(result.outcome, Some(outcome));
         assert_eq!(session.state().unwrap().outcome, Some(outcome));
     }
