@@ -969,12 +969,17 @@ setTimeout(() => {
   }
 });
 
-  await test('AGY native probe is disabled without explicit opt-in', () => {
-    const r = spawnSync(process.execPath, [join(root, 'scripts', 'agy-worker-probe.mjs')], {
+  await test('AGY native probe requires explicit opt-in and a dedicated temporary directory', () => {
+    const probe = join(root, 'scripts', 'agy-worker-probe.mjs');
+    const call = (args) => spawnSync(process.execPath, [probe, ...args], {
       encoding: 'utf8', windowsHide: true,
     });
-    assert.notStrictEqual(r.status, 0);
-    assert.match(r.stderr, /--run-live/);
+    const missingOptIn = call([]);
+    assert.notStrictEqual(missingOptIn.status, 0);
+    assert.match(missingOptIn.stderr, /--run-live/);
+    const sharedTemp = call(['--run-live', process.execPath, process.execPath, tmpdir()]);
+    assert.notStrictEqual(sharedTemp.status, 0);
+    assert.match(sharedTemp.stderr, /Probe root must be below the system temp directory/);
   });
 
   await test('live policy probe requires explicit opt-in and configured roles before Runtime launch', () => {
