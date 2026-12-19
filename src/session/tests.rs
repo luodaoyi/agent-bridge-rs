@@ -4413,20 +4413,14 @@ fn simulated_pty_preparing_tools_redraw_triggers_stall_while_raw_read_remains_in
         );
         assert_eq!(before_wait.progress_revision, initial_rev);
 
-        // Redraw bytes keep arriving without earning progress or satisfying wait.
-        let mut wait_slices = 0_usize;
-        let started = Instant::now();
-        loop {
+        // Exercise three independent 60 ms slices rather than inferring the
+        // number of calls from wall time when the guest is descheduled.
+        for _ in 0..3 {
             let res = session.wait(WaitCondition::TuiIdle, 60).unwrap();
-            wait_slices += 1;
             assert_eq!(res.progress_revision, initial_rev);
-            if started.elapsed() >= Duration::from_millis(180) {
-                assert!(res.timed_out);
-                assert!(!res.satisfied);
-                break;
-            }
+            assert!(res.timed_out);
+            assert!(!res.satisfied);
         }
-        assert!(wait_slices >= 2);
         assert!(session.state().unwrap().last_cursor > before_wait.last_cursor);
 
         let raw = session.read(0, 65_536, 0).unwrap();

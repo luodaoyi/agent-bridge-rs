@@ -290,7 +290,7 @@ test('Pi attaches a result turn only after persisting that turn, never for an ol
   }
 });
 
-test('Pi lifecycle awaits a delayed real helper before sending the report receipt', async () => {
+test('Pi tool and result hooks await a delayed real start helper', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bridge-pi-hook-order-'));
   const script = join(dir, 'hook-helper.cjs');
   const started = join(dir, 'first-hook-started');
@@ -344,27 +344,31 @@ const { setTimeout: sleep } = require('node:timers/promises');
     await Promise.resolve();
     assert.equal(children.length, 0, 'UI input alone must not submit a turn');
     pi.emit('agent_start', {});
+    pi.emit('tool_execution_start', { toolName: 'read', toolCallId: 'fixture-tool' });
+    pi.emit('tool_execution_end', { toolName: 'read', toolCallId: 'fixture-tool' });
     pi.emit('agent_end', { messages: [{ role: 'assistant', content: '本轮报告', stopReason: 'stop' }] });
     pi.emit('agent_settled', { aborted: false });
     await until(() => existsSync(started));
-    assert.equal(children.length, 1, 'Stop must not spawn while the earlier submit is in flight');
+    assert.equal(children.length, 1, 'tool or Stop helpers must not overtake the earlier submit');
     assert.equal(existsSync(delivered), false);
     assert.equal(readFileSync(join(dir, 'turn-1.txt'), 'utf8'), '本轮报告');
 
     writeFileSync(release, 'go');
-    await until(() => finished === 2);
-    assert.deepEqual(await Promise.all(children), [0, 0]);
+    await until(() => finished === 4);
+    assert.deepEqual(await Promise.all(children), [0, 0, 0, 0]);
     pi.emit('agent_start', {});
     pi.emit('agent_end', { messages: [{ role: 'assistant', content: '启动提示', stopReason: 'stop' }] });
     pi.emit('agent_settled', { aborted: false });
-    await until(() => finished === 4);
-    assert.deepEqual(await Promise.all(children), [0, 0, 0, 0]);
+    await until(() => finished === 6);
+    assert.deepEqual(await Promise.all(children), [0, 0, 0, 0, 0, 0]);
     const events = readFileSync(delivered, 'utf8').trim().split('\n').map(JSON.parse);
     assert.deepEqual(events.map((event) => event.hook_event_name), [
-      'UserPromptSubmit', 'Stop', 'UserPromptSubmit', 'Stop',
+      'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'UserPromptSubmit', 'Stop',
     ]);
-    assert.equal(events[1].result_turn, 1);
-    assert.equal(events[3].result_turn, 2);
+    assert.equal(events[1].tool_call_id, 'fixture-tool');
+    assert.equal(events[2].tool_call_id, 'fixture-tool');
+    assert.equal(events[3].result_turn, 1);
+    assert.equal(events[5].result_turn, 2);
   } finally {
     writeFileSync(release, 'go');
     await Promise.all(children);

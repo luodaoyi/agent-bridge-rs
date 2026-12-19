@@ -2,15 +2,6 @@ import { spawn } from 'node:child_process';
 import { readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const ORDERED_LIFECYCLE_HOOKS = new Set([
-  'SessionStart',
-  'UserPromptSubmit',
-  'Stop',
-  'StopFailure',
-  'Interrupt',
-  'SessionEnd',
-]);
-
 export function extractAssistantText(message) {
   if (!message || message.role !== 'assistant') {
     return '';
@@ -185,7 +176,7 @@ export function createAgentBridgePiExtension(pi, deps = {}) {
   };
 
   const spawnHelper = deps.spawnHelper ?? spawn;
-  let lifecycleQueue = Promise.resolve();
+  let stateQueue = Promise.resolve();
   const sendHook = (payloadObj, onComplete) => {
     try {
       const payload = JSON.stringify(payloadObj);
@@ -216,14 +207,12 @@ export function createAgentBridgePiExtension(pi, deps = {}) {
     };
     if (deps.emitPayload) {
       deps.emitPayload(payload);
-    } else if (ORDERED_LIFECYCLE_HOOKS.has(hookEventName)) {
-      // The helper handles one acknowledged local hook call. Allow it to
-      // finish before launching the next lifecycle helper for this session.
-      lifecycleQueue = lifecycleQueue.then(
-        () => new Promise((resolve) => sendHook(payload, resolve)),
-      );
-    } else {
+    } else if (hookEventName === 'Progress') {
+      // Throttled telemetry does not manage tool identities or turn receipts.
       sendHook(payload);
+    } else {
+      // State-changing hooks must not overtake the start or settlement of a turn.
+      stateQueue = stateQueue.then(() => new Promise((resolve) => sendHook(payload, resolve)));
     }
   };
 
