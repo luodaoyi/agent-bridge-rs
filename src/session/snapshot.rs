@@ -79,6 +79,7 @@ impl SessionInner {
             cwd: self.cwd.clone(),
             model: self.model.clone(),
             launch: self.launch.clone(),
+            outcome: self.outcome(),
             always_approve: self.always_approve,
             sandbox: self.sandbox,
             dangerously_bypass: self.dangerously_bypass,
@@ -161,6 +162,36 @@ impl SessionInner {
         auto_close_at.is_some_and(|deadline| now >= deadline)
     }
 
+    fn outcome(&self) -> Option<SessionOutcome> {
+        let outcome = if self.phase == SessionPhase::Stopped {
+            SessionOutcome::Stopped
+        } else if self.phase == SessionPhase::Failed
+            || (self.process_done && self.exit_code.is_some_and(|code| code != 0))
+        {
+            SessionOutcome::ProcessFailed
+        } else if self.process_done || self.phase == SessionPhase::Exited {
+            SessionOutcome::ProcessExited
+        } else if self.hook.activity == HookActivity::Waiting {
+            if self.hook.permission_waiting {
+                SessionOutcome::PermissionWaiting
+            } else {
+                SessionOutcome::InputWaiting
+            }
+        } else if let Some(event) = self.hook.turn_end {
+            match event {
+                HookEventKind::Stop => SessionOutcome::TurnCompleted,
+                HookEventKind::StopFailure => SessionOutcome::TurnFailed,
+                HookEventKind::Interrupt => SessionOutcome::TurnInterrupted,
+                _ => SessionOutcome::SettledUnconfirmed,
+            }
+        } else if self.phase == SessionPhase::Idle {
+            SessionOutcome::PtyIdle
+        } else {
+            return None;
+        };
+        Some(outcome)
+    }
+
     pub(super) fn wait_result(
         &self,
         condition: WaitCondition,
@@ -183,6 +214,13 @@ impl SessionInner {
             exit_code: self.exit_code,
             blocked_reason: blocked_reason.map(str::to_owned),
             wait_reason,
+            outcome: if wait_reason == Some(WaitReason::WaitingForInput)
+                && self.hook.activity != HookActivity::Waiting
+            {
+                Some(SessionOutcome::InputWaiting)
+            } else {
+                self.outcome()
+            },
             last_progress_kind: self.last_progress_kind,
             since_last_progress_ms,
             tool_name: self.hook.tool_name.clone(),

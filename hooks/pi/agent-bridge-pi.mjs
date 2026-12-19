@@ -24,18 +24,14 @@ export function extractAssistantText(message) {
   return parts.join('');
 }
 
+function latestAssistantMessage(messages) {
+  return Array.isArray(messages)
+    ? messages.findLast((message) => message?.role === 'assistant')
+    : undefined;
+}
+
 export function extractLatestAssistantText(messages) {
-  if (!Array.isArray(messages)) {
-    return '';
-  }
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const msg = messages[i];
-    if (!msg || msg.role !== 'assistant') {
-      continue;
-    }
-    return extractAssistantText(msg);
-  }
-  return '';
+  return extractAssistantText(latestAssistantMessage(messages));
 }
 
 function nextTurnNumber(turnsDir) {
@@ -152,6 +148,7 @@ export function createAgentBridgePiExtension(pi, deps = {}) {
   }
 
   let pendingText = '';
+  let assistantStopReason;
   let lastProgressKind = null;
   let lastProgressTool = null;
   let lastProgressAt = -PROGRESS_THROTTLE_MS;
@@ -243,6 +240,7 @@ export function createAgentBridgePiExtension(pi, deps = {}) {
   });
   pi.on('agent_start', () => {
     pendingText = '';
+    assistantStopReason = undefined;
     resetProgressThrottle(true);
   });
   pi.on('turn_start', (event) => {
@@ -268,7 +266,9 @@ export function createAgentBridgePiExtension(pi, deps = {}) {
     }
   });
   pi.on('agent_end', (event) => {
-    pendingText = extractLatestAssistantText(event?.messages);
+    const message = latestAssistantMessage(event?.messages);
+    pendingText = extractAssistantText(message);
+    assistantStopReason = message?.stopReason;
   });
   pi.on('tool_execution_start', (event) => {
     resetProgressThrottle();
@@ -323,11 +323,17 @@ export function createAgentBridgePiExtension(pi, deps = {}) {
   });
   pi.on('agent_settled', (event) => {
     resetProgressThrottle(true);
-    if (event?.aborted) {
+    if (event?.aborted || assistantStopReason === 'aborted') {
       pendingText = '';
-    } else {
-      flushTurnOutput();
+      emit('Interrupt');
+      return;
     }
+    if (assistantStopReason === 'error') {
+      pendingText = '';
+      emit('StopFailure');
+      return;
+    }
+    flushTurnOutput();
     emit('Stop');
   });
   pi.on('session_before_compact', () => emit('PreCompact'));

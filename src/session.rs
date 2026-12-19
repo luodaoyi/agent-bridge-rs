@@ -48,8 +48,8 @@ use crate::{
     protocol::{
         ClientKind, ClientLeaseState, CloseGroupResult, CodexSandboxMode, HookActivity, HookEvent,
         HookEventKind, LaunchEffort, LaunchReceipt, MAX_WRITE_BYTES, ProgressKind, ReadResult,
-        SessionPhase, SessionState, TerminalStreamEntry, WaitCondition, WaitReason, WaitResult,
-        WebEventsMessage, WorkerKind, validate_client_session_id, validate_owner,
+        SessionOutcome, SessionPhase, SessionState, TerminalStreamEntry, WaitCondition, WaitReason,
+        WaitResult, WebEventsMessage, WorkerKind, validate_client_session_id, validate_owner,
         validate_terminal_size,
     },
     worker::{
@@ -248,7 +248,9 @@ struct HookState {
     tool_name: Option<String>,
     active_tools: Vec<(Option<String>, Option<String>)>,
     waiting_reason: Option<String>,
-    turn_done: bool,
+    turn_end: Option<HookEventKind>,
+    permission_waiting: bool,
+    permission_call_id: Option<String>,
 }
 
 #[derive(Default)]

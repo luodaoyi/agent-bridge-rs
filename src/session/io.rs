@@ -205,7 +205,7 @@ impl Session {
                     inner.hook.tool_name = None;
                     inner.hook.active_tools.clear();
                     inner.hook.waiting_reason = None;
-                    inner.hook.turn_done = false;
+                    inner.hook.turn_end = None;
                     inner.last_normalized_screen =
                         normalize_screen_content(&inner.parser.screen().contents());
                     record_progress(&mut inner, ProgressKind::TurnStarted, now);
@@ -304,7 +304,7 @@ impl Session {
             && inner.worker != WorkerKind::Pi
             && !inner.structured_progress_seen
             && inner.phase == SessionPhase::Running
-            && !inner.hook.turn_done
+            && inner.hook.turn_end.is_none()
         {
             let normalized = normalize_screen_content(&inner.parser.screen().contents());
             if !normalized.is_empty() && normalized != inner.last_normalized_screen {

@@ -538,6 +538,7 @@ mod tests {
                 cwd: ".".to_owned(),
                 model: None,
                 launch: None,
+                outcome: None,
                 always_approve: false,
                 sandbox: None,
                 dangerously_bypass: false,
@@ -578,6 +579,7 @@ mod tests {
                 exit_code: None,
                 blocked_reason: None,
                 wait_reason: None,
+                outcome: None,
                 last_progress_kind: None,
                 since_last_progress_ms: None,
                 tool_name: None,
@@ -600,6 +602,7 @@ mod tests {
                 exit_code: None,
                 blocked_reason: None,
                 wait_reason: Some(WaitReason::Stalled),
+                outcome: None,
                 last_progress_kind: None,
                 since_last_progress_ms: None,
                 tool_name: None,
@@ -628,6 +631,7 @@ mod tests {
             cwd: "/tmp".to_owned(),
             model: None,
             launch: None,
+            outcome: None,
             always_approve: false,
             sandbox: Some(CodexSandboxMode::WorkspaceWrite),
             dangerously_bypass: false,
@@ -749,6 +753,7 @@ mod tests {
                 exit_code: None,
                 blocked_reason: None,
                 wait_reason: Some(WaitReason::ToolSilent),
+                outcome: Some(SessionOutcome::Stalled),
                 last_progress_kind: Some(ProgressKind::ToolStarted),
                 since_last_progress_ms: Some(5000),
                 tool_name: Some("bash".to_owned()),
@@ -780,6 +785,7 @@ mod tests {
         assert!(matches!(
             parsed.result,
             Some(ResponseResult::Wait(WaitResult {
+                outcome: None,
                 stalled: true,
                 progress_revision: 7,
                 runtime_restarted: Some(true),
@@ -806,6 +812,7 @@ mod tests {
         assert!(matches!(
             parsed_legacy.result,
             Some(ResponseResult::Wait(WaitResult {
+                outcome: None,
                 stalled: false,
                 progress_revision: 0,
                 runtime_restarted: None,

@@ -4019,6 +4019,7 @@ fn long_silent_tool_keeps_session_alive_and_completes_on_post_tool_use_and_stop(
     let done = session.wait(WaitCondition::TuiIdle, 10).unwrap();
     assert!(done.satisfied);
     assert_eq!(done.wait_reason, Some(WaitReason::Completed));
+    assert_eq!(done.outcome, Some(SessionOutcome::TurnCompleted));
 }
 
 #[test]
@@ -4047,6 +4048,7 @@ fn blocking_prompt_returns_waiting_for_input_reason() {
         .unwrap();
     let still_waiting = session.wait(WaitCondition::TuiIdle, 50).unwrap();
     assert_eq!(still_waiting.wait_reason, Some(WaitReason::WaitingForInput));
+    assert_eq!(still_waiting.outcome, Some(SessionOutcome::PermissionWaiting));
     assert_eq!(
         still_waiting.blocked_reason.as_deref(),
         Some("Approve command")
@@ -4467,4 +4469,58 @@ fn runtime_rejects_codex_worker_for_codex_host_before_opening_a_session() {
     };
     assert!(error.to_string().contains("Codex hosts can use Grok or Pi"));
     assert!(host.list().unwrap().is_empty());
+}
+
+#[test]
+fn outcome_distinguishes_pty_idle_terminal_hooks_and_process_failure() {
+    let session = test_session(SessionPhase::Idle);
+    let idle = session.wait(WaitCondition::TuiIdle, 50).unwrap();
+    assert!(idle.satisfied);
+    assert_eq!(idle.outcome, Some(SessionOutcome::PtyIdle));
+
+    for (event, outcome) in [
+        (HookEventKind::Stop, SessionOutcome::TurnCompleted),
+        (HookEventKind::StopFailure, SessionOutcome::TurnFailed),
+        (HookEventKind::Interrupt, SessionOutcome::TurnInterrupted),
+        (HookEventKind::SessionEnd, SessionOutcome::SettledUnconfirmed),
+    ] {
+        session
+            .apply_hook_event(hook_event(HookEventKind::UserPromptSubmit))
+            .unwrap();
+        assert_eq!(session.state().unwrap().outcome, None);
+        session.apply_hook_event(hook_event(event)).unwrap();
+        let result = session.wait(WaitCondition::TuiIdle, 50).unwrap();
+        assert!(result.satisfied, "legacy idle semantics must remain unchanged");
+        assert_eq!(result.outcome, Some(outcome));
+        assert_eq!(session.state().unwrap().outcome, Some(outcome));
+    }
+
+    session.mark_exit(7);
+    let result = session.wait(WaitCondition::TuiIdle, 50).unwrap();
+    assert!(!result.satisfied);
+    assert_eq!(result.exit_code, Some(7));
+    assert_eq!(result.outcome, Some(SessionOutcome::ProcessFailed));
+}
+
+#[test]
+fn permission_wait_survives_unrelated_tool_event_and_clears_for_exact_resolution() {
+    let session = test_session(SessionPhase::Running);
+    session
+        .apply_hook_event(HookEvent {
+            tool_call_id: Some("permission-tool".to_owned()),
+            ..hook_event(HookEventKind::PermissionRequest)
+        })
+        .unwrap();
+    for (tool, expected) in [
+        ("unrelated-tool", Some(SessionOutcome::PermissionWaiting)),
+        ("permission-tool", None),
+    ] {
+        session
+            .apply_hook_event(HookEvent {
+                tool_call_id: Some(tool.to_owned()),
+                ..hook_event(HookEventKind::PermissionDenied)
+            })
+            .unwrap();
+        assert_eq!(session.state().unwrap().outcome, expected);
+    }
 }

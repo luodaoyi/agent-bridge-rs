@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) fn apply_hook_event_state(inner: &mut SessionInner, event: HookEvent, now: u64) {
     inner.structured_progress_seen = true;
-    let effect = if inner.hook.turn_done
+    let effect = if inner.hook.turn_end.is_some()
         && !matches!(
             event.kind,
             HookEventKind::SessionStart
@@ -22,7 +22,7 @@ pub(super) fn apply_hook_event_state(inner: &mut SessionInner, event: HookEvent,
             inner.hook.tool_name = None;
             inner.hook.active_tools.clear();
             inner.hook.waiting_reason = None;
-            inner.hook.turn_done = false;
+            inner.hook.turn_end = None;
         }
         HookEffect::Working { tool_name } => {
             let was_working = inner.hook.activity == HookActivity::Working;
@@ -98,7 +98,7 @@ pub(super) fn apply_hook_event_state(inner: &mut SessionInner, event: HookEvent,
                 _ => {
                     if event.kind == HookEventKind::UserPromptSubmit {
                         inner.hook.active_tools.clear();
-                        inner.hook.turn_done = false;
+                        inner.hook.turn_end = None;
                     }
                     inner.hook.tool_name = tool_name;
                 }
@@ -108,10 +108,14 @@ pub(super) fn apply_hook_event_state(inner: &mut SessionInner, event: HookEvent,
                 && !active_tools_changed
                 && prev_tool_name == inner.hook.tool_name
                 && same_event
-                && !inner.hook.turn_done
+                && inner.hook.turn_end.is_none()
                 && inner.phase == SessionPhase::Running;
 
+            let permission_resolved = inner.hook.permission_waiting
+                && event.tool_call_id.is_some()
+                && event.tool_call_id == inner.hook.permission_call_id;
             let preserve_waiting = inner.hook.activity == HookActivity::Waiting
+                && !permission_resolved
                 && matches!(
                     event.kind,
                     HookEventKind::PostToolUse
@@ -137,7 +141,7 @@ pub(super) fn apply_hook_event_state(inner: &mut SessionInner, event: HookEvent,
             }
         }
         HookEffect::Progress { kind } => {
-            if !inner.hook.turn_done
+            if inner.hook.turn_end.is_none()
                 && inner.phase != SessionPhase::Idle
                 && inner.hook.activity != HookActivity::Waiting
             {
@@ -155,18 +159,25 @@ pub(super) fn apply_hook_event_state(inner: &mut SessionInner, event: HookEvent,
             inner.hook.activity = HookActivity::Waiting;
             inner.hook.tool_name = tool_name;
             inner.hook.waiting_reason = Some(reason);
+            inner.hook.permission_waiting =
+                event.kind == HookEventKind::PermissionRequest && inner.worker != WorkerKind::Pi;
+            inner.hook.permission_call_id = if inner.hook.permission_waiting {
+                event.tool_call_id.clone()
+            } else {
+                None
+            };
             let phase_changed = set_phase(inner, SessionPhase::Running, now);
             if !is_duplicate || phase_changed {
                 progress_to_record = Some(ProgressKind::WaitingForInput);
             }
         }
         HookEffect::Done => {
-            let already_done = inner.hook.turn_done && inner.phase == SessionPhase::Idle;
+            let already_done = inner.hook.turn_end.is_some() && inner.phase == SessionPhase::Idle;
             inner.hook.activity = HookActivity::Done;
             inner.hook.tool_name = None;
             inner.hook.active_tools.clear();
             inner.hook.waiting_reason = None;
-            inner.hook.turn_done = true;
+            inner.hook.turn_end.get_or_insert(event.kind);
             let phase_changed = set_phase(inner, SessionPhase::Idle, now);
             if !already_done || phase_changed {
                 progress_to_record = Some(ProgressKind::TurnCompleted);

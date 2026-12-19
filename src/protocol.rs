@@ -13,7 +13,7 @@ mod validation;
 
 pub(crate) use launch::{LaunchEffort, LaunchReceipt, LaunchSelection, ServerInfo};
 pub(crate) use output::{
-    DEFAULT_OUTPUT_LIMIT, ProgressKind, TURN_OUTPUT_SOURCE_PI, TurnOutputExportResult,
+    DEFAULT_OUTPUT_LIMIT, ProgressKind, SessionOutcome, TURN_OUTPUT_SOURCE_PI, TurnOutputExportResult,
     TurnOutputResult, WaitReason,
 };
 #[cfg(test)]
@@ -447,6 +447,8 @@ pub(crate) struct SessionState {
     pub(crate) model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) launch: Option<LaunchReceipt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) outcome: Option<SessionOutcome>,
     pub(crate) always_approve: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) sandbox: Option<CodexSandboxMode>,
@@ -574,6 +576,8 @@ pub(crate) struct WaitResult {
     pub(crate) blocked_reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) wait_reason: Option<WaitReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) outcome: Option<SessionOutcome>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) last_progress_kind: Option<ProgressKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

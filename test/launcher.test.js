@@ -521,7 +521,7 @@ async function runAll() {
     }
   });
 
-  await test('binary e2e: Pi extension + PTY Preparing tools redraw triggers stalled and tool_silent accurately', () => {
+  await test('binary e2e: Pi extension + PTY Preparing tools redraw separates tool stalls from complete reports and owns cleanup', async () => {
   const tmpBase = process.platform === 'win32' ? tmpdir() : '/tmp';
   const workDir = mkdtempSync(join(tmpBase, 'ab88-'));
   const homeDir = join(workDir, 'home');
@@ -533,6 +533,10 @@ async function runAll() {
     chmodSync(homeDir, 0o700);
   }
 
+  const failedChecksReport = 'FAIL: independent check failed\n' +
+    Array.from({ length: 1200 }, (_, i) => `[${i}] 分页报告，要完整保留中文、编号与换行。\n`).join('') +
+    'REPORT-END';
+  assert(Buffer.byteLength(failedChecksReport, 'utf8') > 65536);
   const mockPiJs = join(workDir, 'mock-pi.mjs');
   writeFileSync(
     mockPiJs,
@@ -579,12 +583,16 @@ process.stdin.on('data', (chunk) => {
     buf = buf.replace('TOOL_SILENT', '');
     emitExt('tool_execution_start', { toolCallId: 'call-e2e-1', toolName: 'bash' });
   }
+  if (buf.includes('EXIT_NONZERO')) {
+    clearInterval(timer);
+    process.exit(7);
+  }
   if (buf.includes('FINISH')) {
     buf = buf.replace('FINISH', '');
     clearInterval(timer);
     emitExt('tool_execution_end', { toolCallId: 'call-e2e-1', toolName: 'bash', isError: false });
     emitExt('agent_end', {
-      messages: [{ role: 'assistant', content: [{ type: 'text', text: 'E2E-FINAL-OK' }] }],
+      messages: [{ role: 'assistant', content: [{ type: 'text', text: ${JSON.stringify(failedChecksReport)} }] }],
     });
     emitExt('agent_settled', { aborted: false });
   }
@@ -647,7 +655,8 @@ setTimeout(() => {
   };
 
   try {
-    const created = runBridge(['create', '--worker', 'pi', '--cwd', repoDir]);
+    const owner = 'fixture-111-task-a';
+    const created = runBridge(['create', '--worker', 'pi', '--cwd', repoDir, '--owner', owner]);
     assert.strictEqual(created.ok, true);
     const sessionId = created.result.value.session;
 
@@ -663,6 +672,7 @@ setTimeout(() => {
     ]);
     assert.strictEqual(stalled.ok, true, `stalled not ok: ${JSON.stringify(stalled)}`);
     const stalledVal = stalled.result.value;
+    assert.strictEqual(stalledVal.outcome, 'stalled');
     assert.strictEqual(stalledVal.timed_out, true, `stalled expected timed_out=true: ${JSON.stringify(stalledVal)}`);
     assert.strictEqual(stalledVal.stalled, true, `stalled expected stalled=true: ${JSON.stringify(stalledVal)}`);
     assert.strictEqual(stalledVal.wait_reason, 'stalled', `stalled expected wait_reason=stalled: ${JSON.stringify(stalledVal)}`);
@@ -708,6 +718,7 @@ setTimeout(() => {
       `completed expected wait_reason=completed: ${JSON.stringify(completed.result.value)}`
     );
 
+    assert.strictEqual(completed.result.value.outcome, 'turn_completed');
     const rawRead = runBridge(['read', '--session', sessionId, '--cursor', '0', '--limit', '65536']);
     assert(rawRead.result.value.next_cursor > 0, 'expected non-empty raw PTY bytes');
     assert(
@@ -715,10 +726,49 @@ setTimeout(() => {
       `expected rendered screen to contain Preparing tools..., got: ${rawRead.result.value.screen}`
     );
 
-    const turnOutput = runBridge(['output', '--session', sessionId, '--turn', 'latest']);
-    assert.strictEqual(turnOutput.result.value.text, 'E2E-FINAL-OK');
+    const first = runBridge(['output', '--session', sessionId, '--turn', 'latest']).result.value;
+    assert.strictEqual(first.session, sessionId);
+    assert.strictEqual(first.eof, false);
+    assert(first.next_offset > 0);
 
-    runBridge(['close', '--session', sessionId]);
+    const sibling = runBridge(['create', '--worker', 'pi', '--cwd', repoDir,
+      '--owner', 'fixture-111-task-b']).result.value;
+    const wrongSession = runBridge(['output', '--session', sibling.session, '--turn', String(first.turn)], true);
+    assert.strictEqual(wrongSession.ok, false, 'unfinished sibling cannot supply task A report');
+    const exportPath = join(workDir, 'paged-report.txt');
+    const report = runBridge(['output', '--session', sessionId, '--turn', String(first.turn),
+      '--out', exportPath]).result.value;
+    assert.strictEqual(report.session, sessionId);
+    assert.strictEqual(report.turn, first.turn);
+    assert.strictEqual(report.truncated, false);
+    assert.strictEqual(report.total_bytes, Buffer.byteLength(failedChecksReport));
+    assert.strictEqual(readFileSync(exportPath, 'utf8'), failedChecksReport);
+
+    // A fresh client can reconcile the original handle after losing its create response.
+    const listed = runBridge(['list']).result.value.sessions;
+    assert.deepStrictEqual(listed.filter(s => s.owner === owner).map(s => s.session), [sessionId]);
+    const aPid = runBridge(['show', '--session', sessionId]).result.value.process_id;
+    assert(Number.isInteger(aPid) && aPid > 0);
+    assert.strictEqual(runBridge(['close', '--session', sessionId]).result.value.accepted, true);
+    const { setTimeout: delay } = require('node:timers/promises');
+    for (let i = 0; i < 60; i++) {
+      try {
+        process.kill(aPid, 0);
+      } catch (error) {
+        if (error.code !== 'ESRCH') throw error;
+        break;
+      }
+      assert(i < 59, 'owned task A process survived close');
+      await delay(50);
+    }
+    assert.strictEqual(runBridge(['close', '--session', sessionId]).result.value.accepted, true);
+    assert.strictEqual(runBridge(['show', '--session', sibling.session]).ok, true);
+    runBridge(['send', '--session', sibling.session, '--text', 'EXIT_NONZERO']);
+    const exit = runBridge(['wait', '--session', sibling.session, '--for', 'exit',
+      '--timeout-ms', '5000']).result.value;
+    assert.strictEqual(exit.exit_code, 7);
+    assert.strictEqual(exit.outcome, 'process_failed');
+    runBridge(['close', '--session', sibling.session]);
   } finally {
     spawnSync(binary, ['server', 'stop'], {
       cwd: repoDir,

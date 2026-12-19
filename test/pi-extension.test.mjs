@@ -219,3 +219,31 @@ test('pi extension ignores duplicate turn_start, late/empty tool_execution_updat
   assert.equal(JSON.stringify(sent[3]).includes('secret-key-999'), false);
   assert.equal(JSON.stringify(sent[3]).includes('token=xyz'), false);
 });
+
+test('Pi sends structured failure and interrupt rather than successful Stop', () => {
+  const pi = createMockPi();
+  const sent = [];
+  createAgentBridgePiExtension(pi, {
+    bridgeBin: 'agent-bridge',
+    sessionId: '01234567-89ab-4def-8123-456789abcdef',
+    cwd: () => '/tmp/repo',
+    emitPayload: (payload) => sent.push(payload),
+  });
+
+  pi.emit('agent_start', {});
+  pi.emit('agent_end', {
+    messages: [{ role: 'assistant', content: 'private provider message', stopReason: 'error' }],
+  });
+  pi.emit('agent_settled', { aborted: false });
+  assert.equal(sent.at(-1).hook_event_name, 'StopFailure');
+  assert.equal(JSON.stringify(sent).includes('private provider message'), false);
+
+  pi.emit('agent_start', {});
+  pi.emit('agent_settled', { aborted: true });
+  assert.equal(sent.at(-1).hook_event_name, 'Interrupt');
+
+  pi.emit('agent_start', {});
+  pi.emit('agent_end', { messages: [{ role: 'assistant', stopReason: 'stop' }] });
+  pi.emit('agent_settled', { aborted: false });
+  assert.equal(sent.at(-1).hook_event_name, 'Stop');
+});
