@@ -304,7 +304,7 @@ async function runAll() {
           ', ["__hook", "--worker", "grok"], { windowsHide: true, input: JSON.stringify({' +
           ' hook_event_name: kind, session_id, cwd: process.cwd(), tool_name: "fixture-helper", tool_call_id: tool }) });',
         '    if (result.status !== 0) process.exit(3);',
-        '    appendFileSync(' + JSON.stringify(permissionTrace) + ', tool + "\\n");',
+        '    appendFileSync(' + JSON.stringify(permissionTrace) + ', kind + ":" + tool + "\\n");',
         '  };',
         '  fire("PermissionRequest", "permission-1");',
         '  let lastStage = "";',
@@ -314,9 +314,8 @@ async function runAll() {
         '    if (stage === lastStage) return;',
         '    lastStage = stage;',
         '    if (stage === "unrelated") fire("PostToolUse", "other-2");',
-        '    if (stage === "resolved") {',
-        '      fire("PostToolUse", "permission-1"); fire("Stop", "permission-1"); clearInterval(stages);',
-        '    }',
+        '    if (stage === "resolved") fire("PostToolUse", "permission-1");',
+        '    if (stage === "stopped") { fire("Stop", "permission-1"); clearInterval(stages); }',
         '  }, 25);',
         '}',
         'setTimeout(() => {}, 20000);',
@@ -527,11 +526,17 @@ async function runAll() {
           '--timeout-ms', '5000'], 'agy');
         assert.strictEqual(waiting.outcome, 'permission_waiting');
         assert.strictEqual(waiting.satisfied, false);
-        writeFileSync(permissionStage, 'unrelated');
-        await poll(() => existsSync(permissionTrace) &&
-          readFileSync(permissionTrace, 'utf8').includes('other-2'), 'fixture did not emit unrelated tool event');
+        const sendStage = (stage, event) => {
+          writeFileSync(permissionStage, stage);
+          return poll(() => existsSync(permissionTrace) &&
+            readFileSync(permissionTrace, 'utf8').split('\n').includes(event), 'fixture did not emit ' + event);
+        };
+        await sendStage('unrelated', 'PostToolUse:other-2');
         assert.strictEqual(success(['show', '--session', permission], 'agy').outcome, 'permission_waiting');
-        writeFileSync(permissionStage, 'resolved');
+        await sendStage('resolved', 'PostToolUse:permission-1');
+        assert.notStrictEqual(success(['show', '--session', permission], 'agy').outcome, 'permission_waiting');
+        await sendStage('stopped', 'Stop:permission-1');
+        assert.strictEqual(success(['show', '--session', permission], 'agy').outcome, 'turn_completed');
         const ended = success(['wait', '--session', permission, '--for', 'tui-idle', '--timeout-ms', '5000'], 'agy');
         assert.strictEqual(ended.outcome, 'turn_completed');
       } finally {
