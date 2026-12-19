@@ -27,8 +27,8 @@ use std::{
     env,
     ffi::OsString,
     fmt,
-    num::NonZeroU32,
     io::{ErrorKind, Read, Write},
+    num::NonZeroU32,
     path::{Path, PathBuf},
     sync::{
         Arc, Condvar, Mutex, MutexGuard,

@@ -4547,7 +4547,10 @@ fn pi_result_turn_is_current_and_cannot_be_replayed_into_a_new_turn() {
     session.apply_hook_event(stop(1)).unwrap();
     assert_eq!(session.state().unwrap().result_turn, NonZeroU32::new(1));
     assert_eq!(
-        session.wait(WaitCondition::TuiIdle, 50).unwrap().result_turn,
+        session
+            .wait(WaitCondition::TuiIdle, 50)
+            .unwrap()
+            .result_turn,
         NonZeroU32::new(1)
     );
 
