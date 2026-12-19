@@ -311,6 +311,8 @@ async function runAll() {
     const permissionStage = join(home, 'permission-stage');
     const versionOverride = join(home, 'fixture-version');
     const agyHelpVariant = join(home, 'agy-help-variant');
+    const qwenInputTrace = join(home, 'qwen-input.jsonl');
+    const qwenRelease = join(home, 'qwen-release');
     const hostKeys = [
       'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_TRAJECTORY_ID', 'ANTIGRAVITY_AGENT',
       'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'AGENT_BRIDGE_CLIENT_KIND', 'AGENT_BRIDGE_CLIENT_SESSION_ID',
@@ -335,9 +337,17 @@ async function runAll() {
           ' session: process.env.AGENT_BRIDGE_SESSION_ID ?? null, inheritedHost: ' + JSON.stringify(hostKeys) +
           '.some(key => Object.hasOwn(process.env, key)) }) + "\\n");',
         'if (argv.includes("--version")) { const file = ' + JSON.stringify(versionOverride) +
-          '; console.log(require("node:fs").existsSync(file) ? require("node:fs").readFileSync(file, "utf8") : "1.10.0"); process.exit(0); }',
+          '; console.log(require("node:fs").existsSync(file) ? require("node:fs").readFileSync(file, "utf8") : ' +
+          JSON.stringify(worker === 'qwen' ? '0.30.6' : '1.10.0') + '); process.exit(0); }',
         "if (argv.includes('--help')) {",
         '  console.log("  --model <MODEL>");',
+        '  if (' + JSON.stringify(worker) + ' === "qwen") {',
+        '    console.log("Qwen Code");',
+        '    console.log("  --session-id <id>              Start a new named session");',
+        '    console.log("  --input-format <format>       Input format: text, stream-json");',
+        '    console.log("  --output-format <format>      Output format: text, json, stream-json");',
+        '    console.log("  --approval-mode <mode>        Approval mode: plan, default, auto-edit, auto, yolo");',
+        '  }',
         '  if (' + JSON.stringify(worker) + ' === "codex") console.log("  -c, --config <key=value>");',
         '  if (' + JSON.stringify(worker) + ' === "pi") console.log("  --thinking <level>  Thinking level (off, minimal, low, medium, high, xhigh)");',
         '  if (' + JSON.stringify(worker) + ' === "agy") {',
@@ -381,6 +391,45 @@ async function runAll() {
         '    console.error(JSON.stringify({ conversation_id: "diagnostic", status: "SUCCESS", response: "stderr only" }));',
         '    console.log(JSON.stringify({ conversation_id: "fixture-cid", status: prompt === "fail AGY fixture" ? "ERROR" : "SUCCESS", response: input }));',
         '  }',
+        '} else if (' + JSON.stringify(worker) + ' === "qwen") {',
+        '  const fs = require("node:fs");',
+        '  let prompt = "";',
+        '  process.stdin.setEncoding("utf8");',
+        '  process.stdin.on("data", chunk => { prompt += chunk; });',
+        '  process.stdin.on("end", () => {',
+        '    appendFileSync(' + JSON.stringify(qwenInputTrace) + ', JSON.stringify({ pid: process.pid, prompt }) + "\\n");',
+        '    const session_id = argv[argv.indexOf("--session-id") + 1];',
+        '    let eventNumber = 0;',
+        '    const emit = value => console.log(JSON.stringify({ uuid: "fixture-" + process.pid + "-" + (++eventNumber), session_id, ...value }));',
+        '    emit({ type: "system", subtype: "init", permission_mode: prompt === "Qwen wrong approval mode" ? "yolo" : "plan", qwen_code_version: prompt === "Qwen runtime version changed" ? "0.30.5" : "0.30.6" });',
+        '    if (prompt === "Qwen permission pending") {',
+        '      console.error("Authorization pending");',
+        '      setTimeout(() => {}, 20000);',
+        '      return;',
+        '    }',
+        '    const complete = () => {',
+        '      const result = fs.readFileSync("qwen-sample.txt", "utf8");',
+        '      emit({ type: "assistant", session_id: prompt === "Qwen foreign event" ? "foreign" : session_id, message: { role: "assistant", content: [{type: "text", text: "interim reply"}] } });',
+        '      console.error(JSON.stringify({ type: "result", subtype: "success", is_error: false, terminal_reason: "completed", session_id, result: "stderr decoy" }));',
+        '      const terminal = { type: "result", subtype: "success", is_error: false, terminal_reason: "completed", permission_denials: [], result };',
+        '      if (prompt === "Qwen permission refused") terminal.permission_denials.push({tool_name: "read_file", tool_use_id: "fixture-read"});',
+        '      if (prompt === "Qwen wrong session") terminal.session_id = "foreign";',
+        '      if (prompt === "Qwen tool ended turn") terminal.terminal_reason = "tool_ended_turn";',
+        '      if (prompt === "Qwen truncated") terminal.terminal_reason = "max_tokens";',
+        '      if (prompt === "Qwen refused") terminal.terminal_reason = "model_refusal";',
+        '      if (prompt === "Qwen API failure") Object.assign(terminal, { subtype: "error", is_error: true, terminal_reason: "api_error" });',
+        '      if (prompt !== "Qwen incomplete") emit(terminal);',
+        '      if (prompt === "Qwen failed exit") process.exitCode = 9;',
+        '    };',
+        '    if (prompt.startsWith("Qwen concurrency ")) {',
+        '      const timer = setInterval(() => {',
+        '        if (!fs.existsSync(' + JSON.stringify(qwenRelease) + ')) return;',
+        '        clearInterval(timer);',
+        '        complete();',
+        '      }, 25);',
+        '    } else complete();',
+        '  });',
+        '  process.stdin.resume();',
         '} else { setTimeout(() => {}, 20000); }',
       ].join('\n'));
       const win = process.platform === 'win32';
@@ -391,7 +440,7 @@ async function runAll() {
       { mode: 0o700 });
       return stub;
     };
-    for (const worker of ['codex', 'grok', 'pi', 'agy']) isoEnv[worker.toUpperCase() + '_BIN'] = makeStub(worker);
+    for (const worker of ['codex', 'grok', 'pi', 'agy', 'qwen']) isoEnv[worker.toUpperCase() + '_BIN'] = makeStub(worker);
     isoEnv.GEMINI_BIN = makeStub('gemini');
     for (const worker of ['claude', 'claude-code', 'anthropic', 'anthropic-agent', 'unknown-worker']) makeStub(worker);
     const hostEnv = {
@@ -688,6 +737,134 @@ async function runAll() {
         assert.notStrictEqual(denied.status, 0);
         assert.strictEqual(readTrace().length, before);
       }
+
+      const qwenCapabilities = discover(undefined, 'qwen');
+      assert.equal(qwenCapabilities.availability, 'available');
+      assert.equal(qwenCapabilities.version, '0.30.6');
+      assert.equal(qwenCapabilities.headless, 'available');
+      assert.equal(qwenCapabilities.effort, 'unsupported');
+      const beforeQwenMissing = readTrace().length;
+      assert.equal(discover(join(home, 'missing-qwen'), 'qwen').availability, 'not_installed');
+      assert.equal(readTrace().length, beforeQwenMissing, 'missing Qwen must not probe the Gemini fixture');
+
+      const qwenModel = 'fixture-qwen-model';
+      const qwenRooms = ['left', 'right'].map(side => join(home, 'Qwen project ' + side));
+      const qwenSamples = qwenRooms.map(work => {
+        mkdirSync(work);
+        const value = 'Qwen 临时内容:' + require('node:crypto').randomUUID();
+        writeFileSync(join(work, 'qwen-sample.txt'), value);
+        return value;
+      });
+      const qwenArgs = work => ['create', '--worker', 'qwen', '--cwd', work];
+      const startQwen = (prompt, model, work = qwenRooms[0]) => success([...qwenArgs(work),
+        ...(model ? ['--model', model] : []), '--prompt', prompt], 'codex').session;
+      const qwenOutput = session => ['output', '--session', session, '--turn', '1'];
+      const assertNoQwenOutput = session => {
+        const reply = bridge(qwenOutput(session), 'codex');
+        assert.notStrictEqual(reply.status, 0);
+        assert.strictEqual(JSON.parse(reply.stdout).ok, false);
+      };
+      const qwenWait = (session, ms) => success(['wait', '--session', session, '--for', 'exit',
+        '--timeout-ms', String(ms)], 'codex');
+      const closeQwen = session => {
+        assert.strictEqual(success(['close', '--session', session], 'codex').accepted, true);
+        assert(!success(['list'], 'codex').sessions.some(entry => entry.session === session));
+      };
+      const qwenInput = () => existsSync(qwenInputTrace) ? readFileSync(qwenInputTrace, 'utf8').split('\n')
+        .filter(Boolean).map(line => JSON.parse(line)) : [];
+      const qwenProcess = (before, prompt) => poll(() => {
+        const pid = qwenInput().find(row => row.prompt === prompt)?.pid;
+        return pid && readTrace().slice(before).find(entry => entry.worker === 'qwen' && entry.pid === pid);
+      }, 'Qwen subprocess did not receive the literal stdin prompt');
+
+      const qwenSessions = [];
+      const qwenNativeIds = new Set();
+      const beforeQwen = readTrace().length;
+      try {
+        for (const [index, work] of qwenRooms.entries()) {
+          const model = index === 0 ? qwenModel : undefined;
+          const prompt = 'Qwen concurrency ' + index + ' & literal 中文\nsecond line';
+          const session = startQwen(prompt, model, work);
+          qwenSessions.push(session);
+          const proc = await qwenProcess(beforeQwen, prompt);
+          assert.equal(realPath(proc.cwd), realPath(work));
+          assert.strictEqual(proc.inheritedHost, false);
+          const nativeId = proc.argv[proc.argv.indexOf('--session-id') + 1];
+          assert.match(nativeId, /^[a-f0-9-]{36}$/i);
+          assert(!qwenNativeIds.has(nativeId), 'simultaneous Qwen subprocesses must own separate native IDs');
+          qwenNativeIds.add(nativeId);
+          assert.deepStrictEqual(proc.argv, ['--input-format', 'text', '--output-format', 'stream-json',
+            '--approval-mode', 'plan', '--session-id', nativeId, ...(model ? ['--model', model] : [])]);
+          assertNoQwenOutput(session);
+        }
+        assert.notEqual(qwenSessions[0], qwenSessions[1]);
+        writeFileSync(qwenRelease, 'ready');
+        for (const [index, session] of qwenSessions.entries()) {
+          const state = qwenWait(session, 5000);
+          assert(state.satisfied && !state.timed_out && state.exit_code === 0);
+          const report = success(qwenOutput(session), 'codex');
+          assert.equal(report.session, session);
+          assert.equal(report.source, 'qwen_headless_jsonl');
+          assert.equal(report.text, qwenSamples[index]);
+          assert.equal(report.eof, true);
+          const { launch } = success(['show', '--session', session], 'codex');
+          assert.equal(launch.requested.model ?? null, index === 0 ? qwenModel : null);
+          assert.equal(launch.applied.model ?? null, index === 0 ? qwenModel : null);
+          assert.equal(readFileSync(join(qwenRooms[index], 'qwen-sample.txt'), 'utf8'), qwenSamples[index]);
+        }
+      } finally {
+        for (const session of qwenSessions) closeQwen(session);
+      }
+      for (const prompt of ['Qwen wrong session', 'Qwen foreign event', 'Qwen wrong approval mode',
+        'Qwen runtime version changed', 'Qwen tool ended turn', 'Qwen truncated', 'Qwen refused', 'Qwen API failure', 'Qwen permission refused', 'Qwen incomplete', 'Qwen failed exit']) {
+        const before = readTrace().length;
+        const session = startQwen(prompt);
+        try {
+          await qwenProcess(before, prompt);
+          const state = qwenWait(session, 5000);
+          assert(state.satisfied && !state.timed_out && Number.isInteger(state.exit_code) && state.exit_code !== 0);
+          assert.equal(state.outcome, 'process_failed');
+          assertNoQwenOutput(session);
+        } finally {
+          closeQwen(session);
+        }
+      }
+
+      const heldPrompt = 'Qwen permission pending';
+      const beforeQwenHeld = readTrace().length;
+      const waitingQwen = startQwen(heldPrompt);
+      let qwenClosed = false;
+      try {
+        const proc = await qwenProcess(beforeQwenHeld, heldPrompt);
+        const state = qwenWait(waitingQwen, 250);
+        assert(!state.satisfied && state.timed_out);
+        assertNoQwenOutput(waitingQwen);
+        closeQwen(waitingQwen);
+        qwenClosed = true;
+        await poll(() => {
+          try { process.kill(proc.pid, 0); return false; }
+          catch (error) { if (error.code === 'ESRCH') return true; throw error; }
+        }, 'Qwen child remained after closing its owning session');
+        assertNoQwenOutput(waitingQwen);
+      } finally {
+        if (!qwenClosed) closeQwen(waitingQwen);
+      }
+      assert(readTrace().slice(beforeQwen).every(entry => entry.worker === 'qwen'),
+        'Gemini or another fixture was probed or started instead of Qwen');
+      const beforeQwenDenied = readTrace().length;
+      for (const host of ['agy', 'manual']) {
+        assert.notStrictEqual(bridge([...qwenArgs(qwenRooms[0]), '--prompt', 'do not run Qwen'], host).status, 0);
+      }
+      for (const extra of [['--always-approve'], ['--pi-policy', join(home, 'no-policy')],
+        ['--effort', 'low'], ['--dangerously-bypass']]) {
+        assert.notStrictEqual(bridge([...qwenArgs(qwenRooms[0]), '--prompt', 'do not run Qwen', ...extra], 'codex').status, 0);
+      }
+      const flagAsModel = bridge([...qwenArgs(qwenRooms[0]), '--prompt', 'do not run Qwen',
+        '--model', '--yolo'], 'codex');
+      assert.notStrictEqual(flagAsModel.status, 0);
+      assert.match(flagAsModel.stderr + flagAsModel.stdout, /Qwen Code model must not start/);
+      assert.notStrictEqual(bridge(['terminal', '--worker', 'qwen', '--cwd', qwenRooms[0]], 'codex').status, 0);
+      assert.equal(readTrace().length, beforeQwenDenied, 'denied Qwen host or option must not probe or launch');
 
       const permission = success(['create', '--worker', 'grok', '--cwd', cwd,
         '--prompt', permissionPrompt], 'agy').session;
@@ -1034,8 +1211,8 @@ setTimeout(() => {
   }
 });
 
-  await test('AGY native probe requires explicit opt-in and a dedicated temporary directory', () => {
-    const probe = join(root, 'scripts', 'agy-worker-probe.mjs');
+  for (const worker of ['agy', 'qwen']) await test(worker + ' native probe requires explicit opt-in and a dedicated temporary directory', () => {
+    const probe = join(root, 'scripts', worker + '-worker-probe.mjs');
     const call = (args) => spawnSync(process.execPath, [probe, ...args], {
       encoding: 'utf8', windowsHide: true,
     });

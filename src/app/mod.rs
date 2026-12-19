@@ -51,6 +51,7 @@ enum DoctorTarget {
     Codex,
     Pi,
     Agy,
+    Qwen,
 }
 
 impl std::str::FromStr for DoctorTarget {
@@ -63,8 +64,9 @@ impl std::str::FromStr for DoctorTarget {
             "codex" => Ok(Self::Codex),
             "pi" => Ok(Self::Pi),
             "agy" => Ok(Self::Agy),
+            "qwen" => Ok(Self::Qwen),
             other => bail!(
-                "unsupported doctor worker target: {other}; expected 'all', 'grok', 'codex', 'pi', or 'agy'"
+                "unsupported doctor worker target: {other}; expected 'all', 'grok', 'codex', 'pi', 'agy', or 'qwen'"
             ),
         }
     }
@@ -395,7 +397,7 @@ fn probe_worker(worker_kind: WorkerKind) -> Result<bool> {
         eprintln!("[pi] {}", worker::pi_missing_install_hint(&bin));
     }
     let available = capabilities.availability.is_available()
-        && (worker_kind != WorkerKind::Agy
+        && (!worker_kind.is_headless()
             || capabilities
                 .headless
                 .is_some_and(worker::CapabilityStatus::is_available));
@@ -415,13 +417,15 @@ fn doctor(target: DoctorTarget) -> Result<i32> {
             (probe_worker(WorkerKind::Pi)?, None)
         }
         DoctorTarget::Agy => (probe_worker(WorkerKind::Agy)?, None),
+        DoctorTarget::Qwen => (probe_worker(WorkerKind::Qwen)?, None),
         DoctorTarget::All => {
             let grok_ok = probe_worker(WorkerKind::Grok)?;
             let codex_ok = probe_worker(WorkerKind::Codex)?;
             let pi_ok = probe_worker(WorkerKind::Pi)?;
             let agy_ok = probe_worker(WorkerKind::Agy)?;
+            let qwen_ok = probe_worker(WorkerKind::Qwen)?;
             (
-                grok_ok || codex_ok || pi_ok || agy_ok,
+                grok_ok || codex_ok || pi_ok || agy_ok || qwen_ok,
                 Some(HooksTarget::All),
             )
         }

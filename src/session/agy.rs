@@ -29,7 +29,10 @@ fn parse_reply(stdout: &[u8]) -> Result<AgYReply> {
     Ok(reply)
 }
 
-pub(super) fn wrap(config: &super::LaunchConfig) -> Result<CommandBuilder> {
+pub(super) fn wrap(
+    config: &super::LaunchConfig,
+    provider_session_id: &str,
+) -> Result<CommandBuilder> {
     let dir = config
         .pi_turns_dir
         .as_deref()
@@ -38,17 +41,47 @@ pub(super) fn wrap(config: &super::LaunchConfig) -> Result<CommandBuilder> {
     let launch = config.launch.as_ref().context("missing AGY launch plan")?;
     let mut command = CommandBuilder::new(std::env::current_exe()?);
     command.cwd(config.cwd.as_os_str());
-    command.arg("__agy-headless");
-    command.arg(dir.as_os_str());
-    command.arg(&config.bin);
-    command.args(crate::worker::agy_launch_args(prompt, launch));
+    if config.worker == crate::protocol::WorkerKind::Qwen {
+        let mut input = tempfile::NamedTempFile::new_in(dir)?;
+        input.write_all(prompt.as_bytes())?;
+        input.persist_noclobber(dir.join("qwen-input.txt"))?;
+        command.arg("__qwen-headless");
+        command.arg(dir.as_os_str());
+        command.arg(&config.bin);
+        command.arg(provider_session_id);
+        if let Some(model) = launch.model() {
+            command.arg(model);
+        }
+    } else {
+        command.arg("__agy-headless");
+        command.arg(dir.as_os_str());
+        command.arg(&config.bin);
+        command.args(crate::worker::agy_launch_args(prompt, launch));
+    }
     crate::worker::strip_parent_host_env(&mut command);
     Ok(command)
 }
 
-pub(crate) fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
+pub(crate) fn run(
+    worker: crate::protocol::WorkerKind,
+    mut args: impl Iterator<Item = OsString>,
+) -> Result<()> {
     let dir = args.next().context("missing AGY result directory")?;
     let program = args.next().context("missing AGY executable")?;
+    let dir = Path::new(&dir);
+    let response = if worker == crate::protocol::WorkerKind::Qwen {
+        let session = args.next().context("missing Qwen Code native session ID")?;
+        super::qwen::run(dir, &program, &session, args.next())?
+    } else {
+        run_agy(program, args)?
+    };
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    file.write_all(response.as_bytes())?;
+    file.persist_noclobber(dir.join("turn-1.txt"))?;
+    Ok(())
+}
+
+fn run_agy(program: OsString, args: impl Iterator<Item = OsString>) -> Result<String> {
     let mut command = crate::worker::build_probe_command(program.as_os_str());
     command
         .args(args)
@@ -71,12 +104,7 @@ pub(crate) fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
     if !child.wait().context("could not wait for AGY")?.success() {
         bail!("AGY exited unsuccessfully; no report was published");
     }
-    let reply = parse_reply(&stdout)?;
-    let dir = Path::new(&dir);
-    let mut file = tempfile::NamedTempFile::new_in(dir)?;
-    file.write_all(reply.response.as_bytes())?;
-    file.persist_noclobber(dir.join("turn-1.txt"))?;
-    Ok(())
+    Ok(parse_reply(&stdout)?.response)
 }
 
 #[cfg(test)]
