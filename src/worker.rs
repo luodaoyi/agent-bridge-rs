@@ -1,6 +1,7 @@
 mod activity;
 mod agy;
 mod command;
+mod gemini;
 mod launch_options;
 pub(crate) mod opencode;
 mod state;
@@ -8,6 +9,7 @@ mod state;
 pub(crate) use activity::*;
 pub(crate) use agy::{agy_launch_args, validate_agy_create};
 pub(crate) use command::*;
+pub(crate) use gemini::build_gemini_command;
 pub(crate) use launch_options::*;
 pub(crate) use state::*;
 
@@ -18,10 +20,17 @@ pub(crate) fn validate_host_worker(
     worker: WorkerKind,
 ) -> anyhow::Result<()> {
     if worker.is_headless() && client_kind != Some(ClientKind::Codex) {
-        anyhow::bail!("{worker} worker requires a recognized Codex host");
+        let name = match worker {
+            WorkerKind::Agy => "AGY",
+            WorkerKind::Gemini => "Gemini",
+            _ => worker.as_str(),
+        };
+        anyhow::bail!("{name} worker requires a recognized Codex host");
     }
     if client_kind == Some(ClientKind::Codex) && worker == WorkerKind::Codex {
-        anyhow::bail!("Codex hosts can use Grok, Pi, AGY, or OpenCode workers, not a Codex worker");
+        anyhow::bail!(
+            "Codex hosts can use Grok, Pi, AGY, OpenCode, or Gemini workers, not a Codex worker"
+        );
     }
     Ok(())
 }
@@ -34,12 +43,17 @@ pub(crate) fn validate_headless_create(
     if worker == WorkerKind::Agy {
         return validate_agy_create(prompt, always_approve);
     }
-    if worker == WorkerKind::OpenCode {
+    if matches!(worker, WorkerKind::OpenCode | WorkerKind::Gemini) {
+        let name = if worker == WorkerKind::OpenCode {
+            "OpenCode"
+        } else {
+            "Gemini"
+        };
         if always_approve {
-            anyhow::bail!("--always-approve is not supported for the OpenCode worker");
+            anyhow::bail!("--always-approve is not supported for the {name} worker");
         }
         if prompt.is_none_or(|value| value.trim().is_empty()) {
-            anyhow::bail!("OpenCode worker requires a non-empty --prompt");
+            anyhow::bail!("{name} worker requires a non-empty --prompt");
         }
     }
     Ok(())
