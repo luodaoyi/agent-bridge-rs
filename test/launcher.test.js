@@ -531,13 +531,21 @@ async function runAll() {
 
       const agySample = '实测随机内容 ' + require('node:crypto').randomUUID();
       writeFileSync(join(cwd, 'agy-sample.txt'), agySample);
+      const agyModel = 'fixture/agy-v1';
       const beginAgy = (prompt) => success(['create', '--worker', 'agy', '--cwd', cwd,
-        '--prompt', prompt, '--model', 'fixture agy 中文', '--effort', 'low'], 'codex');
-      const awaitAgy = (session) => success(['wait', '--session', session, '--for', 'exit',
-        '--timeout-ms', '5000'], 'codex');
-      const readAgy = (session) => bridge(['output', '--session', session, '--turn', '1'], 'codex');
+        '--prompt', prompt, '--model', agyModel, '--effort', 'low'], 'codex');
+      const awaitAgy = (session) => {
+        const state = success(['wait', '--session', session, '--for', 'exit',
+          '--timeout-ms', '5000'], 'codex');
+        assert.strictEqual(state.satisfied, true);
+        assert.strictEqual(state.timed_out, false);
+        assert.ok(Number.isInteger(state.exit_code), 'AGY process exit was not observed');
+        return state;
+      };
+      const agyOutputArgs = (session) => ['output', '--session', session, '--turn', '1'];
       const agyDoctor = discover(undefined, 'agy');
       assert.equal(agyDoctor.availability, 'available');
+      assert.equal(agyDoctor.headless, 'available');
       assert.notEqual(discover(join(home, 'missing-agy'), 'agy').availability, 'available');
       const agyPrompt = 'read local file with 中文 spaces';
       const agy = beginAgy(agyPrompt);
@@ -547,10 +555,10 @@ async function runAll() {
         assert.strictEqual(proc.worker, 'agy');
         assert.strictEqual(realPath(proc.cwd), expectedCwd);
         assert.strictEqual(proc.inheritedHost, false);
-        assert.deepStrictEqual(proc.argv, ['--model', 'fixture agy 中文', '--effort', 'low',
+        assert.deepStrictEqual(proc.argv, ['--model', agyModel, '--effort', 'low',
           '--output-format', 'json', '--disable-slash-commands', '--no-server', '--print', agyPrompt]);
         assert.strictEqual(awaitAgy(agy.session).exit_code, 0);
-        const report = JSON.parse(readAgy(agy.session).stdout).result.value;
+        const report = success(agyOutputArgs(agy.session), 'codex');
         assert.strictEqual(report.session, agy.session);
         assert.strictEqual(report.source, 'agy_headless_json');
         assert.strictEqual(report.text, agySample);
@@ -564,8 +572,12 @@ async function runAll() {
 
       const failedAgy = beginAgy('fail AGY fixture');
       try {
-        assert.notEqual(awaitAgy(failedAgy.session).exit_code, 0, 'ERROR envelope cannot pass on vendor exit 0');
-        assert.strictEqual(JSON.parse(readAgy(failedAgy.session).stdout).ok, false);
+        const state = awaitAgy(failedAgy.session);
+        assert.notStrictEqual(state.exit_code, 0, 'ERROR envelope cannot pass on vendor exit 0');
+        assert.strictEqual(state.outcome, 'process_failed');
+        const absent = bridge(agyOutputArgs(failedAgy.session), 'codex');
+        assert.notStrictEqual(absent.status, 0);
+        assert.strictEqual(JSON.parse(absent.stdout).ok, false);
       } finally {
         success(['close', '--session', failedAgy.session], 'codex');
       }
@@ -583,6 +595,13 @@ async function runAll() {
       } finally {
         if (!agyClosed) success(['close', '--session', canceledAgy.session], 'codex');
       }
+      const traceBeforeInvalidModel = readTrace().length;
+      const invalidModel = bridge(['create', '--worker', 'agy', '--cwd', cwd,
+        '--prompt', agyPrompt, '--model', 'fixture agy 中文'], 'codex');
+      assert.notStrictEqual(invalidModel.status, 0);
+      assert.match(JSON.parse(invalidModel.stdout).error.message, /model contains unsupported characters/);
+      assert.strictEqual(readTrace().length, traceBeforeInvalidModel);
+
       for (const host of ['agy', 'manual']) {
         const before = readTrace().length;
         const denied = bridge(['create', '--worker', 'agy', '--cwd', cwd, '--prompt', 'denied AGY'], host);
