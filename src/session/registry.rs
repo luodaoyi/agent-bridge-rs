@@ -272,6 +272,7 @@ impl SessionHost {
         client_session_id: Option<String>,
         pi_policy: Option<String>,
     ) -> Result<SessionState> {
+        crate::worker::validate_host_worker(client_kind, worker)?;
         let cwd = canonical_directory(Path::new(cwd))?;
         ensure_allowed_root(&cwd)?;
         validate_prompt(prompt.as_deref())?;

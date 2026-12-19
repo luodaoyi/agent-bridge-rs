@@ -1,18 +1,27 @@
 # AGENTS.md
 
-> 本仓库所有 AI Agent（Antigravity / Codex / Claude Code / Grok）的**唯一权威入口**。动手前先读完本页与 [LESSONS.md](LESSONS.md)。
+> 本页是本仓库的维护入口。动手前先读完本页与 [LESSONS.md](LESSONS.md)。
 
 ## 项目定位与边界
 
-`agent-bridge-rs` 是本地优先的交互式 Subagent Runtime（CLI `agent-bridge`，默认 WebUI `127.0.0.1:47654`，IPC `agent-bridge-runtime-v1-*`），服务有界 2×2 调度矩阵：
+`agent-bridge-rs` 是本地优先的交互式 Subagent Runtime（CLI `agent-bridge`，默认 WebUI `127.0.0.1:47654`，IPC `agent-bridge-runtime-v1-*`）。维护范围限定为两个宿主、五条已批准的调用路径：
 
-- **Codex → Grok**
-- **Antigravity (AGY) → Codex**
-- **Antigravity (AGY) → Grok**
-- **Antigravity (AGY) → Pi**
-- **Codex → Pi**
+| 宿主 | 已批准 Worker | 不纳入本步的内置组合 |
+| --- | --- | --- |
+| Codex | Grok、Pi | Codex → Codex |
+| Antigravity (AGY) | Codex、Grok、Pi | 无 |
 
-保持 Magpie/Orca 风格轻量本地守护进程：**不扩展为网络服务、数据库、Git/Worktree 管理器或开放式多 Provider 抽象**（仅服务上述有界静态枚举矩阵；Pi 仅按会话调用本地 `pi` CLI，不读取或修改用户 `~/.pi/` 配置）。
+CLI 与 Runtime 在启动目标进程前拒绝标记为 Codex 宿主的 Codex Worker 创建。未标记客户端与 `unknown` 保留手工调用兼容性，不是第三个受支持宿主，不提供新宿主别名或发现。现有宿主标签是客户端声明，不是身份认证，不授予额外权限。AGY 当前是宿主，不是已支持 Worker。AGY Worker（先由 Codex 宿主验证）、Gemini CLI、OpenCode、Cursor Agent CLI、GitHub Copilot CLI、Kimi CLI、Qwen Code、Qoder CLI 均为 [#108](https://github.com/luodaoyi/agent-bridge-rs/issues/108) 的候选，未通过各自验收前不得加入此表。**不支持 Claude Code 或 Anthropic 官方 Agent；不提供宿主、Worker、别名、自动识别、安装、Hooks、调用示例或隐式回退。**
+
+| 已有 Worker | 单次启动参数（当前 Runtime） | 当前回执边界 |
+| --- | --- | --- |
+| Codex | 工作目录及 `-C`；`--model` 转为子进程 `-m`；可选首轮提示词 | Codex Hooks、PTY、会话和停止状态；启动模型参数不等于 Worker 实际模型 |
+| Grok | 工作目录；`--model` 原样转发；独立会话 ID；可选首轮提示词 | Grok Hooks、PTY、会话和停止状态；同上 |
+| Pi | 工作目录；`--model` 原样转发（不改写原有后缀）；独立会话 ID；可选首轮提示词 | Pi 扩展、PTY、按轮取回结果；受限模式的权限回执不是模型或推理档位回执 |
+
+`create` 与 `terminal` 创建态走现有 Runtime；`doctor --worker all` 检查本机 CLI 可用性，不证明授权组合、任务完成或工程验收。安装器仍使用一份全局二进制及现有 `all / codex / agy` 目标，不安装候选 Worker。统一单次推理参数和启动回执属于 #110，完整结束与恢复增强属于 #111；本步不改 #97 审计角色及默认值。各平台/版本的真实 CLI 结果只能按独立探针证据声明；默认测试用临时 CLI 替身并检查实际 argv、cwd、子进程及清理，不消耗额度。命令：先构建当前二进制，设置 `AGENT_BRIDGE_TEST_BINARY` 后运行 `node test/launcher.test.js`；正式门禁见下文。
+
+保持 Magpie/Orca 风格轻量本地守护进程：**不扩展为网络服务、数据库、Git/Worktree 管理器或开放式多 Provider 抽象**。Pi 仅按会话调用本地 `pi` CLI；本项目不读取或修改用户 `~/.pi/` 配置。
 
 ## 文档与避坑地图
 
@@ -47,7 +56,7 @@ node scripts/check-governance.mjs
 node --test test/governance.test.js
 ```
 
-若启用了 `CARGO_TARGET_DIR`，先用对应 target 下的二进制运行 `node test/launcher.test.js`（可通过 `AGENT_BRIDGE_TEST_BINARY` 指定）。默认自动化测试不得调用真实 `grok`/`codex` CLI、消耗额度或修改用户真实目录（`~/.codex/`、`~/.grok/`、`~/.agents/`、`~/.gemini/`）。
+若启用了 `CARGO_TARGET_DIR`，先用对应 target 下的二进制运行 `node test/launcher.test.js`（可通过 `AGENT_BRIDGE_TEST_BINARY` 指定）。默认自动化测试不得调用真实 `grok`/`codex`/`pi` CLI、消耗额度或修改用户真实目录（`~/.codex/`、`~/.grok/`、`~/.agents/`、`~/.gemini/`、`~/.pi/`）。
 
 ## 轻量协作与安全红线
 
