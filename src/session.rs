@@ -1,4 +1,5 @@
 mod agy;
+mod copilot;
 mod io;
 mod policy;
 mod process;
@@ -12,7 +13,7 @@ mod web_events;
 #[cfg(test)]
 pub(crate) mod tests;
 
-pub(crate) use agy::run as run_agy_headless;
+pub(crate) use agy::run as run_headless;
 pub(crate) use policy::PiPolicy;
 #[cfg(windows)]
 pub(crate) use process::run_windows_job_child;

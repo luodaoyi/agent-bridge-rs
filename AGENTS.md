@@ -23,6 +23,8 @@ CLI 与 Runtime 在启动目标进程前拒绝标记为 Codex 宿主的 Codex Wo
 
 保持 Magpie/Orca 风格轻量本地守护进程：**不扩展为网络服务、数据库、Git/Worktree 管理器或开放式多 Provider 抽象**。Pi 仅按会话调用本地 `pi` CLI；本项目不读取或修改用户 `~/.pi/` 配置。
 
+Copilot CLI（#116 候选）只允许已识别的 Codex 宿主，使用独立 `copilot`，不回退到 `gh` 或历史扩展；真实 CLI 另验。
+
 ## 文档与避坑地图
 
 修改任何模块前，先阅读 [编码规范与提交纪律](docs/code-standards.md)、[最近踩坑教训](LESSONS.md) 与对应的子系统参考卡：

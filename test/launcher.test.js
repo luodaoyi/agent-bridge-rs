@@ -2,7 +2,7 @@
 
 const assert = require('node:assert');
 const { spawnSync, spawn } = require('node:child_process');
-const { closeSync, chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, writeFileSync } = require('node:fs');
+const { closeSync, chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, readSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 const { setTimeout: pollDelay } = require('node:timers/promises');
@@ -311,6 +311,9 @@ async function runAll() {
     const permissionStage = join(home, 'permission-stage');
     const versionOverride = join(home, 'fixture-version');
     const agyHelpVariant = join(home, 'agy-help-variant');
+    const copilotModel = 'fixture-copilot-model';
+    const copilotBlocked = 'Copilot fixture waits for permission';
+    const copilotCanary = 'copilot-fixture-private-diagnostic';
     const hostKeys = [
       'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_TRAJECTORY_ID', 'ANTIGRAVITY_AGENT',
       'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'AGENT_BRIDGE_CLIENT_KIND', 'AGENT_BRIDGE_CLIENT_SESSION_ID',
@@ -335,9 +338,15 @@ async function runAll() {
           ' session: process.env.AGENT_BRIDGE_SESSION_ID ?? null, inheritedHost: ' + JSON.stringify(hostKeys) +
           '.some(key => Object.hasOwn(process.env, key)) }) + "\\n");',
         'if (argv.includes("--version")) { const file = ' + JSON.stringify(versionOverride) +
-          '; console.log(require("node:fs").existsSync(file) ? require("node:fs").readFileSync(file, "utf8") : "1.10.0"); process.exit(0); }',
+          '; console.log(require("node:fs").existsSync(file) ? require("node:fs").readFileSync(file, "utf8") : ' +
+          JSON.stringify(worker === 'copilot' ? 'GitHub Copilot CLI 1.0.108.' : '1.10.0') + '); process.exit(0); }',
         "if (argv.includes('--help')) {",
         '  console.log("  --model <MODEL>");',
+        '  if (' + JSON.stringify(worker) + ' === "copilot") {',
+        '    console.log("  -p, --prompt <prompt>          Execute one prompt");',
+        '    console.log("  --output-format <format>       Output format: text, json");',
+        '    console.log("  --no-auto-update               Skip automatic updates");',
+        '  }',
         '  if (' + JSON.stringify(worker) + ' === "codex") console.log("  -c, --config <key=value>");',
         '  if (' + JSON.stringify(worker) + ' === "pi") console.log("  --thinking <level>  Thinking level (off, minimal, low, medium, high, xhigh)");',
         '  if (' + JSON.stringify(worker) + ' === "agy") {',
@@ -381,6 +390,30 @@ async function runAll() {
         '    console.error(JSON.stringify({ conversation_id: "diagnostic", status: "SUCCESS", response: "stderr only" }));',
         '    console.log(JSON.stringify({ conversation_id: "fixture-cid", status: prompt === "fail AGY fixture" ? "ERROR" : "SUCCESS", response: input }));',
         '  }',
+        '} else if (' + JSON.stringify(worker) + ' === "copilot") {',
+        '  const prompt = argv.at(-1).slice("--prompt=".length);',
+        '  const content = require("node:fs").readFileSync("copilot-sample.txt", "utf8");',
+        '  const sessionId = "copilot-fixture-" + process.pid;',
+        '  const emit = value => console.log(JSON.stringify(value));',
+        '  if (prompt === "Copilot unauthenticated before start") {',
+        '    console.error("Error: No authentication information found.");',
+        '    console.error(' + JSON.stringify(copilotCanary) + ');',
+        '    process.exitCode = 1;',
+        '    return;',
+        '  }',
+        '  emit({type: "session.start", data: {sessionId}});',
+        '  if (prompt === ' + JSON.stringify(copilotBlocked) + ') {',
+        '    console.error("Waiting for approval");',
+        '    setTimeout(() => {}, 20000);',
+        '  } else {',
+        '    console.error(JSON.stringify({type:"assistant.message", data:{content:"stderr is not a report"}}));',
+        '    const errorTypes = { "Copilot auth event": "authentication", "Copilot quota event": "quota", "Copilot rate-limited event": "rate_limit" };',
+        '    if (errorTypes[prompt]) emit({type: "session.error", data: {errorType: errorTypes[prompt], message: ' + JSON.stringify(copilotCanary) + '}});',
+        '    if (prompt !== "Copilot no assistant") emit({type: "assistant.message", data: {content, toolRequests: prompt === "Copilot still has tools" ? [{toolCallId: "fixture-read", name: "view", arguments: {path: "copilot-sample.txt"}}] : []}});',
+        '    if (prompt !== "Copilot incomplete result") emit({type: "result", sessionId: prompt === "Copilot unrelated result" ? "other-session" : sessionId, exitCode: 0,',
+        '      ...(prompt === "Copilot blocked result" ? {outcome: "blocked", blocker: {message: ' + JSON.stringify(copilotCanary) + '}} : {})});',
+        '    if (prompt === "Copilot unsuccessful exit") process.exitCode = 9;',
+        '  }',
         '} else { setTimeout(() => {}, 20000); }',
       ].join('\n'));
       const win = process.platform === 'win32';
@@ -393,6 +426,8 @@ async function runAll() {
     };
     for (const worker of ['codex', 'grok', 'pi', 'agy']) isoEnv[worker.toUpperCase() + '_BIN'] = makeStub(worker);
     isoEnv.GEMINI_BIN = makeStub('gemini');
+    isoEnv.COPILOT_BIN = makeStub('copilot');
+    const ghOnly = makeStub('gh');
     for (const worker of ['claude', 'claude-code', 'anthropic', 'anthropic-agent', 'unknown-worker']) makeStub(worker);
     const hostEnv = {
       codex: { CODEX_THREAD_ID: 'fixture-codex-host' },
@@ -504,9 +539,16 @@ async function runAll() {
         });
         assert.strictEqual(result.error, undefined, String(result.error));
         const probes = readTrace().slice(first);
-        assert.ok(probes.every(entry => entry.argv.length === 1 && !entry.inheritedHost &&
-          ['--version', '--help'].includes(entry.argv[0])));
-        if (!override) assert.equal(probes[0]?.argv[0], '--version');
+        const discoveryArgs = entry => {
+          if (worker !== 'copilot') return entry.argv;
+          assert.equal(entry.argv[0], '--no-auto-update');
+          return entry.argv.slice(1);
+        };
+        assert.ok(probes.every(entry => {
+          const args = discoveryArgs(entry);
+          return args.length === 1 && !entry.inheritedHost && ['--version', '--help'].includes(args[0]);
+        }));
+        if (!override) assert(probes[0] && discoveryArgs(probes[0])[0] === '--version');
         return result.stdout.split('\n').filter(line => line.trim().startsWith('{'))
           .map(line => JSON.parse(line)).find(entry => entry.worker_capabilities)
           .worker_capabilities;
@@ -688,6 +730,119 @@ async function runAll() {
         assert.notStrictEqual(denied.status, 0);
         assert.strictEqual(readTrace().length, before);
       }
+
+      const copilotCaps = discover(undefined, 'copilot');
+      assert.equal(copilotCaps.availability, 'available');
+      assert.equal(copilotCaps.version, '1.0.108');
+      assert.equal(copilotCaps.headless, 'available');
+      assert.equal(copilotCaps.effort, 'unsupported');
+      assert.notEqual(discover(ghOnly, 'copilot').headless, 'available');
+      const beforeMissingCopilot = readTrace().length;
+      assert.equal(discover(join(home, 'missing-copilot'), 'copilot').availability, 'not_installed');
+      assert.equal(readTrace().length, beforeMissingCopilot, 'missing standalone CLI must not fall back to gh');
+
+      const copilotWork = join(home, 'Copilot project');
+      mkdirSync(copilotWork);
+      const copilotSample = 'Copilot 临时内容:' + require('node:crypto').randomUUID();
+      writeFileSync(join(copilotWork, 'copilot-sample.txt'), copilotSample);
+      const copilotArgs = ['create', '--worker', 'copilot', '--cwd', copilotWork];
+      const startCopilot = (prompt, model) => success([...copilotArgs,
+        ...(model ? ['--model', model] : []), '--prompt', prompt], 'codex').session;
+      const copilotOutput = session => ['output', '--session', session, '--turn', '1'];
+      const assertNoCopilotOutput = session => {
+        const reply = bridge(copilotOutput(session), 'codex');
+        assert.notStrictEqual(reply.status, 0);
+        assert.strictEqual(JSON.parse(reply.stdout).ok, false);
+      };
+      const copilotWait = (session, ms) => success(['wait', '--session', session, '--for', 'exit',
+        '--timeout-ms', String(ms)], 'codex');
+      const closeCopilot = session => {
+        assert.strictEqual(success(['close', '--session', session], 'codex').accepted, true);
+        assert(!success(['list'], 'codex').sessions.some(entry => entry.session === session));
+      };
+
+      const copilotPrompt = 'Copilot & literal 中文\nsecond line';
+      const copilotSession = startCopilot(copilotPrompt, copilotModel);
+      try {
+        const proc = await poll(() => readTrace().find(entry => entry.argv.at(-1) === '--prompt=' + copilotPrompt),
+          'Copilot CLI fixture did not receive the literal prompt');
+        assert.equal(proc.worker, 'copilot');
+        assert.equal(realpathSync.native(proc.cwd), realpathSync.native(copilotWork));
+        assert.strictEqual(proc.inheritedHost, false);
+        assert.deepStrictEqual(proc.argv, ['--no-auto-update', '--output-format', 'json',
+          '--model', copilotModel, '--prompt=' + copilotPrompt]);
+        const state = copilotWait(copilotSession, 5000);
+        assert(state.satisfied && !state.timed_out && state.exit_code === 0);
+        const report = success(copilotOutput(copilotSession), 'codex');
+        assert.equal(report.session, copilotSession);
+        assert.equal(report.source, 'copilot_headless_jsonl');
+        assert.equal(report.text, copilotSample);
+        assert.equal(report.eof, true);
+        assert.equal(readFileSync(join(copilotWork, 'copilot-sample.txt'), 'utf8'), copilotSample);
+        const { launch } = success(['show', '--session', copilotSession], 'codex');
+        assert.equal(launch.requested.model, copilotModel);
+        assert.equal(launch.applied.model, copilotModel);
+        assert.equal(launch.effective.model ?? null, null);
+      } finally {
+        closeCopilot(copilotSession);
+      }
+      for (const [prompt, diagnostic] of [
+        ['Copilot no assistant'], ['Copilot still has tools'], ['Copilot unrelated result'],
+        ['Copilot incomplete result'], ['Copilot unsuccessful exit'],
+        ['Copilot unauthenticated before start', 'Copilot authentication unavailable'],
+        ['Copilot auth event', 'Copilot authentication unavailable'],
+        ['Copilot quota event', 'Copilot quota exhausted'],
+        ['Copilot rate-limited event', 'Copilot rate limited'],
+        ['Copilot blocked result', 'Copilot reported a blocked result'],
+      ]) {
+        const session = startCopilot(prompt);
+        try {
+          const state = copilotWait(session, 5000);
+          assert(state.satisfied && !state.timed_out && Number.isInteger(state.exit_code) && state.exit_code !== 0);
+          assert.equal(state.outcome, 'process_failed');
+          assertNoCopilotOutput(session);
+          if (diagnostic) await poll(() => {
+            const { data_base64 } = success(['read', '--session', session, '--cursor', '0', '--limit', '65536'], 'codex');
+            const terminal = Buffer.from(data_base64, 'base64').toString('utf8');
+            assert(!terminal.includes(copilotCanary), 'vendor diagnostic detail must remain private');
+            return terminal.includes(diagnostic);
+          }, 'Copilot did not report its sanitized diagnostic category');
+          const calls = readTrace().filter(entry => entry.argv.at(-1) === '--prompt=' + prompt);
+          assert.deepStrictEqual(calls.map(entry => [entry.worker, entry.argv]),
+            [['copilot', ['--no-auto-update', '--output-format', 'json', '--prompt=' + prompt]]]);
+        } finally {
+          closeCopilot(session);
+        }
+      }
+
+      const waitingCopilot = startCopilot(copilotBlocked);
+      let copilotClosed = false;
+      try {
+        const proc = await poll(() => readTrace().find(entry => entry.argv.at(-1) === '--prompt=' + copilotBlocked),
+          'Copilot permission fixture did not start');
+        const state = copilotWait(waitingCopilot, 250);
+        assert(!state.satisfied && state.timed_out);
+        assertNoCopilotOutput(waitingCopilot);
+        closeCopilot(waitingCopilot);
+        copilotClosed = true;
+        await poll(() => {
+          try { process.kill(proc.pid, 0); return false; }
+          catch (error) { if (error.code === 'ESRCH') return true; throw error; }
+        }, 'Copilot child remained after closing its owning session');
+        assertNoCopilotOutput(waitingCopilot);
+      } finally {
+        if (!copilotClosed) closeCopilot(waitingCopilot);
+      }
+      const beforeCopilotDenied = readTrace().length;
+      for (const host of ['agy', 'manual']) {
+        assert.notStrictEqual(bridge([...copilotArgs, '--prompt', 'do not start Copilot'], host).status, 0);
+      }
+      for (const extra of [['--always-approve'], ['--pi-policy', join(home, 'no-policy')],
+        ['--effort', 'low'], ['--dangerously-bypass']]) {
+        assert.notStrictEqual(bridge([...copilotArgs, '--prompt', 'do not start Copilot', ...extra], 'codex').status, 0);
+      }
+      assert.notStrictEqual(bridge(['terminal', '--worker', 'copilot', '--cwd', copilotWork], 'codex').status, 0);
+      assert.equal(readTrace().length, beforeCopilotDenied, 'denied Copilot host or option must not probe or launch');
 
       const permission = success(['create', '--worker', 'grok', '--cwd', cwd,
         '--prompt', permissionPrompt], 'agy').session;
@@ -1034,8 +1189,8 @@ setTimeout(() => {
   }
 });
 
-  await test('AGY native probe requires explicit opt-in and a dedicated temporary directory', () => {
-    const probe = join(root, 'scripts', 'agy-worker-probe.mjs');
+  for (const worker of ['agy', 'copilot']) await test(worker + ' native probe requires explicit opt-in and a dedicated temporary directory', () => {
+    const probe = join(root, 'scripts', worker + '-worker-probe.mjs');
     const call = (args) => spawnSync(process.execPath, [probe, ...args], {
       encoding: 'utf8', windowsHide: true,
     });
