@@ -139,7 +139,7 @@ export async function main() {
   if (['continue', 'report', 'show'].includes(opts.command) || (opts.command === 'create' && 'config' in opts)) {
     result = await hostCommand(opts);
     // Keep unmanaged baseline output and errors unchanged. Report explicitly requests detail.
-    if (!opts.full && opts.command !== 'report' && result.ok && Array.isArray(result.allowedActions)) {
+    if (!opts.full && opts.command !== 'report' && result.ok && Number.isInteger(result.revision)) {
       result = compactHostView(result);
     }
   } else if (opts.command === 'create') {
