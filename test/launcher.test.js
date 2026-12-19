@@ -5,6 +5,7 @@ const { spawnSync, spawn } = require('node:child_process');
 const { closeSync, chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
+const { setTimeout: pollDelay } = require('node:timers/promises');
 
 const cliJs = join(__dirname, '..', 'bin', 'cli.js');
 const root = join(__dirname, '..');
@@ -35,7 +36,43 @@ if (!existsSync(binary)) {
   process.exit(0);
 }
 
+async function poll(fn, message, sleep = pollDelay) {
+  for (let waits = 0; waits <= 60; waits++) {
+    const value = fn();
+    if (value) return value;
+    if (waits < 60) await sleep(50);
+  }
+  assert.fail(typeof message === 'function' ? message() : message);
+}
+
 async function runAll() {
+  await test('launcher polls after the sixtieth wait without creating a new wait or promoting diagnostics', async () => {
+    for (const readyAfter of [59, 60, 61]) {
+      const row = { worker: 'grok', pid: 123 };
+      const observations = [];
+      let waits = 0;
+      let diagnostics = 0;
+      const result = poll(() => {
+        observations.push(waits);
+        return waits >= readyAfter ? row : undefined;
+      }, () => {
+        diagnostics++;
+        return 'fixture still missing at the deadline';
+      }, async ms => {
+        assert.strictEqual(ms, 50);
+        waits++;
+      });
+      if (readyAfter <= 60) {
+        assert.strictEqual(await result, row);
+      } else {
+        await assert.rejects(result, /fixture still missing at the deadline/);
+      }
+      assert.strictEqual(waits, Math.min(readyAfter, 60));
+      assert.deepStrictEqual(observations, Array.from({ length: waits + 1 }, (_, i) => i));
+      assert.strictEqual(diagnostics, readyAfter > 60 ? 1 : 0);
+    }
+  });
+
   await test('resolves binary via environment override', () => {
   const result = spawnSync(process.execPath, [cliJs, '--version'], {
     env: { ...process.env, AGENT_BRIDGE_BINARY: binary },
@@ -375,14 +412,6 @@ async function runAll() {
       const body = JSON.parse(result.stdout);
       assert.strictEqual(body.ok, true, result.stdout);
       return body.result.value;
-    };
-    const poll = async (fn, message) => {
-      for (let i = 0; i < 60; i++) {
-        const value = fn();
-        if (value) return value;
-        await delay(50);
-      }
-      assert.fail(typeof message === 'function' ? message() : message);
     };
     const runtime = spawn(binary, ['server', 'run'], { cwd: home, stdio: 'ignore', windowsHide: true,
       env: { ...isoEnv, CODEX_THREAD_ID: 'runtime-host-marker', ANTIGRAVITY_CONVERSATION_ID: 'runtime-host-marker' } });
