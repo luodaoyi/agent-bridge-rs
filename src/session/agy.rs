@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail};
 use portable_pty::CommandBuilder;
 use serde::Deserialize;
 
-use super::WorkerKind;
+use crate::protocol::WorkerKind;
 
 const MAX_REPLY_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -20,7 +20,7 @@ struct AgYReply {
     response: String,
 }
 
-fn parse_agy_reply(stdout: &[u8]) -> Result<String> {
+fn parse_reply(stdout: &[u8]) -> Result<AgYReply> {
     let reply: AgYReply = serde_json::from_slice(stdout).context("invalid AGY result envelope")?;
     if reply.status != "SUCCESS"
         || reply.conversation_id.trim().is_empty()
@@ -28,7 +28,7 @@ fn parse_agy_reply(stdout: &[u8]) -> Result<String> {
     {
         bail!("AGY did not return a complete response");
     }
-    Ok(reply.response)
+    Ok(reply)
 }
 
 #[derive(Deserialize)]
@@ -52,62 +52,57 @@ pub(super) fn wrap(config: &super::LaunchConfig) -> Result<CommandBuilder> {
     let dir = config
         .pi_turns_dir
         .as_deref()
-        .context("missing result directory")?;
-    let prompt = config
-        .prompt
-        .as_deref()
-        .context("missing headless prompt")?;
-    let launch = config
-        .launch
-        .as_ref()
-        .context("missing headless launch plan")?;
+        .context("missing AGY result directory")?;
+    let prompt = config.prompt.as_deref().context("missing AGY prompt")?;
+    let launch = config.launch.as_ref().context("missing AGY launch plan")?;
     let mut command = CommandBuilder::new(std::env::current_exe()?);
     command.cwd(config.cwd.as_os_str());
-    match config.worker {
-        WorkerKind::Agy => command.arg("__agy-headless"),
-        WorkerKind::Gemini => command.arg("__gemini-headless"),
-        _ => bail!("{} is not a headless worker", config.worker),
-    }
+    command.arg(match config.worker {
+        WorkerKind::Agy => "__agy-headless",
+        WorkerKind::OpenCode => "__opencode-headless",
+        WorkerKind::Gemini => "__gemini-headless",
+        _ => bail!("worker does not use the headless launch path"),
+    });
     command.arg(dir.as_os_str());
     command.arg(&config.bin);
-    if config.worker == WorkerKind::Agy {
-        command.args(crate::worker::agy_launch_args(prompt, launch));
-    } else {
-        if let Some(model) = launch.model() {
-            command.arg(format!("--model={model}"));
+    match config.worker {
+        WorkerKind::OpenCode => command.args(crate::worker::opencode::launch_args(prompt, launch)),
+        WorkerKind::Gemini => {
+            if let Some(model) = launch.model() {
+                command.arg(format!("--model={model}"));
+            }
+            command.arg("--output-format=json");
+            command.arg(format!("--prompt={prompt}"));
         }
-        command.arg("--output-format=json");
-        command.arg(format!("--prompt={prompt}"));
+        WorkerKind::Agy => command.args(crate::worker::agy_launch_args(prompt, launch)),
+        _ => bail!("worker does not use the headless launch path"),
     }
     crate::worker::strip_parent_host_env(&mut command);
     Ok(command)
 }
 
 pub(crate) fn run(worker: WorkerKind, mut args: impl Iterator<Item = OsString>) -> Result<()> {
-    let dir = args.next().context("missing result directory")?;
-    let program = args.next().context("missing headless executable")?;
-    let (mut command, parse) = match worker {
-        WorkerKind::Agy => (
-            crate::worker::build_probe_command(&program),
-            parse_agy_reply as fn(&[u8]) -> Result<String>,
-        ),
-        WorkerKind::Gemini => (
-            crate::worker::build_gemini_command(&program)?,
-            parse_gemini_reply as fn(&[u8]) -> Result<String>,
-        ),
-        _ => bail!("{worker} is not a headless worker"),
+    let dir = args.next().context("missing AGY result directory")?;
+    let program = args.next().context("missing AGY executable")?;
+    let mut command = match worker {
+        WorkerKind::OpenCode => crate::worker::opencode::build_command(program.as_os_str())?,
+        WorkerKind::Gemini => crate::worker::build_gemini_command(&program)?,
+        WorkerKind::Agy => crate::worker::build_probe_command(program.as_os_str()),
+        _ => bail!("worker does not use the headless launch path"),
     };
     command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(if worker == WorkerKind::Gemini {
-            // Provider diagnostics can include raw error details; expose only
-            // this wrapper's fixed errors through the Bridge transcript.
-            Stdio::null()
-        } else {
-            Stdio::inherit()
-        });
+        .stderr(
+            if matches!(worker, WorkerKind::OpenCode | WorkerKind::Gemini) {
+                // Native diagnostic payloads may include provider URLs or details.
+                // Only sanitized wrapper errors are exposed through the Bridge.
+                Stdio::null()
+            } else {
+                Stdio::inherit()
+            },
+        );
     let mut child = command
         .spawn()
         .with_context(|| format!("could not start {worker}"))?;
@@ -115,7 +110,7 @@ pub(crate) fn run(worker: WorkerKind, mut args: impl Iterator<Item = OsString>) 
     let read = child
         .stdout
         .take()
-        .context("headless stdout pipe is unavailable")?
+        .context("headless worker stdout pipe is unavailable")?
         .take(MAX_REPLY_BYTES + 1)
         .read_to_end(&mut stdout);
     if read.is_err() || stdout.len() as u64 > MAX_REPLY_BYTES {
@@ -130,7 +125,12 @@ pub(crate) fn run(worker: WorkerKind, mut args: impl Iterator<Item = OsString>) 
     {
         bail!("{worker} exited unsuccessfully; no report was published");
     }
-    let response = parse(&stdout)?;
+    let response = match worker {
+        WorkerKind::Agy => parse_reply(&stdout)?.response,
+        WorkerKind::OpenCode => super::opencode::parse_reply(&stdout)?,
+        WorkerKind::Gemini => parse_gemini_reply(&stdout)?,
+        _ => bail!("worker does not use the headless launch path"),
+    };
     let dir = Path::new(&dir);
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
     file.write_all(response.as_bytes())?;
@@ -144,21 +144,22 @@ mod tests {
 
     #[test]
     fn agy_reply_requires_one_complete_sourced_object() {
-        let reply = parse_agy_reply(
+        let reply = parse_reply(
             r#"{"conversation_id":"actual-id","status":"SUCCESS","response":"测试结果","metadata":{}}"#
                 .as_bytes(),
         )
         .unwrap();
-        assert_eq!(reply, "测试结果");
+        assert_eq!(reply.response, "测试结果");
         for bad in [
             r#"{"conversation_id":"","status":"SUCCESS","response":"missing source"}"#,
             r#"{"conversation_id":"id","status":"ERROR","response":"partial"}"#,
             r#"{"conversation_id":"id","status":"SUCCESS","response":""}"#,
             r#"{"conversation_id":"id","status":"SUCCESS","response":"first"} {}"#,
         ] {
-            assert!(parse_agy_reply(bad.as_bytes()).is_err());
+            assert!(parse_reply(bad.as_bytes()).is_err());
         }
     }
+
     #[test]
     fn gemini_requires_a_single_success_envelope() {
         let reply = parse_gemini_reply(br#"{"response":"complete result","stats":{}}"#).unwrap();

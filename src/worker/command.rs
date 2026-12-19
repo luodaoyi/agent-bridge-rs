@@ -35,6 +35,7 @@ pub(crate) fn resolve_worker_bin(worker: WorkerKind) -> OsString {
         WorkerKind::Codex => ("CODEX_BIN", "codex", default_codex_bin()),
         WorkerKind::Pi => ("PI_BIN", "pi", default_pi_bin()),
         WorkerKind::Agy => return super::agy::resolve_agy_bin(),
+        WorkerKind::OpenCode => return super::opencode::resolve_bin(),
         WorkerKind::Gemini => return super::gemini::resolve_bin(),
     };
     if let Some(value) = env::var_os(env_key).filter(|value| !value.is_empty()) {
@@ -546,7 +547,7 @@ pub(crate) fn build_worker_command_with_options(
                 command.arg(prompt);
             }
         }
-        WorkerKind::Agy | WorkerKind::Gemini => {
+        WorkerKind::Agy | WorkerKind::OpenCode | WorkerKind::Gemini => {
             bail!("{worker} worker requires the headless launch path")
         }
         WorkerKind::Pi => {

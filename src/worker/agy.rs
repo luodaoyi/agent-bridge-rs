@@ -1,5 +1,7 @@
 use std::{env, ffi::OsString, path::PathBuf};
 
+use anyhow::{Result, bail};
+
 use super::WorkerLaunch;
 
 pub(super) fn resolve_agy_bin() -> OsString {
@@ -29,6 +31,16 @@ pub(super) fn resolve_agy_bin() -> OsString {
     installed
         .filter(|path| path.is_file())
         .map_or_else(|| OsString::from(name), PathBuf::into_os_string)
+}
+
+pub(crate) fn validate_agy_create(prompt: Option<&str>, always_approve: bool) -> Result<()> {
+    if always_approve {
+        bail!("--always-approve is not supported for the AGY worker");
+    }
+    if prompt.is_none_or(|value| value.trim().is_empty()) {
+        bail!("AGY worker requires a non-empty --prompt");
+    }
+    Ok(())
 }
 
 pub(crate) fn agy_launch_args(prompt: &str, launch: &WorkerLaunch) -> Vec<OsString> {

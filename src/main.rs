@@ -13,12 +13,12 @@ mod worker;
 
 fn main() {
     let mut internal_args = std::env::args_os().skip(1);
-    let internal = internal_args.next();
-    let worker = match internal.as_deref().and_then(std::ffi::OsStr::to_str) {
-        Some("__agy-headless") => Some(protocol::WorkerKind::Agy),
-        Some("__gemini-headless") => Some(protocol::WorkerKind::Gemini),
+    let worker = internal_args.next().and_then(|arg| match arg.to_str()? {
+        "__agy-headless" => Some(protocol::WorkerKind::Agy),
+        "__opencode-headless" => Some(protocol::WorkerKind::OpenCode),
+        "__gemini-headless" => Some(protocol::WorkerKind::Gemini),
         _ => None,
-    };
+    });
     if let Some(worker) = worker {
         if let Err(error) = session::run_headless(worker, internal_args) {
             eprintln!("{error}");

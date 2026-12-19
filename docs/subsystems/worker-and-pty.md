@@ -60,6 +60,16 @@ AGY 跑在现有 Runtime 创建的进程组或 Job Object 里；`close --session
 
 默认 CI 只用临时可执行程序检查实际 argv、cwd、stdout/stderr 分离、结果拒绝及取消；不运行真实模型，离线全绿不表示真实验收通过。原生实测需显式执行 `node scripts/agy-worker-probe.mjs --run-live <绝对 Bridge 路径> <绝对 AGY 路径> <系统临时目录下专用空目录的绝对路径> [模型]`。使用待验提交构建的 Bridge、原生已登录的 AGY CLI 和当前用户的正常配置；未指定模型时不传 `--model`，不要求单独的 API Key，也不复制或重写登录配置。受控 Codex 宿主标记只用于桥接，不启动 Codex CLI。Windows 原生管道沿用正常账户身份；如已有 Runtime 正在运行，探针会停止且不会接管它。探针为 Bridge、工作目录和进程临时文件分配自有子目录；校验随机文件内容、同一会话正常退出、关闭及工作目录未改，只输出脱敏证据。探针不是文件系统沙箱。只清理本次创建的探针目录，不修改既有登录配置，也不删除 AGY 自身正常生成的会话历史、缓存或日志。
 
+## OpenCode 单次 Worker（#114）
+
+候选：仅识别为 Codex 的宿主可 `create --worker opencode --prompt …`。无标记手工调用、AGY/OpenCode 宿主、终端式创建、后续输入、Hooks、Pi 角色策略和权限放宽均不支持。不会回退到其他 Worker，也不提供受限审计角色。
+
+`doctor --worker opencode` 按 `OPENCODE_BIN`、PATH 分别检查一次 `--version` 和 `run --help`，不登录、不发推理请求。只接纳已知参数契约的稳定 v2.0.22 及以后 v2 版本，并要求帮助宣告 `--standalone` 和 `--format` 的 `json` 值。按 [官方 CLI](https://opencode.ai/docs/cli/) 与 [v2.0.22 命令定义](https://github.com/anomalyco/opencode/blob/v2.0.22/packages/cli/src/commands/commands.ts)，Bridge 在指定工作目录启动 `opencode run --standalone --format json [--model provider/model] -- <prompt>`，不接入默认共享服务，不恢复既有 OpenCode 会话；每次调用单独创建。Windows 只接受原生可执行文件或可直接解包为 Node 调用的 npm/pnpm shim，不使用 `cmd.exe` 传递提示词。正常保留本机 OpenCode 登录、配置、权限与默认模型；显式原生模型按原样传递，省略 provider 的不完整标识不会派发，未知提供者的 CLI 错误不会生成报告。尚未验证 `--effort` 或 `#variant` 的映射，显式指定时拒绝，不向下游静默传错值。未指定模型时不覆盖原生默认，无法核对的实际生效选项仍为未知。
+
+现有 Runtime 进程组和 Job Object 负责关闭。按 [官方 JSONL 实现](https://github.com/anomalyco/opencode/blob/v2.0.22/packages/cli/src/run/noninteractive.ts) 检查 stdout：同次启动的事件和 part 要属于同一个原生会话，仅提取最终助手消息中的非空文本（丢弃先前工具步的旁白），必须有绑定最终消息的 `step_finish`（`reason=stop`），其后只接受同一消息补发的非重复文本片段；进程必须成功退出，才原子发布 `output --session <handle> --turn 1`（来源 `opencode_headless_jsonl`）。错误、缺失终态、非零退出或超限均不发布报告，包括上游漏发终止事件的情形；不查私有数据库弥补，也不把诊断内容当结果或声称工具副作用已验证。CLI 原生会话并不是可复用的 Bridge 凭证。
+
+默认离线测试用替身覆盖启动、输出和关闭，不需要真实登录。独立原生验收尚未运行：在有授权并能限制额外写入的环境使用同一待验构建，执行 `node scripts/opencode-worker-probe.mjs --run-live <绝对 Bridge 路径> <绝对 OpenCode 路径> <系统临时目录下专用空目录的绝对路径> [provider/model]`。复用本机登录，不读取或复制凭据；原生 CLI 仍可能写其自身历史或缓存，探针不是文件系统沙箱。真实证据应包含版本、平台、原生模型传参、随机读取、来源和关闭，不以离线替身代替。
+
 ## Gemini CLI 单次 Worker（#113，待原生验收）
 
 仅已识别的 Codex 宿主可 `create --worker gemini --prompt …`；不新增 Gemini 宿主、全局 Hook、安装目标或受限审计角色。按 `GEMINI_BIN` 或 PATH 查找独立的 `gemini`，不读 `AGY_BIN`、不回退 AGY。Windows 支持原生可执行文件和可解析为直接 Node 调用的 npm 启动脚本；不把提示词传入 `cmd.exe`。 `doctor --worker gemini` 只查询版本和帮助，不登录或调用模型。

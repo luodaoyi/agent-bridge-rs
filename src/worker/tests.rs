@@ -417,7 +417,7 @@ fn builds_pi_command_with_session_extension_and_no_local_state_dir() {
 }
 
 #[test]
-fn worker_admission_matches_the_explicit_host_matrix() {
+fn agy_worker_is_only_available_to_codex_hosts() {
     use crate::protocol::ClientKind;
 
     let mut approved = 0;
@@ -432,24 +432,23 @@ fn worker_admission_matches_the_explicit_host_matrix() {
             WorkerKind::Codex,
             WorkerKind::Pi,
             WorkerKind::Agy,
+            WorkerKind::OpenCode,
             WorkerKind::Gemini,
         ] {
             let expected = match worker {
-                WorkerKind::Agy | WorkerKind::Gemini => host == Some(ClientKind::Codex),
+                WorkerKind::Agy | WorkerKind::OpenCode | WorkerKind::Gemini => {
+                    host == Some(ClientKind::Codex)
+                }
                 WorkerKind::Codex => host != Some(ClientKind::Codex),
                 WorkerKind::Grok | WorkerKind::Pi => true,
             };
-            assert_eq!(
-                validate_host_worker(host, worker).is_ok(),
-                expected,
-                "{host:?} -> {worker}"
-            );
+            assert_eq!(validate_host_worker(host, worker).is_ok(), expected);
             if matches!(host, Some(ClientKind::Agy | ClientKind::Codex)) && expected {
                 approved += 1;
             }
         }
     }
-    assert_eq!(approved, 7);
+    assert_eq!(approved, 8);
     assert!(worker_state_dir(WorkerKind::Agy, Path::new(".")).is_none());
     assert_eq!(blocked_reason(WorkerKind::Agy, "Approve command"), None);
 }

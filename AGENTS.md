@@ -8,10 +8,10 @@
 
 | 宿主 | 已批准 Worker | 本步新增候选 |
 | --- | --- | --- |
-| Codex | Grok、Pi、AGY（已验证 Windows x64） | Gemini CLI（待原生验收） |
+| Codex | Grok、Pi、AGY（已验证 Windows x64） | Gemini CLI、OpenCode（待原生验收） |
 | Antigravity (AGY) | Codex、Grok、Pi | 无 |
 
-CLI 与 Runtime 在启动目标进程前拒绝标记为 Codex 宿主的 Codex Worker 创建。未标记客户端与 `unknown` 保留手工调用兼容性，不是第三个受支持宿主，不提供新宿主别名或发现。现有宿主标签是客户端声明，不是身份认证，不授予额外权限。Codex 自派、AGY 自派均不准入。AGY 与 Gemini CLI 是不同的单次 Worker，只允许 Codex 宿主显式调用，不能互相回退，也不具备受限审计资格。OpenCode、Cursor Agent CLI、GitHub Copilot CLI、Kimi CLI、Qwen Code、Qoder CLI 仍为 [#108](https://github.com/luodaoyi/agent-bridge-rs/issues/108) 的候选。**不支持 Claude Code 或 Anthropic 官方 Agent；不提供宿主、Worker、别名、自动识别、安装、Hooks、调用示例或隐式回退。**
+CLI 与 Runtime 在启动目标进程前拒绝标记为 Codex 宿主的 Codex Worker 创建。未标记客户端与 `unknown` 保留手工调用兼容性，不是第三个受支持宿主，不提供新宿主别名或发现。现有宿主标签是客户端声明，不是身份认证，不授予额外权限。#112 仅增加 Codex 宿主的 AGY 单次 Worker 候选；独立 AGY 宿主标签不能调用该 Worker，普通 Gemini CLI 也不作为替代。真实账户探针通过前不宣称 AGY 已正式支持。AGY Worker（先由 Codex 宿主验证）、Gemini CLI、OpenCode、Cursor Agent CLI、GitHub Copilot CLI、Kimi CLI、Qwen Code、Qoder CLI 均为 [#108](https://github.com/luodaoyi/agent-bridge-rs/issues/108) 的候选，未通过各自验收前不得列为已批准。#113 Gemini 与 #114 OpenCode 都仅是 Codex 的单次候选，各自原生验收尚未运行。**不支持 Claude Code 或 Anthropic 官方 Agent；不提供宿主、Worker、别名、自动识别、安装、Hooks、调用示例或隐式回退。**
 
 | 已有 Worker | 单次启动参数（当前 Runtime） | 当前回执边界 |
 | --- | --- | --- |

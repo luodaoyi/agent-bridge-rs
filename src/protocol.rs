@@ -11,9 +11,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 mod launch;
 mod output;
 mod validation;
-mod worker_kind;
-
-pub(crate) use worker_kind::WorkerKind;
+mod worker;
 
 pub(crate) use launch::{LaunchEffort, LaunchReceipt, LaunchSelection, ServerInfo};
 pub(crate) use output::{
@@ -47,6 +45,8 @@ const MIN_TERMINAL_COLS: u16 = 20;
 const MAX_TERMINAL_COLS: u16 = 500;
 const MIN_TERMINAL_ROWS: u16 = 5;
 const MAX_TERMINAL_ROWS: u16 = 200;
+
+pub(crate) use worker::WorkerKind;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]

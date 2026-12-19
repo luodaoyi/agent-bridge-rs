@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-export async function runHeadlessProbe(worker) {
+export async function runHeadlessProbe(worker, source = `${worker}_headless_json`) {
   const [optIn, bridge, executable, tempRoot, model, ...extra] = process.argv.slice(2);
   if (optIn !== '--run-live' || !bridge || !executable || !tempRoot || extra.length ||
       ![bridge, executable, tempRoot].every(isAbsolute)) {
@@ -110,7 +110,7 @@ export async function runHeadlessProbe(worker) {
     assert(ownsRuntime(), `Runtime ownership lost after ${worker} exit`);
     const shown = call(['show', '--session', session], true);
     const result = call(['output', '--session', session, '--turn', '1'], true);
-    assert(result.session === session && result.source === `${worker}_headless_json` && result.eof &&
+    assert(result.session === session && result.source === source && result.eof &&
       [sample, sample + '\n', sample + '\r\n'].includes(result.text), `${worker} did not return the exact workspace sample`);
     assert(readdirSync(cwd).join('\n') === 'sample.txt' && lstatSync(sampleFile).isFile() &&
       readFileSync(sampleFile, 'utf8') === sample + '\n', `${worker} changed the sample workspace`);
