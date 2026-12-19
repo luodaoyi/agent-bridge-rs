@@ -6,7 +6,6 @@ import {
   createIsolatedReplica,
   exportDeliverableDiff,
   inspectGitRepo,
-  matchesScope,
   normalizeScopeList,
 } from './git-baseline.mjs';
 import {
@@ -86,9 +85,15 @@ function computeIdentityKey({ canonicalRoot, goal, scope }) {
   return createHash('sha256').update(payload).digest('hex');
 }
 
+function scopePrefix(pattern) {
+  // A literal path covers itself and its descendants, not similarly named siblings.
+  const wildcard = pattern.search(/[*?]/);
+  return pattern === '.' ? '' : wildcard < 0 ? `${pattern}/` : pattern.slice(0, wildcard);
+}
+
 function scopesOverlap(a, b) {
-  const [left, right] = [a, b].map((s) => [...s.readPaths, ...s.writePaths]);
-  return left.some((x) => right.some((y) => x === y || matchesScope(x, [y]) || matchesScope(y, [x])));
+  const [left, right] = [a, b].map(s => [...s.readPaths, ...s.writePaths].map(scopePrefix));
+  return left.some(x => right.some(y => x.startsWith(y) || y.startsWith(x)));
 }
 
 function applyTitle(task, title) {
@@ -277,7 +282,7 @@ export function createTask({
     } else if (overlapping.length && !decision) {
       return {
         ok: false, command: 'create', errorCode: 'AMBIGUOUS_ACTIVE_TASK', taskId: overlapping[0].taskId,
-        message: `Active task ${overlapping[0].taskId} overlaps this scope; provide identityDecision.reason to create a separate task.`,
+        message: `Active task ${overlapping[0].taskId} may overlap this scope; provide identityDecision.reason to create a separate task.`,
       };
     } else {
       const taskId = newId('task');

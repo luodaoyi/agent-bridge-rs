@@ -85,7 +85,7 @@ node -e 'const {phase,snapshotId,revision}=require(process.argv[1]);console.log(
 
 ## 恢复、排查和清理
 
-- 同目标和范围重复创建会复用原任务和冻结配置。以 `taskId` 继续。同一仓库存在范围重叠的活动任务但目标措辞或范围不同时，`create` 返回 `AMBIGUOUS_ACTIVE_TASK`，不会静默新建并重置预算；宿主确认属于独立任务时在配置或选项提供 `identityDecision: { reason }`，记录原因后再创建。`create` 不传配置仍为旧版基线操作。旧 `resume` 和 `export-diff` 不推进审计。默认交付 `evidenceRefs.patchFile`，不自动应用、提交或清理源文件。
+- 同目标和范围重复创建会复用原任务和冻结配置。以 `taskId` 继续。同一仓库存在范围可能重叠的活动任务但目标措辞或范围不同时，`create` 返回 `AMBIGUOUS_ACTIVE_TASK`，不会静默新建并重置预算；通配符只按固定前缀排除明确不相交的范围。宿主确认属于独立任务时在配置或选项提供 `identityDecision: { reason }`，记录原因后再创建。`create` 不传配置仍为旧版基线操作。旧 `resume` 和 `export-diff` 不推进审计。默认交付 `evidenceRefs.patchFile`，不自动应用、提交或清理源文件。
 - `tasks/<taskId>/host.json` 保留阶段、验证历史、裁决和独立意图。`bridge-state.json` 保存逻辑请求、策略、模型、会话和完整报告。`budget.json`、`findings.json`、`validation/` 保存计数、根因和契约证据。跨记录合并中断后下次读取先补齐两本账，再返回新版本。验证中断时保留原修改。不要删除状态重试或恢复旧预算。报告缺失、策略握手失败、版本不符、验证权限不足或命令行长度超限都不能通过。如果 `allowedActions` 包含 `recover`，续跑同一请求，不重新创建任务。用尽通信恢复次数后检查 `failure` 和 Bridge 记录。
 - `show` 和 `report` 重新核对当前差异。通过后副本变化、证据丢失或授权源文件并发变化会阻止再次报告通过。Pi 工具限制依赖可信 Pi 和扩展，不是任意代码的 OS 沙箱。独立验证通过 Linux Bubblewrap 隔离，被测程序不能看到宿主验收契约和证据。被测程序限 Node 入口，验收材料和私有状态须位于源仓库和副本之外。不要把原始会话、私有路径、验收答案或凭据写入公开报告。
 - 仅在不再续跑、确认自有会话已关闭、归档补丁与必要证据后，清理该任务目录。不要清理其他任务、共享锁或全局配置。

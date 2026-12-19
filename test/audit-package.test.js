@@ -23,7 +23,12 @@ test('root and staged alias packages install offline and execute frozen behavior
     mkdirSync(directory);
     stageNpmAlias(root, directory);
     cpSync(join(root, name === 'root' ? 'package.json' : 'packages/agent-bridge-rs/package.json'), join(directory, 'package.json'));
+    if (name === 'alias') {
+      writeFileSync(join(directory, 'scripts', 'audit-controller', 'retired-fixture.mjs'), 'export {};');
+      stageNpmAlias(root, directory);
+    }
     const packed = JSON.parse(npm(['pack', '--offline', '--ignore-scripts', '--json'], directory));
+    assert.ok(!packed[0].files.some(file => file.path === 'scripts/audit-controller/retired-fixture.mjs'));
     const install = join(directory, 'install');
     npm(['install', '--prefix', install, '--offline', '--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund',
       join(directory, packed[0].filename)], directory);
