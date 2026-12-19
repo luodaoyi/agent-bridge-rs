@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added a standalone OpenCode v2 one-shot Worker candidate for Codex hosts. Structured results require a matching session and terminal completion; live acceptance is separate.
+- Added a Cursor Agent CLI headless Worker candidate for Codex hosts. It does not treat the Cursor editor as an Agent or bypass permission prompts.
 
 - Added an opt-in, single-prompt AGY Worker candidate for Codex hosts with separate structured results and owned-process cleanup.
 - Distinguished verified Worker outcomes from terminal idleness, and bound exported Pi reports to a single session and continuous byte sequence.

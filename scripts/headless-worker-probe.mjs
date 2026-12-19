@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-export async function runHeadlessProbe(worker, source = `${worker}_headless_json`) {
+export async function runHeadlessProbe(worker, source = `${worker}_headless_json`, binEnv = worker.toUpperCase() + '_BIN') {
   const [optIn, bridge, executable, tempRoot, model, ...extra] = process.argv.slice(2);
   if (optIn !== '--run-live' || !bridge || !executable || !tempRoot || extra.length ||
       ![bridge, executable, tempRoot].every(isAbsolute)) {
@@ -33,7 +33,7 @@ export async function runHeadlessProbe(worker, source = `${worker}_headless_json
   const env = {
     ...process.env,
     AGENT_BRIDGE_HOME: join(dir, 'bridge'), AGENT_BRIDGE_WEB_ADDR: '127.0.0.1:0',
-    AGENT_BRIDGE_ALLOWED_ROOTS: cwd, TMPDIR: dir, TMP: dir, TEMP: dir, XDG_RUNTIME_DIR: dir, [worker.toUpperCase() + '_BIN']: executable,
+    AGENT_BRIDGE_ALLOWED_ROOTS: cwd, TMPDIR: dir, TMP: dir, TEMP: dir, XDG_RUNTIME_DIR: dir, [binEnv]: executable,
   };
   for (const key of ['CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'ANTIGRAVITY_CONVERSATION_ID',
     'ANTIGRAVITY_TRAJECTORY_ID', 'ANTIGRAVITY_AGENT', 'AGENT_BRIDGE_CLIENT_KIND',

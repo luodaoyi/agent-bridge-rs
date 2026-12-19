@@ -16,6 +16,8 @@ pub(crate) enum WorkerKind {
     Agy,
     #[serde(rename = "opencode")]
     OpenCode,
+    #[serde(rename = "cursor-agent")]
+    CursorAgent,
 }
 
 impl WorkerKind {
@@ -26,6 +28,7 @@ impl WorkerKind {
             Self::Pi => "pi",
             Self::Agy => "agy",
             Self::OpenCode => "opencode",
+            Self::CursorAgent => "cursor-agent",
         }
     }
 
@@ -37,6 +40,7 @@ impl WorkerKind {
         match self {
             Self::Agy => Some("agy_headless_json"),
             Self::OpenCode => Some("opencode_headless_jsonl"),
+            Self::CursorAgent => Some("cursor_agent_headless_json"),
             Self::Grok | Self::Codex | Self::Pi => None,
         }
     }
@@ -58,8 +62,9 @@ impl FromStr for WorkerKind {
             "pi" => Ok(Self::Pi),
             "agy" => Ok(Self::Agy),
             "opencode" => Ok(Self::OpenCode),
+            "cursor-agent" => Ok(Self::CursorAgent),
             other => bail!(
-                "unsupported worker: {other}; expected 'grok', 'codex', 'pi', 'agy', or 'opencode'"
+                "unsupported worker: {other}; expected 'grok', 'codex', 'pi', 'agy', 'opencode', or 'cursor-agent'"
             ),
         }
     }

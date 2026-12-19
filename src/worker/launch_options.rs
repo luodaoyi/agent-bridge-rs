@@ -89,6 +89,8 @@ pub(crate) fn plan_worker_launch(
     };
     if worker == WorkerKind::OpenCode {
         super::opencode::validate_selection(model.as_deref(), effort.is_some())?;
+    } else if worker == WorkerKind::CursorAgent {
+        super::cursor_agent::validate_options(model.as_deref(), effort.is_some())?;
     }
     let headless = worker
         .is_headless()
@@ -168,11 +170,13 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         effort_levels: Vec::new(),
         headless: worker.is_headless().then_some(Unknown),
         result: match worker {
-            WorkerKind::Agy | WorkerKind::OpenCode => WorkerResultCapabilities {
-                completion_evidence: "unverified",
-                output: "unverified",
-                quota: Unknown,
-            },
+            WorkerKind::Agy | WorkerKind::OpenCode | WorkerKind::CursorAgent => {
+                WorkerResultCapabilities {
+                    completion_evidence: "unverified",
+                    output: "unverified",
+                    quota: Unknown,
+                }
+            }
             WorkerKind::Pi => WorkerResultCapabilities {
                 completion_evidence: "pi_extension",
                 output: "pi_turn_transcript",
@@ -195,13 +199,23 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         }
         return result;
     }
-    let Some(version) =
-        probe_text(worker, bin, &["--version"]).and_then(|text| reported_version(worker, &text))
-    else {
+    let Some(version_text) = probe_text(worker, bin, &["--version"]) else {
         return result;
     };
+    let version = if worker == WorkerKind::CursorAgent {
+        let Some(native) = super::cursor_agent::reported_version(&version_text) else {
+            return result;
+        };
+        result.version = Some(native.to_owned());
+        None
+    } else {
+        let Some(semver) = reported_version(worker, &version_text) else {
+            return result;
+        };
+        result.version = Some(semver.to_string());
+        Some(semver)
+    };
     result.availability = Available;
-    result.version = Some(version.to_string());
     let help_args: &[&str] = if worker == WorkerKind::OpenCode {
         &["run", "--help"]
     } else {
@@ -222,12 +236,14 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
             .all(|flag| option_line(&help, flag).is_some())
                 && option_line(&help, "--output-format")
                     .is_some_and(|line| words(line).any(|value| value == "json"))
+        } else if worker == WorkerKind::OpenCode {
+            version.as_ref().is_some_and(|version| {
+                version.major == 2 && version.pre.is_empty() && *version >= Version::new(2, 0, 22)
+            }) && option_line(&help, "--standalone").is_some()
+                && declared_json_format(&help, "--format")
         } else {
-            version.major == 2
-                && version.pre.is_empty()
-                && version >= Version::new(2, 0, 22)
-                && option_line(&help, "--standalone").is_some()
-                && opencode_json_format(&help)
+            option_line(&help, "--print").is_some()
+                && declared_json_format(&help, "--output-format")
         };
         if headless {
             result.headless = Some(Available);
@@ -241,6 +257,10 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         Available
     } else {
         Unsupported
+    };
+    let Some(version) = version else {
+        result.effort = Unsupported;
+        return result;
     };
     let flag = match worker {
         WorkerKind::Codex if option_line(&help, "--config").is_some() => {
@@ -336,11 +356,10 @@ fn option_line<'a>(text: &'a str, flag: &str) -> Option<&'a str> {
     })
 }
 
-// The OpenCode help renderer can put format choices on an indented
-// continuation. Never infer support from an unrelated option's JSON choices.
-fn opencode_json_format(help: &str) -> bool {
+// Choices may be on a more indented continuation; don't accept unrelated JSON options.
+fn declared_json_format(help: &str, flag: &str) -> bool {
     let mut lines = help.lines();
-    let Some(line) = lines.find(|line| option_line(line, "--format").is_some()) else {
+    let Some(line) = lines.find(|line| option_line(line, flag).is_some()) else {
         return false;
     };
     let indent = line.len() - line.trim_start().len();
@@ -361,6 +380,7 @@ fn reported_version(worker: WorkerKind, output: &str) -> Option<Version> {
         WorkerKind::Pi => &["pi"],
         WorkerKind::Agy => &["agy", "Antigravity CLI", "Antigravity"],
         WorkerKind::OpenCode => &["opencode", "OpenCode"],
+        WorkerKind::CursorAgent => return None,
     };
     let candidate = product_names
         .iter()
@@ -376,10 +396,10 @@ fn reported_version(worker: WorkerKind, output: &str) -> Option<Version> {
 
 fn probe_text(worker: WorkerKind, bin: &OsStr, args: &[&str]) -> Option<String> {
     let mut output = tempfile::tempfile().ok()?;
-    let mut command = if worker == WorkerKind::OpenCode {
-        super::opencode::build_command(bin).ok()?
-    } else {
-        build_probe_command(bin)
+    let mut command = match worker {
+        WorkerKind::OpenCode => super::opencode::build_command(bin).ok()?,
+        WorkerKind::CursorAgent => super::cursor_agent::build_command(bin).ok()?,
+        _ => build_probe_command(bin),
     };
     #[cfg(windows)]
     {
