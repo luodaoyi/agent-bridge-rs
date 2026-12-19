@@ -514,8 +514,23 @@ async function runAll() {
         env: { ...process.env, AB_FIXTURE_NODE: process.execPath,
           AB_FIXTURE_SCRIPT: join(home, 'node_modules', 'grok-stub.cjs') },
       });
-      if (result.error || result.status !== 0) return { snapshot: 'unknown' };
-      try { return JSON.parse(result.stdout); } catch { return { snapshot: 'unknown' }; }
+      const unknown = reason => ({ snapshot: 'unknown', reason });
+      if (result.error) return unknown(result.error.code === 'ETIMEDOUT' ? 'timeout' : 'query-error');
+      if (result.status == null) return unknown('no-exit-status');
+      if (result.status !== 0) return unknown('nonzero-exit');
+
+      let snapshot;
+      try { snapshot = JSON.parse(result.stdout); } catch { return unknown('invalid-json'); }
+      if (snapshot?.snapshot === 'not-found') return { snapshot: 'not-found' };
+      if (snapshot?.snapshot !== 'found') return unknown('unexpected-response');
+      const flag = value => typeof value === 'boolean' ? value : null;
+      return {
+        snapshot: 'found',
+        nodeImage: flag(snapshot.nodeImage),
+        imageMachine: ['x86', 'x64', 'arm64'].includes(snapshot.imageMachine) ? snapshot.imageMachine : null,
+        sameNodePath: flag(snapshot.sameNodePath),
+        expectedScriptArg: flag(snapshot.expectedScriptArg),
+      };
     };
     const bridge = (args, host) => spawnSync(binary, args, {
       cwd: home, env: { ...isoEnv, ...hostEnv[host] }, encoding: 'utf8', timeout: 8000, windowsHide: true,
