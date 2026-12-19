@@ -19,12 +19,14 @@ const repo = join(scratch, 'repo');
 const readJson = file => JSON.parse(readFileSync(file, 'utf8'));
 const exec = promisify(execFile);
 const calls = [];
+const quotaCalls = [];
+let quotaMode = false;
 let providerError;
 
 function messageText(content) {
   return typeof content === 'string' ? content : content.map(part => part.text).join('');
 }
-function fixtureReply(body) {
+function fixtureReply(body, request) {
   assert.equal(body.stream, true);
   assert.ok(['implementation', 'audit'].includes(body.model));
   const writing = body.model === 'implementation';
@@ -32,8 +34,6 @@ function fixtureReply(body) {
   assert.deepEqual(names, writing
     ? ['audit_edit', 'audit_list', 'audit_read', 'audit_write']
     : ['audit_list', 'audit_read']);
-  const prompt = messageText(body.messages.findLast(message => message.role === 'user').content);
-  const request = JSON.parse(prompt);
   const { reportTemplate: report } = request;
   assert.equal(report.kind, 'bridge_report');
   assert.equal(report.role, writing ? 'implementer' : 'auditor');
@@ -65,7 +65,21 @@ const provider = createServer(async (req, res) => {
     req.setEncoding('utf8');
     for await (const part of req) raw += part;
     const body = JSON.parse(raw);
-    const [answer, finish] = fixtureReply(body);
+    const request = JSON.parse(messageText(body.messages.findLast(message => message.role === 'user').content));
+    if (quotaMode) {
+      assert.equal(body.stream, true);
+      assert.equal(body.model, 'quota-audit');
+      assert.equal(body.reasoning_effort, 'low');
+      assert.equal(request.reportTemplate.role, 'auditor');
+      assert.equal(request.reportTemplate.requestId, request.requestId);
+      assert.equal(request.reportTemplate.snapshotId, request.snapshotId);
+      quotaCalls.push({ requestId: request.requestId, snapshotId: request.snapshotId });
+      res.writeHead(429, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: {
+        type: 'insufficient_quota', code: 'insufficient_quota', param: null, message: 'Local fixture quota exhausted',
+      } }));
+      return;
+    }
+    const [answer, finish] = fixtureReply(body, request);
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     const send = (delta, finish_reason = null) => res.write('data: ' + JSON.stringify({
       id: 'chatcmpl-fixture', object: 'chat.completion.chunk', created: 1, model: body.model,
@@ -105,8 +119,11 @@ try {
   await listening;
   writeFileSync(join(agentDir, 'models.json'), JSON.stringify({ providers: { smoke: {
     baseUrl: 'http://127.0.0.1:' + provider.address().port + '/v1', api: 'openai-completions',
-    apiKey: 'local-unused', models: [{ id: 'implementation' }, { id: 'audit' }],
+    apiKey: 'local-unused', models: [{ id: 'implementation' }, { id: 'audit' }, {
+      id: 'quota-audit', reasoning: true, compat: { thinkingFormat: 'openai', supportsReasoningEffort: true },
+    }],
   } } }));
+  writeFileSync(join(agentDir, 'settings.json'), JSON.stringify({ retry: { enabled: false } }));
   const config = join(scratch, 'roles.json');
   writeFileSync(config, JSON.stringify({ goal: 'Preserve valid input and reject invalid input',
     acceptance: ['accept valid', 'reject invalid'], readPaths: ['app.mjs'], writePaths: ['app.mjs'], bridgeBin: binary,
@@ -200,6 +217,38 @@ try {
     ]);
   }
   assert.equal(calls.length, 4);
+
+  const quotaRepo = join(scratch, 'quota-repo');
+  await exec('git', ['init', '-q', quotaRepo], { cwd: scratch });
+  writeFileSync(join(quotaRepo, 'app.mjs'), repaired);
+  const quotaBaseline = await host(['create', '--repo', quotaRepo, '--config', config]);
+  assert.notEqual(quotaBaseline.taskId, result.taskId);
+  assert.equal(quotaBaseline.validation.verdict, 'PASSED');
+  quotaMode = true;
+  const blocked = await step('audit', { selection: { model: 'smoke/quota-audit', reasoning: 'low' } });
+  assert.equal(blocked.phase, 'blocked', JSON.stringify(blocked));
+  assert.deepEqual(blocked.allowedActions, ['finish']);
+  const incomplete = await step('finish', { reason: 'Local fixture rejected the selected worker for quota.' });
+  assert.equal(incomplete.status, 'INCOMPLETE', JSON.stringify(incomplete));
+  assert.equal(incomplete.snapshotId, quotaBaseline.snapshotId);
+  assert.deepEqual(incomplete.pendingItems, []);
+  assert.equal(incomplete.reports.length, 1);
+  const [failed] = incomplete.reports;
+  assert.equal(failed.valid, false);
+  assert.equal(failed.reportStatus, null);
+  assert.equal(failed.launch.cli.modelSelector, 'smoke/quota-audit:low');
+  assert.deepEqual(failed.launch.effective, { model: null, reasoning: null, status: 'unverified' });
+  const { requests } = readJson(incomplete.evidenceRefs.reports);
+  assert.deepEqual(Object.keys(requests), [failed.requestId]);
+  const quotaRequest = requests[failed.requestId];
+  assert.equal(quotaRequest.createAttempts, 1);
+  assert.notEqual(quotaRequest.adopted, true);
+  assert.equal(quotaRequest.closed, true);
+  assert.ok(quotaCalls.length > 0, 'Pi must reach the localhost provider');
+  for (const call of quotaCalls) {
+    assert.deepEqual(call, { requestId: failed.requestId, snapshotId: quotaBaseline.snapshotId });
+  }
+  console.log('Injected localhost quota refusal: the same selected model and effort were used, no replacement or PASS.');
   assert.deepEqual((await native(['list'])).result.value.sessions, []);
   assert.equal((await native(['server', 'stop'])).ok, true);
   const [code, signal] = await Promise.race([runtimeClosed, sleep(5000).then(() => [null, 'timeout'])]);
