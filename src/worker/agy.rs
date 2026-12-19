@@ -57,6 +57,8 @@ pub(crate) fn agy_launch_args(prompt: &str, launch: &WorkerLaunch) -> Vec<OsStri
             "json",
             "--disable-slash-commands",
             "--no-server",
+            "--settings",
+            r#"{"agentMode":""}"#,
             "--print",
             prompt,
         ]

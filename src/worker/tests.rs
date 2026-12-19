@@ -463,7 +463,7 @@ fn agy_launch_probes_only_capabilities_and_passes_exact_native_prompt_and_option
         r#"#!/bin/sh
 case "$1" in
 --version) printf 'agy 1.4.4\n' ;;
---help) printf '%s\n' '  -p, --print <prompt>' '  --output-format <mode> (text, json, stream-json)' '  --disable-slash-commands' '  --no-server' '  --model <name>' '  --effort <level> (none|low|medium|high|xhigh|max)' ;;
+--help) printf '%s\n' '  -p, --print <prompt>' '  --output-format <mode> (text, json, stream-json)' '  --disable-slash-commands' '  --no-server' '  --settings <json>' '  --model <name>' '  --effort <level> (none|low|medium|high|xhigh|max)' ;;
 *) exit 23 ;;
 esac
 "#,
@@ -491,6 +491,8 @@ esac
             "json",
             "--disable-slash-commands",
             "--no-server",
+            "--settings",
+            r#"{"agentMode":""}"#,
             "--print",
             prompt,
         ]

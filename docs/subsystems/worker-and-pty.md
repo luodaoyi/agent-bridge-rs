@@ -54,7 +54,9 @@ Pi 的 `output --out` 以首个响应锁定轮次，验证同会话、轮次和�
 
 现有五种宿主调用不变；仅已识别的 Codex 宿主可 `create --worker agy --prompt …`。无标记手工调用、AGY 自派、`terminal --worker agy`、Pi 角色策略和显式自动批准均不支持。不会用 Gemini CLI 代替 AGY。按 `AGY_BIN`、PATH、官方默认位置解析，`doctor --worker agy` 只查本机版本与 `--help`，不登录、不发模型请求。
 
-以独立参数调用官方 [Antigravity CLI](https://antigravity.google/docs/cli/reference/) 的单次 JSON 模式，关闭 slash 扩展、使用嵌入语言服务器，不附加权限绕过。AGY 跑在现有 Runtime 创建的进程组或 Job Object 里；`close --session` 仍由 Runtime 清理同一范围，不借用其他会话。stdout 单独解析，只有成功退出且返回完整 JSON 才发布一轮结果；stderr、退出码和部分内容不冒充报告。通过 `output --session <handle> --turn 1` 读取，`source=agy_headless_json`。stdout 与所得结果只在本会话内部使用；现有账号/凭据不打印。AGY 不支持在同会话发送第二个提示。已传递参数和实际模型生效仍是两件事，没有证据时保持未知。
+以独立参数调用官方 [Antigravity CLI](https://antigravity.google/docs/cli/reference/) 的单次 JSON 模式，关闭 slash 扩展、使用嵌入语言服务器，不附加权限绕过。使用会话级 `--settings` 和 `{"agentMode":""}` 固定标准模式，不继承 AGY 无界面启动可能采用的 `auto` 模式，也不写入全局配置；缺少此选项时只探测，不派发任务。既有用户权限规则仍然生效；这不是受限审计模式或 OS 沙箱。AGY 无界面模式可能拒绝需批准的工具后继续完成，因此成功 JSON 只证明收到答复，不证明工具副作用或工程验收。
+
+AGY 跑在现有 Runtime 创建的进程组或 Job Object 里；`close --session` 仍由 Runtime 清理同一范围，不借用其他会话。stdout 单独解析，只有成功退出且返回完整 JSON 才发布一轮结果；stderr、退出码和部分内容不冒充报告。通过 `output --session <handle> --turn 1` 读取，`source=agy_headless_json`。stdout 与所得结果只在本会话内部使用；现有账号/凭据不打印。AGY 不支持在同会话发送第二个提示。已传递参数和实际模型生效仍是两件事，没有证据时保持未知。
 
 默认 CI 用临时可执行程序检查真实 argv、cwd、stdout/stderr 分离、不可信结果拒绝及取消；这不证明真实模型已可用。运行经官方清单 SHA-512 校验的本机二进制版本/帮助只证明本机 CLI。若在授权、已隔离的 Linux 测试运行器预配 [Gemini API 认证](https://antigravity.google/docs/install/?tab=cli)，用 `node scripts/agy-worker-probe.mjs --run-live <绝对 Bridge 路径> <绝对 AGY 路径> <授权模型>` 执行单次只读随机文件验收。此探针使用受控 Codex 宿主标记而非真实 Codex CLI，在独立 HOME 和只读工作目录运行，检查精确随机结果、工作目录不变及会话清理。不在默认 CI 消耗额度，不修改真实配置，不将凭据放进日志或聊天。
 

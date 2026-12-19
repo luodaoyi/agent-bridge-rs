@@ -264,6 +264,7 @@ async function runAll() {
     const permissionTrace = join(home, 'permission-events');
     const permissionStage = join(home, 'permission-stage');
     const versionOverride = join(home, 'fixture-version');
+    const agyNoSettings = join(home, 'agy-no-settings');
     const hostKeys = [
       'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_TRAJECTORY_ID', 'ANTIGRAVITY_AGENT',
       'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'AGENT_BRIDGE_CLIENT_KIND', 'AGENT_BRIDGE_CLIENT_SESSION_ID',
@@ -295,6 +296,8 @@ async function runAll() {
         '  if (' + JSON.stringify(worker) + ' === "pi") console.log("  --thinking <level>  Thinking level (off, minimal, low, medium, high, xhigh)");',
         '  if (' + JSON.stringify(worker) + ' === "agy") for (const option of [' +
           '"--print <prompt>", "--output-format <format> (text, json)", "--disable-slash-commands", "--no-server", "--effort <level> (none|low|medium|high|xhigh|max)"]) console.log("  " + option);',
+        '  if (' + JSON.stringify(worker) + ' === "agy" && !require("node:fs").existsSync(' +
+          JSON.stringify(agyNoSettings) + ')) console.log("  --settings <json>");',
         '  if (' + JSON.stringify('grok') + ' === ' + JSON.stringify(worker) +
           ' && require("node:fs").existsSync(' + JSON.stringify(grokEffort) + ')) console.log("  --effort <level>  Reasoning effort");',
         '  process.exit(0);',
@@ -547,6 +550,17 @@ async function runAll() {
       assert.equal(agyDoctor.availability, 'available');
       assert.equal(agyDoctor.headless, 'available');
       assert.notEqual(discover(join(home, 'missing-agy'), 'agy').availability, 'available');
+      writeFileSync(agyNoSettings, 'fixture CLI without --settings');
+      try {
+        const before = readTrace().length;
+        const denied = bridge(['create', '--worker', 'agy', '--cwd', cwd, '--prompt', 'missing settings'], 'codex');
+        assert.strictEqual(denied.error, undefined, String(denied.error));
+        assert.notStrictEqual(denied.status, 0);
+        assert.match(denied.stderr + denied.stdout, /headless JSON launch capability/);
+        assert.deepStrictEqual(readTrace().slice(before).map(entry => entry.argv), [['--version'], ['--help']]);
+      } finally {
+        rmSync(agyNoSettings);
+      }
       const agyPrompt = 'read local file with 中文 spaces';
       const agy = beginAgy(agyPrompt);
       try {
@@ -556,7 +570,8 @@ async function runAll() {
         assert.strictEqual(realPath(proc.cwd), expectedCwd);
         assert.strictEqual(proc.inheritedHost, false);
         assert.deepStrictEqual(proc.argv, ['--model', agyModel, '--effort', 'low',
-          '--output-format', 'json', '--disable-slash-commands', '--no-server', '--print', agyPrompt]);
+          '--output-format', 'json', '--disable-slash-commands', '--no-server',
+          '--settings', '{"agentMode":""}', '--print', agyPrompt]);
         assert.strictEqual(awaitAgy(agy.session).exit_code, 0);
         const report = success(agyOutputArgs(agy.session), 'codex');
         assert.strictEqual(report.session, agy.session);

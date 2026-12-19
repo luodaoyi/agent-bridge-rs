@@ -201,7 +201,13 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         return result;
     };
     if worker == WorkerKind::Agy {
-        let headless = ["--print", "--disable-slash-commands", "--no-server"]
+        let required = [
+            "--print",
+            "--disable-slash-commands",
+            "--no-server",
+            "--settings",
+        ];
+        let headless = required
             .iter()
             .all(|flag| option_line(&help, flag).is_some())
             && option_line(&help, "--output-format")
