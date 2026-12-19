@@ -87,16 +87,21 @@ pub(crate) fn plan_worker_launch(
     } else {
         None
     };
-    let agy = (worker == WorkerKind::Agy).then(|| probe_worker_capabilities(worker, bin));
-    if let Some(capabilities) = &agy {
+    if worker == WorkerKind::CursorAgent {
+        super::cursor_agent::validate_options(model.as_deref(), effort.is_some())?;
+    }
+    let headless = worker
+        .is_headless()
+        .then(|| probe_worker_capabilities(worker, bin));
+    if let Some(capabilities) = &headless {
         if capabilities.headless != Some(CapabilityStatus::Available) {
             bail!(
-                "AGY headless JSON launch capability is unavailable or could not be verified; run doctor --worker agy"
+                "{worker} headless JSON launch capability is unavailable or could not be verified; run doctor --worker {worker}"
             );
         }
         if model.is_some() && capabilities.model != CapabilityStatus::Available {
             bail!(
-                "AGY model override is unavailable or could not be verified; run doctor --worker agy"
+                "{worker} model override is unavailable or could not be verified; run doctor --worker {worker}"
             );
         }
     }
@@ -108,7 +113,7 @@ pub(crate) fn plan_worker_launch(
         {
             bail!("Pi model thinking suffix {suffix} conflicts with requested effort {level}");
         }
-        let capabilities = agy.unwrap_or_else(|| probe_worker_capabilities(worker, bin));
+        let capabilities = headless.unwrap_or_else(|| probe_worker_capabilities(worker, bin));
         let Some(flag) = capabilities.effort_flag else {
             bail!(
                 "{} reasoning effort capability is unavailable or could not be verified; run doctor",
@@ -161,9 +166,9 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         model: Unknown,
         effort: Unknown,
         effort_levels: Vec::new(),
-        headless: (worker == WorkerKind::Agy).then_some(Unknown),
+        headless: worker.is_headless().then_some(Unknown),
         result: match worker {
-            WorkerKind::Agy => WorkerResultCapabilities {
+            WorkerKind::Agy | WorkerKind::CursorAgent => WorkerResultCapabilities {
                 completion_evidence: "unverified",
                 output: "unverified",
                 quota: Unknown,
@@ -185,37 +190,56 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         result.availability = NotInstalled;
         result.model = NotInstalled;
         result.effort = NotInstalled;
-        if worker == WorkerKind::Agy {
+        if worker.is_headless() {
             result.headless = Some(NotInstalled);
         }
         return result;
     }
-    let Some(version) =
-        probe_text(bin, "--version").and_then(|text| reported_version(worker, &text))
-    else {
+    let Some(version_text) = probe_text(worker, bin, "--version") else {
         return result;
+    };
+    let version = if worker == WorkerKind::CursorAgent {
+        let Some(native) = super::cursor_agent::reported_version(&version_text) else {
+            return result;
+        };
+        result.version = Some(native.to_owned());
+        None
+    } else {
+        let Some(semver) = reported_version(worker, &version_text) else {
+            return result;
+        };
+        result.version = Some(semver.to_string());
+        Some(semver)
     };
     result.availability = Available;
-    result.version = Some(version.to_string());
-    let Some(help) = probe_text(bin, "--help") else {
+    let Some(help) = probe_text(worker, bin, "--help") else {
         return result;
     };
-    if worker == WorkerKind::Agy {
-        let required = [
-            "--print",
-            "--disable-slash-commands",
-            "--no-server",
-            "--settings",
-        ];
-        let headless = required
-            .iter()
-            .all(|flag| option_line(&help, flag).is_some())
-            && option_line(&help, "--output-format")
-                .is_some_and(|line| words(line).any(|value| value == "json"));
+    if let Some(source) = worker.headless_result_source() {
+        let required: &[&str] = if worker == WorkerKind::Agy {
+            &[
+                "--print",
+                "--disable-slash-commands",
+                "--no-server",
+                "--settings",
+            ]
+        } else {
+            &["--print"]
+        };
+        let supports_json = if worker == WorkerKind::CursorAgent {
+            cursor_json_format(&help)
+        } else {
+            option_line(&help, "--output-format")
+                .is_some_and(|line| words(line).any(|value| value == "json"))
+        };
+        let headless = supports_json
+            && required
+                .iter()
+                .all(|flag| option_line(&help, flag).is_some());
         if headless {
             result.headless = Some(Available);
-            result.result.completion_evidence = "agy_headless_json";
-            result.result.output = "agy_headless_json";
+            result.result.completion_evidence = source;
+            result.result.output = source;
         } else {
             result.headless = Some(Unsupported);
         }
@@ -224,6 +248,10 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         Available
     } else {
         Unsupported
+    };
+    let Some(version) = version else {
+        result.effort = Unsupported;
+        return result;
     };
     let flag = match worker {
         WorkerKind::Codex if option_line(&help, "--config").is_some() => {
@@ -319,6 +347,21 @@ fn option_line<'a>(text: &'a str, flag: &str) -> Option<&'a str> {
     })
 }
 
+fn cursor_json_format(help: &str) -> bool {
+    let mut lines = help.lines();
+    let Some(line) = lines.find(|line| option_line(line, "--output-format").is_some()) else {
+        return false;
+    };
+    let indent = line.len() - line.trim_start().len();
+    std::iter::once(line)
+        .chain(lines.take_while(|line| {
+            let trimmed = line.trim_start();
+            !trimmed.is_empty() && !trimmed.starts_with('-') && line.len() - trimmed.len() > indent
+        }))
+        .flat_map(words)
+        .any(|word| word == "json")
+}
+
 fn reported_version(worker: WorkerKind, output: &str) -> Option<Version> {
     let output = output.trim();
     let product_names: &[&str] = match worker {
@@ -326,6 +369,7 @@ fn reported_version(worker: WorkerKind, output: &str) -> Option<Version> {
         WorkerKind::Grok => &["grok build", "grok-build", "grok-cli", "grok"],
         WorkerKind::Pi => &["pi"],
         WorkerKind::Agy => &["agy", "Antigravity CLI", "Antigravity"],
+        WorkerKind::CursorAgent => return None,
     };
     let candidate = product_names
         .iter()
@@ -339,9 +383,13 @@ fn reported_version(worker: WorkerKind, output: &str) -> Option<Version> {
     Version::parse(candidate.strip_prefix('v').unwrap_or(candidate)).ok()
 }
 
-fn probe_text(bin: &OsStr, arg: &str) -> Option<String> {
+fn probe_text(worker: WorkerKind, bin: &OsStr, arg: &str) -> Option<String> {
     let mut output = tempfile::tempfile().ok()?;
-    let mut command = build_probe_command(bin);
+    let mut command = if worker == WorkerKind::CursorAgent {
+        super::cursor_agent::build_command(bin).ok()?
+    } else {
+        build_probe_command(bin)
+    };
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

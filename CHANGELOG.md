@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a Cursor Agent CLI headless Worker candidate for Codex hosts. It does not treat the Cursor editor as an Agent or bypass permission prompts.
+
 - Added an opt-in, single-prompt AGY Worker candidate for Codex hosts with separate structured results and owned-process cleanup.
 - Distinguished verified Worker outcomes from terminal idleness, and bound exported Pi reports to a single session and continuous byte sequence.
 - Added the optional `agent-bridge-audit` local controller: frozen task contracts and paired executable validation, scoped Pi roles, complete request-bound reports, stable finding roots and bounded repair/audit budgets, recoverable host actions, truthful terminal reports, and offline installable entry points. Gemini remains the host responsible for evidence adjudication; model selectors come from configuration. Includes explicit live probes; default installation and tests leave user configuration unchanged.
