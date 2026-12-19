@@ -27,7 +27,11 @@ pub(crate) fn worker_state_dir(worker: WorkerKind, cwd: &Path) -> Option<PathBuf
     let (env_name, default_dir) = match worker {
         WorkerKind::Grok => ("GROK_HOME", ".grok"),
         WorkerKind::Codex => ("CODEX_HOME", ".codex"),
-        WorkerKind::Pi | WorkerKind::Agy | WorkerKind::OpenCode | WorkerKind::Gemini => {
+        WorkerKind::Pi
+        | WorkerKind::Agy
+        | WorkerKind::OpenCode
+        | WorkerKind::Gemini
+        | WorkerKind::CursorAgent => {
             return None;
         }
     };
@@ -82,6 +86,7 @@ pub(crate) fn ensure_worker_state_dir_writable_at(
         WorkerKind::Agy => "AGY",
         WorkerKind::OpenCode => "OpenCode",
         WorkerKind::Gemini => "Gemini",
+        WorkerKind::CursorAgent => "Cursor Agent",
     };
     let context = format!(
         "{label} state directory is not writable: {}. The Runtime may have inherited a filesystem sandbox; start agent-bridge server outside that sandbox and retry",

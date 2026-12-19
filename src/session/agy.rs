@@ -61,12 +61,16 @@ pub(super) fn wrap(config: &super::LaunchConfig) -> Result<CommandBuilder> {
         WorkerKind::Agy => "__agy-headless",
         WorkerKind::OpenCode => "__opencode-headless",
         WorkerKind::Gemini => "__gemini-headless",
+        WorkerKind::CursorAgent => "__cursor-agent-headless",
         _ => bail!("worker does not use the headless launch path"),
     });
     command.arg(dir.as_os_str());
     command.arg(&config.bin);
     match config.worker {
         WorkerKind::OpenCode => command.args(crate::worker::opencode::launch_args(prompt, launch)),
+        WorkerKind::CursorAgent => {
+            command.args(crate::worker::cursor_agent::launch_args(prompt, launch))
+        }
         WorkerKind::Gemini => {
             if let Some(model) = launch.model() {
                 command.arg(format!("--model={model}"));
@@ -87,6 +91,7 @@ pub(crate) fn run(worker: WorkerKind, mut args: impl Iterator<Item = OsString>) 
     let mut command = match worker {
         WorkerKind::OpenCode => crate::worker::opencode::build_command(program.as_os_str())?,
         WorkerKind::Gemini => crate::worker::build_gemini_command(&program)?,
+        WorkerKind::CursorAgent => crate::worker::cursor_agent::build_command(program.as_os_str())?,
         WorkerKind::Agy => crate::worker::build_probe_command(program.as_os_str()),
         _ => bail!("worker does not use the headless launch path"),
     };
@@ -95,7 +100,10 @@ pub(crate) fn run(worker: WorkerKind, mut args: impl Iterator<Item = OsString>) 
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(
-            if matches!(worker, WorkerKind::OpenCode | WorkerKind::Gemini) {
+            if matches!(
+                worker,
+                WorkerKind::OpenCode | WorkerKind::Gemini | WorkerKind::CursorAgent
+            ) {
                 // Native diagnostic payloads may include provider URLs or details.
                 // Only sanitized wrapper errors are exposed through the Bridge.
                 Stdio::null()
@@ -129,6 +137,7 @@ pub(crate) fn run(worker: WorkerKind, mut args: impl Iterator<Item = OsString>) 
         WorkerKind::Agy => parse_reply(&stdout)?.response,
         WorkerKind::OpenCode => super::opencode::parse_reply(&stdout)?,
         WorkerKind::Gemini => parse_gemini_reply(&stdout)?,
+        WorkerKind::CursorAgent => super::cursor_agent::parse_reply(&stdout)?,
         _ => bail!("worker does not use the headless launch path"),
     };
     let dir = Path::new(&dir);

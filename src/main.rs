@@ -17,6 +17,7 @@ fn main() {
         "__agy-headless" => Some(protocol::WorkerKind::Agy),
         "__opencode-headless" => Some(protocol::WorkerKind::OpenCode),
         "__gemini-headless" => Some(protocol::WorkerKind::Gemini),
+        "__cursor-agent-headless" => Some(protocol::WorkerKind::CursorAgent),
         _ => None,
     });
     if let Some(worker) = worker {

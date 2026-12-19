@@ -2,7 +2,7 @@
 
 const assert = require('node:assert');
 const { spawnSync, spawn } = require('node:child_process');
-const { closeSync, chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } = require('node:fs');
+const { closeSync, chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, readSync, renameSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 const { setTimeout: pollDelay } = require('node:timers/promises');
@@ -315,6 +315,9 @@ async function runAll() {
     const openCodeHelp = join(home, 'opencode-help');
     const geminiHelpVariant = join(home, 'gemini-help-variant');
     const geminiPrivateDiagnostic = 'synthetic-gemini-private-diagnostic';
+    const cursorModel = 'fixture-cursor-model';
+    const cursorBlocked = 'Cursor fixture waits for permission';
+    const cursorBin = 'CURSOR_AGENT_BIN';
     const hostKeys = [
       'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_TRAJECTORY_ID', 'ANTIGRAVITY_AGENT',
       'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'AGENT_BRIDGE_CLIENT_KIND', 'AGENT_BRIDGE_CLIENT_SESSION_ID',
@@ -343,7 +346,7 @@ async function runAll() {
           '.some(key => Object.hasOwn(process.env, key)) }) + "\\n");',
         'if (argv.includes("--version")) { const file = ' + JSON.stringify(versionOverride) +
           '; console.log(require("node:fs").existsSync(file) ? require("node:fs").readFileSync(file, "utf8") : ' +
-          JSON.stringify(worker === 'opencode' ? '2.0.22' : '1.10.0') + '); process.exit(0); }',
+          JSON.stringify(worker === 'opencode' ? '2.0.22' : worker === 'cursor-agent' ? '2026.10.22-27dcf5f' : '1.10.0') + '); process.exit(0); }',
         "if (argv.includes('--help')) {",
         '  if (' + JSON.stringify(worker) + ' === "opencode") {',
         '    if (argv[0] !== "run") process.exit(2);',
@@ -357,6 +360,11 @@ async function runAll() {
         '    process.exit(0);',
         '  }',
         '  console.log("  --model <MODEL>");',
+        '  if (' + JSON.stringify(worker) + ' === "cursor-agent") {',
+        '    console.log("  -p, --print                    Print response");',
+        '    console.log("  --output-format <format>       Output format");',
+        '    console.log("                               text, json, stream-json");',
+        '  }',
         '  if (' + JSON.stringify(worker) + ' === "codex") console.log("  -c, --config <key=value>");',
         '  if (' + JSON.stringify(worker) + ' === "pi") console.log("  --thinking <level>  Thinking level (off, minimal, low, medium, high, xhigh)");',
         '  if (' + JSON.stringify(worker) + ' === "agy") {',
@@ -441,6 +449,22 @@ async function runAll() {
         '    console.log(JSON.stringify(reply));',
         '    if (prompt === "Gemini nonzero exit fixture") process.exitCode = 9;',
         '  }',
+        '} else if (' + JSON.stringify(worker) + ' === "cursor-agent") {',
+        '  const prompt = argv.at(-1);',
+        '  const result = require("node:fs").readFileSync("cursor-sample.txt", "utf8");',
+        '  const session_id = "cursor-fixture-" + process.pid;',
+        '  const output = { type: "result", subtype: "success", is_error: false, result, session_id };',
+        '  if (prompt === ' + JSON.stringify(cursorBlocked) + ') {',
+        '    console.error("Waiting for approval");',
+        '    setTimeout(() => {}, 20000);',
+        '  } else {',
+        '    if (prompt === "Cursor explicit error") Object.assign(output, {subtype: "error", is_error: true});',
+        '    if (prompt === "Cursor missing association") delete output.session_id;',
+        '    console.error(JSON.stringify({...output, result: "stderr text is not the result"}));',
+        '    if (prompt === "Cursor incomplete result") process.stdout.write(JSON.stringify(output).slice(0, -1));',
+        '    else console.log(JSON.stringify(output));',
+        '    if (prompt === "Cursor unsuccessful exit") process.exitCode = 9;',
+        '  }',
         '} else { setTimeout(() => {}, 20000); }',
       ].join('\n'));
       const win = process.platform === 'win32';
@@ -453,6 +477,8 @@ async function runAll() {
     };
     for (const worker of ['codex', 'grok', 'pi', 'agy', 'opencode']) isoEnv[worker.toUpperCase() + '_BIN'] = makeStub(worker);
     isoEnv.GEMINI_BIN = makeStub('gemini');
+    isoEnv[cursorBin] = makeStub('cursor-agent');
+    const cursorEditor = makeStub('cursor');
     for (const worker of ['claude', 'claude-code', 'anthropic', 'anthropic-agent', 'unknown-worker']) makeStub(worker);
     const hostEnv = {
       codex: { CODEX_THREAD_ID: 'fixture-codex-host' },
@@ -632,7 +658,7 @@ async function runAll() {
       const discover = (override, worker = 'grok', installedFixtureEnv = {}) => {
         const first = readTrace().length;
         const env = { ...isoEnv, ...hostEnv.agy, ...installedFixtureEnv };
-        if (override) env[worker.toUpperCase() + '_BIN'] = override;
+        if (override) env[worker === 'cursor-agent' ? cursorBin : worker.toUpperCase() + '_BIN'] = override;
         if (Object.hasOwn(env, 'GEMINI_BIN') && env.GEMINI_BIN === undefined) delete env.GEMINI_BIN;
         const result = spawnSync(binary, ['doctor', '--worker', worker], {
           cwd: home, env,
@@ -1102,6 +1128,102 @@ async function runAll() {
       assert.ok(readTrace().slice(beforeGeminiDenied.length).every(entry => entry.worker === 'gemini' &&
         entry.argv.length === 1 && ['--version', '--help'].includes(entry.argv[0])), 'unsupported effort must never dispatch');
       assert.deepStrictEqual(success(['list']).sessions, [], 'Gemini fixture sessions must be cleaned up');
+      const cursorCaps = discover(undefined, 'cursor-agent');
+      assert.equal(cursorCaps.availability, 'available');
+      assert.equal(cursorCaps.version, '2026.10.22-27dcf5f');
+      assert.equal(cursorCaps.headless, 'available');
+      assert.equal(cursorCaps.effort, 'unsupported');
+      assert.notEqual(discover(cursorEditor, 'cursor-agent').headless, 'available');
+
+      const cursorWork = join(home, 'Cursor project');
+      mkdirSync(cursorWork);
+      const cursorSample = 'Cursor 临时内容:' + require('node:crypto').randomUUID();
+      writeFileSync(join(cursorWork, 'cursor-sample.txt'), cursorSample);
+      const cursorArgs = ['create', '--worker', 'cursor-agent', '--cwd', cursorWork];
+      const startCursor = (prompt, model) => success([...cursorArgs,
+        ...(model ? ['--model', model] : []), '--prompt', prompt], 'codex').session;
+      const cursorOutput = session => ['output', '--session', session, '--turn', '1'];
+      const assertNoCursorOutput = session => {
+        const reply = bridge(cursorOutput(session), 'codex');
+        assert.notStrictEqual(reply.status, 0);
+        assert.strictEqual(JSON.parse(reply.stdout).ok, false);
+      };
+      const cursorWait = (session, ms) => success(['wait', '--session', session, '--for', 'exit',
+        '--timeout-ms', String(ms)], 'codex');
+      const closeCursor = session => {
+        assert.strictEqual(success(['close', '--session', session], 'codex').accepted, true);
+        assert(!success(['list'], 'codex').sessions.some(entry => entry.session === session));
+      };
+
+      const cursorPrompt = 'Cursor & literal 中文\nsecond line';
+      const cursorSession = startCursor(cursorPrompt, cursorModel);
+      try {
+        const proc = await poll(() => readTrace().find(entry => entry.argv.at(-1) === cursorPrompt),
+          'Cursor Agent fixture did not receive the literal prompt');
+        assert.equal(proc.worker, 'cursor-agent');
+        assert.equal(realpathSync.native(proc.cwd), realpathSync.native(cursorWork));
+        assert.strictEqual(proc.inheritedHost, false);
+        assert.deepStrictEqual(proc.argv, ['--print', '--output-format', 'json',
+          '--model', cursorModel, '--', cursorPrompt]);
+        const state = cursorWait(cursorSession, 5000);
+        assert(state.satisfied && !state.timed_out && state.exit_code === 0);
+        const report = success(cursorOutput(cursorSession), 'codex');
+        assert.equal(report.session, cursorSession);
+        assert.equal(report.source, 'cursor_agent_headless_json');
+        assert.equal(report.text, cursorSample);
+        assert.equal(report.eof, true);
+        assert.equal(readFileSync(join(cursorWork, 'cursor-sample.txt'), 'utf8'), cursorSample);
+        const { launch } = success(['show', '--session', cursorSession], 'codex');
+        assert.equal(launch.requested.model, cursorModel);
+        assert.equal(launch.applied.model, cursorModel);
+        assert.equal(launch.effective.model ?? null, null);
+      } finally {
+        closeCursor(cursorSession);
+      }
+      for (const prompt of ['Cursor explicit error', 'Cursor missing association',
+        'Cursor incomplete result', 'Cursor unsuccessful exit']) {
+        const session = startCursor(prompt);
+        try {
+          const state = cursorWait(session, 5000);
+          assert(state.satisfied && !state.timed_out && Number.isInteger(state.exit_code) && state.exit_code !== 0);
+          assert.equal(state.outcome, 'process_failed');
+          assertNoCursorOutput(session);
+          const calls = readTrace().filter(entry => entry.argv.at(-1) === prompt);
+          assert.deepStrictEqual(calls.map(entry => [entry.worker, entry.argv]),
+            [['cursor-agent', ['--print', '--output-format', 'json', '--', prompt]]]);
+        } finally {
+          closeCursor(session);
+        }
+      }
+
+      const waitingCursor = startCursor(cursorBlocked);
+      let cursorClosed = false;
+      try {
+        const proc = await poll(() => readTrace().find(entry => entry.argv.at(-1) === cursorBlocked),
+          'Cursor permission fixture did not start');
+        const state = cursorWait(waitingCursor, 250);
+        assert(!state.satisfied && state.timed_out);
+        assertNoCursorOutput(waitingCursor);
+        closeCursor(waitingCursor);
+        cursorClosed = true;
+        await poll(() => {
+          try { process.kill(proc.pid, 0); return false; }
+          catch (error) { if (error.code === 'ESRCH') return true; throw error; }
+        }, 'Cursor child remained after closing its owning session');
+        assertNoCursorOutput(waitingCursor);
+      } finally {
+        if (!cursorClosed) closeCursor(waitingCursor);
+      }
+      const beforeCursorDenied = readTrace().length;
+      for (const host of ['agy', 'manual']) {
+        assert.notStrictEqual(bridge([...cursorArgs, '--prompt', 'do not start Cursor'], host).status, 0);
+      }
+      for (const extra of [['--always-approve'], ['--pi-policy', join(home, 'no-policy')],
+        ['--effort', 'low'], ['--dangerously-bypass']]) {
+        assert.notStrictEqual(bridge([...cursorArgs, '--prompt', 'do not start Cursor', ...extra], 'codex').status, 0);
+      }
+      assert.notStrictEqual(bridge(['terminal', '--worker', 'cursor-agent', '--cwd', cursorWork], 'codex').status, 0);
+      assert.equal(readTrace().length, beforeCursorDenied, 'denied Cursor host or option must not probe or launch');
 
       const permission = success(['create', '--worker', 'grok', '--cwd', cwd,
         '--prompt', permissionPrompt], 'agy').session;
@@ -1448,7 +1570,7 @@ setTimeout(() => {
   }
 });
 
-  for (const worker of ['agy', 'opencode', 'gemini']) await test(worker + ' native probe requires explicit opt-in and a dedicated temporary directory', () => {
+  for (const worker of ['agy', 'opencode', 'gemini', 'cursor-agent']) await test(worker + ' native probe requires explicit opt-in and a dedicated temporary directory', () => {
     const probe = join(root, 'scripts', worker + '-worker-probe.mjs');
     const call = (args) => spawnSync(process.execPath, [probe, ...args], {
       encoding: 'utf8', windowsHide: true,

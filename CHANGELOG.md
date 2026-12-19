@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added a standalone OpenCode v2 one-shot Worker candidate for Codex hosts. Structured results require a matching session and terminal completion; live acceptance is separate.
+- Added a Cursor Agent CLI headless Worker candidate for Codex hosts. It does not treat the Cursor editor as an Agent or bypass permission prompts.
 
 - Added an opt-in, single-prompt AGY Worker candidate for Codex hosts with separate structured results and owned-process cleanup.
 - Added a separate, single-prompt Gemini CLI Worker candidate for Codex hosts. No AGY fallback or approval-policy override.
