@@ -719,9 +719,14 @@ fn launch_gate_signal_before_wait_is_not_lost() {
 fn title_callbacks_reply_to_conpty_cursor_position_report() {
     let mut parser =
         vt100::Parser::new_with_callbacks(INITIAL_ROWS, INITIAL_COLS, 0, TitleCallbacks::default());
-    parser.process(b"\x1b[6n");
-    let responses = std::mem::take(&mut parser.callbacks_mut().responses);
-    assert_eq!(responses, vec![b"\x1b[1;1R".to_vec()]);
+    for split in 1..b"\x1b[6n".len() {
+        let (first, second) = b"\x1b[6n".split_at(split);
+        parser.process(first);
+        assert!(parser.callbacks().responses.is_empty());
+        parser.process(second);
+        let responses = std::mem::take(&mut parser.callbacks_mut().responses);
+        assert_eq!(responses, vec![b"\x1b[1;1R".to_vec()]);
+    }
     parser.process(b"\x1b[5n");
     let responses = std::mem::take(&mut parser.callbacks_mut().responses);
     assert_eq!(responses, vec![b"\x1b[0n".to_vec()]);
@@ -4289,8 +4294,33 @@ fn parallel_tool_finish_during_ui_waiting_preserves_waiting_for_input() {
 }
 
 #[test]
+fn pty_redraw_output_fixture() {
+    let Some(release) = env::var_os("AGENT_BRIDGE_TEST_REDRAW_RELEASE").map(PathBuf::from) else {
+        return;
+    };
+    let deadline = Instant::now() + Duration::from_millis(4_000);
+    let mut stdout = std::io::stdout().lock();
+    writeln!(stdout, "Preparing tools...").unwrap();
+    stdout.flush().unwrap();
+    fs::write(release.with_extension("emitted"), b"").unwrap();
+    while !release.exists() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(10));
+    }
+    for frame in ["⠋", "⠙", "⠹", "⠸"].into_iter().cycle() {
+        if Instant::now() >= deadline {
+            break;
+        }
+        write!(stdout, "\x1b[2K\r{frame} Preparing tools...").unwrap();
+        stdout.flush().unwrap();
+        thread::sleep(Duration::from_millis(40));
+    }
+}
+
+#[test]
 fn simulated_pty_preparing_tools_redraw_triggers_stall_while_raw_read_remains_intact() {
     let session = test_session(SessionPhase::Running);
+    let (writer_tx, writer_rx) = sync_channel(8);
+    *session.writer_tx.lock().unwrap() = Some(writer_tx);
     {
         let mut inner = session.inner.lock().unwrap();
         inner.worker = WorkerKind::Pi;
@@ -4307,103 +4337,121 @@ fn simulated_pty_preparing_tools_redraw_triggers_stall_while_raw_read_remains_in
         })
         .unwrap();
     let reader = pair.master.try_clone_reader().unwrap();
-    let mut pty_writer = pair.master.take_writer().unwrap();
-    let mut command = portable_pty::CommandBuilder::new("node");
+    let pty_writer = pair.master.take_writer().unwrap();
+    let fixture = tempfile::tempdir().unwrap();
+    let release = fixture.path().join("release");
+    let mut command = portable_pty::CommandBuilder::new(env::current_exe().unwrap());
+    command.env("AGENT_BRIDGE_TEST_REDRAW_RELEASE", &release);
     command.args([
-        "-e",
-        "process.stdout.write('Preparing tools...\\n'); let i = 0; const frames = ['⠋','⠙','⠹','⠸']; const t = setInterval(() => { process.stdout.write('\\x1b[2K\\r' + frames[i++ % 4] + ' Preparing tools...'); }, 40); setTimeout(() => { clearInterval(t); process.exit(0); }, 4000);",
+        "--exact",
+        "session::tests::pty_redraw_output_fixture",
+        "--nocapture",
     ]);
     let mut child = pair.slave.spawn_command(command).unwrap();
     drop(pair.slave);
 
+    // Match production ordering: the writer can answer ConPTY's cursor query
+    // through the streaming terminal parser before the first redraw arrives.
+    spawn_writer(Arc::clone(&session), pty_writer, writer_rx);
     let session_reader = Arc::clone(&session);
     let reader_handle = thread::spawn(move || {
         let mut reader = reader;
         let mut buf = [0_u8; 4096];
         loop {
             match reader.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => {
-                    let chunk = &buf[..n];
-                    if chunk.windows(4).any(|w| w == b"\x1b[6n") {
-                        let _ = pty_writer.write_all(b"\x1b[1;1R");
-                        let _ = pty_writer.flush();
-                    }
-                    session_reader.append_output(chunk.to_vec());
-                }
-                Err(_) => break,
+                Ok(0) | Err(_) => break,
+                Ok(n) => session_reader.append_output(buf[..n].to_vec()),
             }
         }
     });
 
-    session
-        .apply_hook_event(hook_event(HookEventKind::UserPromptSubmit))
-        .unwrap();
-    let initial_rev = session.state().unwrap().progress_revision;
-
-    // Wait up to 3s for PTY spinner redraws to arrive and verify progress_revision stays flat.
-    let deadline = Instant::now() + Duration::from_millis(3_000);
-    let before_wait = loop {
-        let observed = session.state().unwrap();
-        if observed
-            .screen
-            .as_deref()
-            .unwrap_or("")
-            .contains("Preparing tools...")
-            && observed.last_cursor >= 40
-        {
-            break observed;
-        }
+    let checks = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        session
+            .apply_hook_event(hook_event(HookEventKind::UserPromptSubmit))
+            .unwrap();
+        let initial_rev = session.state().unwrap().progress_revision;
+        // Keep the first line stable until the receiver has rendered it. Redraw
+        // bytes must then arrive within the same startup deadline.
+        let deadline = Instant::now() + Duration::from_millis(3_000);
+        let mut first_cursor = None;
+        let before_wait = loop {
+            let observed = session.state().unwrap();
+            if observed
+                .screen
+                .as_deref()
+                .unwrap_or("")
+                .contains("Preparing tools...")
+            {
+                if let Some(cursor) = first_cursor {
+                    if observed.last_cursor > cursor && observed.last_cursor >= 40 {
+                        break observed;
+                    }
+                } else {
+                    first_cursor = Some(observed.last_cursor);
+                    fs::write(&release, b"").unwrap();
+                }
+            }
+            if Instant::now() >= deadline {
+                let prefix = session.read(0, 512, 0).unwrap();
+                let bytes = BASE64.decode(prefix.data_base64).unwrap();
+                panic!(
+                    "PTY redraw did not arrive before deadline (cursor={}, screen={:?}, error={:?}, first write={}, child={:?}, raw prefix={:?})",
+                    observed.last_cursor,
+                    observed.screen,
+                    observed.error,
+                    release.with_extension("emitted").exists(),
+                    child.try_wait(),
+                    String::from_utf8_lossy(&bytes)
+                );
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
         assert!(
-            Instant::now() < deadline,
-            "PTY redraw did not arrive before deadline"
+            before_wait.last_cursor >= 20,
+            "expected PTY redraw bytes to arrive, got {}",
+            before_wait.last_cursor
         );
-        thread::sleep(Duration::from_millis(20));
-    };
-    assert!(
-        before_wait.last_cursor >= 20,
-        "expected PTY redraw bytes to arrive, got {}",
-        before_wait.last_cursor
-    );
-    assert_eq!(before_wait.progress_revision, initial_rev);
+        assert_eq!(before_wait.progress_revision, initial_rev);
 
-    // Run client wait loop with 150ms stall threshold while PTY keeps redrawing.
-    let mut wait_slices = 0_usize;
-    let start_rev = before_wait.progress_revision;
-    let mut last_progress_at = Instant::now();
-    loop {
-        let res = session.wait(WaitCondition::TuiIdle, 60).unwrap();
-        wait_slices += 1;
-        if res.progress_revision > start_rev {
-            last_progress_at = Instant::now();
+        // Redraw bytes keep arriving without earning progress or satisfying wait.
+        let mut wait_slices = 0_usize;
+        let started = Instant::now();
+        loop {
+            let res = session.wait(WaitCondition::TuiIdle, 60).unwrap();
+            wait_slices += 1;
+            assert_eq!(res.progress_revision, initial_rev);
+            if started.elapsed() >= Duration::from_millis(180) {
+                assert!(res.timed_out);
+                assert!(!res.satisfied);
+                break;
+            }
         }
-        if last_progress_at.elapsed() >= Duration::from_millis(180) {
-            assert!(res.timed_out);
-            assert!(!res.satisfied);
-            break;
-        }
-    }
-    assert!(wait_slices >= 2);
+        assert!(wait_slices >= 2);
+        assert!(session.state().unwrap().last_cursor > before_wait.last_cursor);
 
-    // Raw PTY bytes remain fully readable via Session::read and rendered screen shows Preparing tools...
-    let raw = session.read(0, 65_536, 0).unwrap();
-    let decoded = BASE64.decode(&raw.data_base64).unwrap();
-    assert!(!decoded.is_empty());
-    assert_eq!(raw.next_cursor, decoded.len() as u64);
-    assert!(String::from_utf8_lossy(&decoded).contains("Preparing tools..."));
-    // A later live read can observe the middle of a clear-and-redraw sequence.
-    // Check the immutable complete frame observed above, plus retained raw bytes.
-    assert!(
-        before_wait
-            .screen
-            .as_deref()
-            .unwrap_or("")
-            .contains("Preparing tools...")
-    );
+        let raw = session.read(0, 65_536, 0).unwrap();
+        let decoded = BASE64.decode(&raw.data_base64).unwrap();
+        assert!(!decoded.is_empty());
+        assert_eq!(raw.next_cursor, decoded.len() as u64);
+        assert!(String::from_utf8_lossy(&decoded).contains("Preparing tools..."));
+        assert!(
+            before_wait
+                .screen
+                .as_deref()
+                .unwrap_or("")
+                .contains("Preparing tools...")
+        );
+    }));
 
+    session.shutdown.store(true, Ordering::Release);
+    session.close_writer();
     let _ = child.kill();
     drop(pair.master);
-    let _ = reader_handle.join();
+    let _ = child.wait();
+    reader_handle.join().unwrap();
+    if let Err(payload) = checks {
+        std::panic::resume_unwind(payload);
+    }
 }
 
 #[test]

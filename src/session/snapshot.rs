@@ -183,7 +183,7 @@ impl SessionInner {
             match event {
                 HookEventKind::Stop if self.hook.pi_receipt_state != PiReceiptState::Ambiguous => {
                     SessionOutcome::TurnCompleted
-                },
+                }
                 HookEventKind::StopFailure => SessionOutcome::TurnFailed,
                 HookEventKind::Interrupt => SessionOutcome::TurnInterrupted,
                 _ => SessionOutcome::SettledUnconfirmed,

@@ -144,6 +144,12 @@ function evaluateCaseResult(caseDef, raw, effectDir) {
   };
 }
 
+export function observedValidationCase(caseResult) {
+  // A timeout, crash, or output limit can precede the isolation runner's target receipt.
+  return ['ok', 'stdout_mismatch', 'exit_code_mismatch', 'file_missing', 'file_mismatch', 'file_not_regular',
+    'entry_missing', 'entry_not_regular'].includes(caseResult.reason);
+}
+
 export function appendAcceptanceCases({
   stateDir = resolveDefaultStateDir(), taskId, newCases, now = new Date(), execPath = process.execPath,
 } = {}) {
@@ -153,7 +159,7 @@ export function appendAcceptanceCases({
       const replay = runValidationUnlocked({ ctx, execPath, now, overrideContract: contract, persistEvidence: false });
       if (!replay.ok) return replay;
       const byId = new Map(replay.evidence.caseResults.map(item => [item.caseId, item]));
-      if (!appendedCaseIds.every(id => byId.get(id)?.status === 'failed')) {
+      if (!appendedCaseIds.every(id => byId.get(id)?.status === 'failed' && observedValidationCase(byId.get(id)))) {
         return failure('APPEND_REPLAY_DID_NOT_FAIL',
           'Appended confirmed-defect cases must fail on the pre-fix snapshot; contract not published', { replay });
       }

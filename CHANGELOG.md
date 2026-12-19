@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Distinguished verified Worker outcomes from terminal idleness, and bound exported Pi reports to a single session and continuous byte sequence.
+- Added the optional `agent-bridge-audit` local controller: frozen task contracts and paired executable validation, scoped Pi roles, complete request-bound reports, stable finding roots and bounded repair/audit budgets, recoverable host actions, truthful terminal reports, and offline installable entry points. Gemini remains the host responsible for evidence adjudication; model selectors come from configuration. Includes explicit live probes; default installation and tests leave user configuration unchanged.
 - Added per-launch reasoning effort, local Worker capability checks, and start receipts that distinguish requested and applied options from unverified effective settings.
 - Enforced the existing Worker matrix for recognized hosts: Codex can launch Grok or Pi, and AGY can launch Codex, Grok or Pi. Unlabeled manual calls are unchanged.
 - Added snapshot-bound audit validation on Linux with isolated target execution, protected acceptance evidence, and fail-closed behavior when Bubblewrap is unavailable.

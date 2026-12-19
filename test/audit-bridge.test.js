@@ -25,6 +25,7 @@ import {
   REPORT_END_MARKER,
   validateOutputPage,
 } from '../scripts/audit-controller/bridge.mjs';
+import { dispatchProvenance } from '../scripts/audit-controller/bridge-support.mjs';
 
 function parseOptions(args) {
   const options = {};
@@ -617,6 +618,14 @@ test('restricted Pi uses config model without prompt, validates ready ack, sends
   assert.deepEqual(createCall.slice(0, 3), ['create', '--worker', 'pi']);
   const createOpts = parseOptions(createCall);
   assert.equal(createOpts['--model'], 'astra-config-model:low');
+  const provenance = dispatchProvenance(scenario.persistence.snapshot().requests['req-1']);
+  assert.deepEqual(provenance.requested, { model: 'astra-config-model', reasoning: 'low' });
+  assert.equal(provenance.cli.modelSelector, createOpts['--model']);
+  assert.equal(provenance.cli.delivery, 'response_received');
+  assert.deepEqual(provenance.effective, { model: null, reasoning: null, status: 'unverified' });
+  assert.equal(provenance.runtimeSessionId, 'sess-1');
+  assert.equal(provenance.permissionReceipt.role, 'auditor');
+  assert.notEqual(provenance.permissionReceipt.sessionId, provenance.runtimeSessionId);
   assert.equal(createOpts['--cwd'], root);
   assert.match(createOpts['--owner'], /^bridge:policy-req-1-/);
   assert.ok(createOpts['--pi-policy'].startsWith(policyDir));
@@ -1018,6 +1027,7 @@ test('lost create acknowledgement recovers an exact session even if Runtime roll
   };
   assert.equal((await controller.executeRequest(params)).reason, 'create_outcome_unknown');
   assert.equal(persistence.snapshot().requests['req-1'].createInstance, 'inst-1');
+  assert.equal(dispatchProvenance(persistence.snapshot().requests['req-1']).cli.delivery, 'unconfirmed');
   assert.equal(runtime.sessions.size, 1);
   const session = runtime.sessions.get('sess-1');
   runtime.sessions.clear();
@@ -1033,6 +1043,7 @@ test('lost create acknowledgement recovers an exact session even if Runtime roll
   assert.equal(callsOf(runtime, 'create').length, 1);
   assert.equal(callsOf(runtime, 'list').length, 2);
   assert.equal(callsOf(runtime, 'send').length, 1);
+  assert.equal(dispatchProvenance(persistence.snapshot().requests['req-1']).cli.delivery, 'unconfirmed');
 });
 
 test('a delayed create is never reissued and discovery refuses unrelated or ambiguous sessions', async (t) => {

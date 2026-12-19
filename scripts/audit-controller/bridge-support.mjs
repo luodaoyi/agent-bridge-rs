@@ -94,6 +94,7 @@ export function validateRoleConfig(roles, role) {
       ok: true,
       model: configuredModel,
       configuredModel,
+      configuredReasoning,
       reasoning: suffix,
     };
   }
@@ -101,7 +102,27 @@ export function validateRoleConfig(roles, role) {
     ok: true,
     model: configuredReasoning ? `${configuredModel}:${configuredReasoning}` : configuredModel,
     configuredModel,
+    configuredReasoning,
     reasoning: configuredReasoning,
+  };
+}
+
+// Runtime's model field echoes its invocation; the Pi policy receipt cannot prove
+// which model or reasoning level the worker/provider actually used.
+export function dispatchProvenance(record) {
+  const ready = record?.readyAck;
+  return {
+    requested: { model: record?.configuredModel ?? null, reasoning: record?.configuredReasoning ?? null },
+    cli: record?.createAttempts ? {
+      worker: 'pi', modelSelector: record.model, reasoningFromSelector: record.reasoning ?? null,
+      delivery: record.createResponseReceived === true ? 'response_received' : 'unconfirmed',
+    } : null,
+    effective: { model: null, reasoning: null, status: 'unverified' },
+    createAttempts: record?.createAttempts ?? 0,
+    recoveries: record?.recoveries ?? 0,
+    runtimePreflightInstanceId: record?.createInstance ?? null,
+    runtimeSessionId: record?.sessionId ?? null,
+    permissionReceipt: ready ? { sessionId: ready.session, role: ready.role, version: ready.version } : null,
   };
 }
 

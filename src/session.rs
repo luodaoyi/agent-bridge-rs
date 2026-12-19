@@ -397,7 +397,8 @@ impl Session {
                 process_done: false,
                 reader_done: false,
                 hook: HookState {
-                    pi_receipt_state: if config.worker == WorkerKind::Pi && config.prompt.is_some() {
+                    pi_receipt_state: if config.worker == WorkerKind::Pi && config.prompt.is_some()
+                    {
                         PiReceiptState::AwaitingStart
                     } else {
                         PiReceiptState::Idle

@@ -15,6 +15,8 @@ import {
   reopenRoot,
 } from '../scripts/audit-controller/findings.mjs';
 
+import { applyRecordFinding } from '../scripts/audit-controller/findings-state.mjs';
+
 const TASK_ID = 'task-findings-95';
 
 function withSandbox(fn) {
@@ -701,5 +703,26 @@ test('a pending observation does not clear an unresolved confirmed root', () => 
     });
     assert.equal(resolved.ok, true);
     assert.equal(evaluateFindingsPassGate(getFindingsState(scope).state).pass, true);
+  });
+});
+
+
+test('ordinary findings survive reload and draft adjudication leaves the saved ledger unchanged', () => {
+  withSandbox((stateDir) => {
+    const key = { stateDir, taskId: TASK_ID };
+    const first = recordFinding({
+      ...key,
+      finding: completeEvidence({ findingId: 'finding-17' }),
+    });
+    assert.equal(first.ok, true);
+    const saved = getFindingsState(key).state;
+    assert.deepEqual(Object.keys(saved.findings), ['finding-17']);
+    const draft = structuredClone(saved);
+    const second = applyRecordFinding(draft, completeEvidence({
+      findingId: 'finding-19', title: 'Rejects another legitimate input', caseId: 'case-login-2',
+    }), '2026-12-19T00:00:00.000Z');
+    assert.equal(second.ok, true);
+    assert.deepEqual(Object.keys(draft.findings), ['finding-17', 'finding-19']);
+    assert.deepEqual(Object.keys(getFindingsState(key).state.findings), ['finding-17']);
   });
 });

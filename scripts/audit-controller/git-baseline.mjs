@@ -133,6 +133,17 @@ export function matchesScope(relPath, scopeList) {
   return false;
 }
 
+function scopePrefix(pattern) {
+  // A literal path covers itself and its descendants, not similarly named siblings.
+  const wildcard = pattern.search(/[*?]/);
+  return pattern === '.' ? '' : wildcard < 0 ? `${pattern}/` : pattern.slice(0, wildcard);
+}
+
+export function scopesOverlap(a, b) {
+  const [left, right] = [a, b].map(s => [...s.readPaths, ...s.writePaths].map(scopePrefix));
+  return left.some(x => right.some(y => x.startsWith(y) || y.startsWith(x)));
+}
+
 export function isCredentialPath(relPath) {
   const norm = normalizeGitPath(relPath);
   const lowerPath = norm.toLowerCase();
