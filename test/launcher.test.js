@@ -373,7 +373,7 @@ async function runAll() {
         if (value) return value;
         await delay(50);
       }
-      assert.fail(message);
+      assert.fail(typeof message === 'function' ? message() : message);
     };
     const runtime = spawn(binary, ['server', 'run'], { cwd: home, stdio: 'ignore', windowsHide: true,
       env: { ...isoEnv, CODEX_THREAD_ID: 'runtime-host-marker', ANTIGRAVITY_CONVERSATION_ID: 'runtime-host-marker' } });
@@ -394,8 +394,28 @@ async function runAll() {
         try {
           assert.strictEqual(session.worker, worker);
           assert.strictEqual(session.client_kind ?? null, host === 'manual' ? null : host);
-          launch = await poll(() => readTrace().slice(before).find(entry => entry.argv.includes(prompt)),
-            'no recorded ' + host + ' → ' + worker + ' subprocess');
+          // Windows create already waits for the native worker PID. Match that PID
+          // before inspecting argv so a mangled prompt doesn't look like no launch.
+          launch = await poll(() => readTrace().slice(before).find(entry => entry.worker === worker &&
+            (process.platform === 'win32' ? entry.pid === session.process_id : entry.argv.includes(prompt))),
+          () => {
+            const rows = readTrace().slice(before).map(({ worker: name, pid, argv }) => ({ name, pid, argv }));
+            const inspect = (args) => {
+              const output = bridge(args, host);
+              if (output.status !== 0) return { status: output.status, error: output.error?.code };
+              return JSON.parse(output.stdout).result.value;
+            };
+            const status = inspect(['server', 'status']);
+            const state = status.process_id === runtime.pid
+              ? inspect(['show', '--session', session.session]) : {};
+            const read = state.session === session.session
+              ? inspect(['read', '--session', session.session, '--limit', '512']) : {};
+            const pty = read.data_base64 ? Buffer.from(read.data_base64, 'base64').toString('utf8') : null;
+            return 'no recorded ' + host + ' → ' + worker + ' subprocess: ' + JSON.stringify({
+              expectedPid: session.process_id, rows, phase: state.phase, processId: state.process_id,
+              exitCode: state.exit_code, error: state.error, pty,
+            });
+          });
           assert.strictEqual(launch.worker, worker);
           assert.strictEqual(realPath(launch.cwd), expectedCwd);
           assert.strictEqual(launch.argv.at(-1), prompt);
