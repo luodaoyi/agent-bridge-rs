@@ -77,29 +77,38 @@ async function runAll() {
   }
 });
 
+  // Help dispatch is stateless; a bare "list" may start a detached normal Runtime.
+  const argvSmoke = [cliJs, 'read', '--help'];
   await test('passes argv to binary', () => {
-  const result = spawnSync(process.execPath, [cliJs, 'list'], {
-    env: { ...process.env, AGENT_BRIDGE_BINARY: binary },
-    encoding: 'utf8',
+    const result = spawnSync(process.execPath, argvSmoke, {
+      env: { ...process.env, AGENT_BRIDGE_BINARY: binary },
+      encoding: 'utf8',
+    });
+    assert.strictEqual(result.status, 0, result.stderr);
+    assert.match(result.stdout, /--cursor/, 'should forward the read subcommand');
   });
-  assert(result.status === 0 || result.stderr.includes('No server'), 'should pass argv to binary');
-});
 
   await test('argv invocation does not block when stdin remains open', () => new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [cliJs, 'list'], {
+    const child = spawn(process.execPath, argvSmoke, {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...process.env, AGENT_BRIDGE_BINARY: binary },
     });
-    let stderr = '';
+    let stdout = '', stderr = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk; });
     child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
     const timeout = setTimeout(() => {
       child.kill();
       reject(new Error('argv invocation blocked while stdin remained open'));
     }, 3000);
-    child.on('exit', (status) => {
+    child.on('error', (error) => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+    child.on('close', (status) => {
       clearTimeout(timeout);
       try {
-        assert(status === 0 || stderr.includes('No server'), `should exit quickly: ${stderr}`);
+        assert.strictEqual(status, 0, `should exit quickly: ${stderr}`);
+        assert.match(stdout, /--cursor/, 'should forward read help with stdin open');
         resolve();
       } catch (err) {
         reject(err);
