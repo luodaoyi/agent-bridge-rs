@@ -156,7 +156,10 @@ mod tests {
             format!("{INIT}\n{}\n", DONE.replace("end_turn", "max_tokens")),
             format!(
                 "{INIT}\n{}\n",
-                DONE.replace("\"result\":\"中文", "\"terminal_reason\":\"hook_stopped\",\"result\":\"中文")
+                DONE.replace(
+                    "\"result\":\"中文",
+                    "\"terminal_reason\":\"hook_stopped\",\"result\":\"中文"
+                )
             ),
             format!("{INIT}\n{}\n", DONE.replace("[]", "[{}]")),
         ] {
