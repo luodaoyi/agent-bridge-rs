@@ -4641,7 +4641,7 @@ fn pi_queued_and_overlapped_input_do_not_adopt_a_prior_stop() {
         ..hook_event(HookEventKind::Stop)
     };
     session.inner.lock().unwrap().worker = WorkerKind::Pi;
-    let (writer, _commands) = sync_channel(3);
+    let (writer, _commands) = sync_channel(4);
     *session.writer_tx.lock().unwrap() = Some(writer);
     session.send("first prompt".to_owned()).unwrap();
     session.apply_hook_event(stop(1)).unwrap();
@@ -4655,7 +4655,7 @@ fn pi_queued_and_overlapped_input_do_not_adopt_a_prior_stop() {
     session.apply_hook_event(stop(2)).unwrap();
     assert_eq!(session.state().unwrap().result_turn, NonZeroU32::new(2));
 
-    session.send("second prompt".to_owned()).unwrap();
+    session.send("/help".to_owned()).unwrap(); // No agent_start for an interface command.
     session.send("overlapping prompt".to_owned()).unwrap();
     session
         .apply_hook_event(hook_event(HookEventKind::UserPromptSubmit))
@@ -4664,4 +4664,15 @@ fn pi_queued_and_overlapped_input_do_not_adopt_a_prior_stop() {
     let ambiguous = session.state().unwrap();
     assert_eq!(ambiguous.result_turn, None);
     assert_eq!(ambiguous.outcome, Some(SessionOutcome::SettledUnconfirmed));
+
+    session.send("next serial prompt".to_owned()).unwrap();
+    session
+        .apply_hook_event(hook_event(HookEventKind::UserPromptSubmit))
+        .unwrap();
+    session.apply_hook_event(stop(3)).unwrap();
+    assert_eq!(session.state().unwrap().result_turn, None);
+    session.apply_hook_event(stop(4)).unwrap();
+    let next = session.wait(WaitCondition::TuiIdle, 50).unwrap();
+    assert_eq!(next.result_turn, NonZeroU32::new(4));
+    assert_eq!(next.outcome, Some(SessionOutcome::TurnCompleted));
 }

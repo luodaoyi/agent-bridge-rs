@@ -248,6 +248,7 @@ enum PiReceiptState {
     AwaitingStart,
     Running,
     Ambiguous,
+    AmbiguousSettled,
 }
 
 #[derive(Default)]

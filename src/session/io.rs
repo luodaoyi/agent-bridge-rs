@@ -202,7 +202,9 @@ impl Session {
                 if starts_turn {
                     if inner.worker == WorkerKind::Pi {
                         inner.hook.pi_receipt_state = match inner.hook.pi_receipt_state {
-                            PiReceiptState::Idle => PiReceiptState::AwaitingStart,
+                            PiReceiptState::Idle | PiReceiptState::AmbiguousSettled => {
+                                PiReceiptState::AwaitingStart
+                            }
                             _ => PiReceiptState::Ambiguous,
                         };
                     }

@@ -44,7 +44,7 @@
 
 ## 结果、恢复与停止
 
-`wait` 和 `show` 的可选 `outcome` 独立于旧的等待字段。仅 PTY 启发式空闲为 `pty_idle`；结构化 Hook 区分 `turn_completed`、`turn_failed`、`turn_interrupted` 与未确认结束 `settled_unconfirmed`。明确的权限等待为 `permission_waiting`，无法确认类型的输入等待为 `input_waiting`。进程停止、非零退出、停滞和 Runtime 重启也各有结果。旧 `satisfied` 仅表示等待条件达成。完成 Hook 不是完整报告或工程验收；只有 Pi 本轮已落盘时 Wait/Show 才同时给出 `result_turn`。采纳新报告时须用此轮次读取；没有回执不能将历史 `latest` 当作当前结果。 Pi 按实际开始和结束的顺序转发生命周期事件；同会话重叠提交时不再声称结果可归属。需要重试时先核对原会话并确认停止。没有可信结构化额度错误时不报告额度不足，也不切换模型。 `doctor` 的 `worker_capabilities.result` 给出 Worker 类型能提供的证据来源、完整输出通道和额度支持；它不是本次调用的回执，不能覆盖可用性或版本未知。
+`wait` 和 `show` 的可选 `outcome` 独立于旧的等待字段。仅 PTY 启发式空闲为 `pty_idle`；结构化 Hook 区分 `turn_completed`、`turn_failed`、`turn_interrupted` 与未确认结束 `settled_unconfirmed`。明确的权限等待为 `permission_waiting`，无法确认类型的输入等待为 `input_waiting`。进程停止、非零退出、停滞和 Runtime 重启也各有结果。旧 `satisfied` 仅表示等待条件达成。完成 Hook 不是完整报告或工程验收；只有 Pi 本轮已落盘时 Wait/Show 才同时给出 `result_turn`。采纳新报告时须用此轮次读取；没有回执不能将历史 `latest` 当作当前结果。 Pi 按实际开始和结束的顺序转发生命周期事件；同会话重叠提交时不声称该轮结果可归属；观察到该轮结束后，新的串行轮次可正常取得回执。需要重试时先核对原会话并确认停止。没有可信结构化额度错误时不报告额度不足，也不切换模型。 `doctor` 的 `worker_capabilities.result` 给出 Worker 类型能提供的证据来源、完整输出通道和额度支持；它不是本次调用的回执，不能覆盖可用性或版本未知。
 
 Pi 的 `output --out` 以首个响应锁定轮次，验证同会话、轮次和连续偏移；若来源或总长度改变，不覆盖现有报告。其他 Worker 未提供完整轮次导出时只能读取终端，不能将屏幕内容等同于完整结果。
 

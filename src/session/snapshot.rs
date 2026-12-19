@@ -181,9 +181,12 @@ impl SessionInner {
             }
         } else if let Some(event) = self.hook.turn_end {
             match event {
-                HookEventKind::Stop if self.hook.pi_receipt_state != PiReceiptState::Ambiguous => {
-                    SessionOutcome::TurnCompleted
-                }
+                HookEventKind::Stop => match self.hook.pi_receipt_state {
+                    PiReceiptState::Ambiguous | PiReceiptState::AmbiguousSettled => {
+                        SessionOutcome::SettledUnconfirmed
+                    }
+                    _ => SessionOutcome::TurnCompleted,
+                },
                 HookEventKind::StopFailure => SessionOutcome::TurnFailed,
                 HookEventKind::Interrupt => SessionOutcome::TurnInterrupted,
                 _ => SessionOutcome::SettledUnconfirmed,

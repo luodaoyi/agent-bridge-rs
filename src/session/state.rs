@@ -8,13 +8,17 @@ pub(super) fn apply_hook_event_state(inner: &mut SessionInner, event: HookEvent,
     } else {
         None
     };
-    if candidate_turn.is_some() && candidate_turn <= inner.hook.last_result_turn {
-        return;
+    if let Some(turn) = candidate_turn {
+        if inner.hook.last_result_turn.is_some_and(|seen| turn <= seen) {
+            return;
+        }
+        // A report observed without a trusted binding must not be adopted on replay.
+        inner.hook.last_result_turn = Some(turn);
     }
     if is_pi && event.kind == HookEventKind::UserPromptSubmit {
         inner.hook.pi_receipt_state = match inner.hook.pi_receipt_state {
-            PiReceiptState::Idle | PiReceiptState::AwaitingStart => PiReceiptState::Running,
-            _ => PiReceiptState::Ambiguous,
+            PiReceiptState::Running | PiReceiptState::Ambiguous => PiReceiptState::Ambiguous,
+            _ => PiReceiptState::Running,
         };
     }
     // FIFO worker lifecycle records cannot complete a queued prompt before its start.
@@ -206,12 +210,15 @@ pub(super) fn apply_hook_event_state(inner: &mut SessionInner, event: HookEvent,
             inner.hook.waiting_reason = None;
             if inner.hook.turn_end.is_none() {
                 inner.hook.turn_end = Some(event.kind);
-                if inner.hook.pi_receipt_state == PiReceiptState::Running {
-                    inner.hook.result_turn = candidate_turn;
-                    if candidate_turn.is_some() {
-                        inner.hook.last_result_turn = candidate_turn;
+                match inner.hook.pi_receipt_state {
+                    PiReceiptState::Running => {
+                        inner.hook.result_turn = candidate_turn;
+                        inner.hook.pi_receipt_state = PiReceiptState::Idle;
                     }
-                    inner.hook.pi_receipt_state = PiReceiptState::Idle;
+                    PiReceiptState::Ambiguous if event.kind != HookEventKind::SessionEnd => {
+                        inner.hook.pi_receipt_state = PiReceiptState::AmbiguousSettled;
+                    }
+                    _ => {}
                 }
             }
             let phase_changed = set_phase(inner, SessionPhase::Idle, now);
