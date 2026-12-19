@@ -25,7 +25,7 @@ pub(super) fn build_unix_worker_command(
     state_dir: Option<&std::path::Path>,
 ) -> anyhow::Result<portable_pty::CommandBuilder> {
     use super::{WorkerKind, agy, worker};
-    if config.worker == WorkerKind::Agy {
+    if config.worker.is_headless() {
         return agy::wrap(config);
     }
     let mut command = worker::build_worker_command(
