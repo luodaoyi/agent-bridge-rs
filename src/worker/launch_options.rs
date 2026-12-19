@@ -297,8 +297,25 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
 
 fn option_line<'a>(text: &'a str, flag: &str) -> Option<&'a str> {
     text.lines().map(str::trim_start).find(|line| {
-        line.starts_with('-')
-            && words(line.split('<').next().unwrap_or(line)).any(|word| word == flag)
+        let mut declaration = *line;
+        while declaration.starts_with('-') {
+            let end = declaration
+                .find(|c: char| c.is_ascii_whitespace() || matches!(c, ',' | '<' | '[' | '='))
+                .unwrap_or(declaration.len());
+            let (name, rest) = declaration.split_at(end);
+            if name == flag {
+                return true;
+            }
+            let next = rest.trim_start_matches([' ', '\t']);
+            if let Some(alias) = next.strip_prefix(',') {
+                declaration = alias.trim_start();
+            } else if rest.starts_with(' ') && rest.len() == next.len() + 1 {
+                declaration = next;
+            } else {
+                break;
+            }
+        }
+        false
     })
 }
 
