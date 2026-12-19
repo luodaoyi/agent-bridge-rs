@@ -2,6 +2,8 @@
 
 `agent-bridge` uses a **single global install** plus an **on-demand persistent local Runtime** shared across all Antigravity (AGY) and Codex sessions.
 
+See the [supported host and Worker matrix](../AGENTS.md#项目定位与边界). The installer deploys Bridge integration for Codex and AGY only; it does not install new Worker CLIs. Claude Code and Anthropic official agents are not supported.
+
 ## Prerequisites
 
 - At least one supported worker CLI installed and authenticated locally:
