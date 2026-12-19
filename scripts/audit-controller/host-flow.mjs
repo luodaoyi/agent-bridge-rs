@@ -8,9 +8,9 @@ import { normalizeCases } from './validation-contracts.mjs';
 import { dispatchProvenance } from './bridge-support.mjs';
 import * as budget from './budget.mjs';
 import * as findings from './findings.mjs';
-import { appendAcceptanceCases, freezeAcceptanceContract, loadLatestContract, runValidation } from './validation.mjs';
+import { appendAcceptanceCases, freezeAcceptanceContract, loadLatestContract, observedValidationCase, runValidation } from './validation.mjs';
 import { actions, canExempt, checked, checkConflict, checkSource, createManaged, initLedger, ledgers, outcome,
-  pendingItems, reconcileMerge, requireThat, resolveBridgeBin, text, validateDecision, validationPassed,
+  pendingItems, reconcileMerge, requireThat, resolveBridgeBin, rootValidationCases, text, validateDecision, validationPassed,
   workerReplayBlocker, workerSelection } from './host-gates.mjs';
 
 function freeze(ctx) {
@@ -40,7 +40,7 @@ function settle(ctx, after) {
   const passed = id => after.cases.some(c => c.caseId === id && c.status === 'passed');
   const regression = before.cases.some(c => c.status === 'passed' && !passed(c.caseId));
   const outcomes = rootIds.map(rootId => {
-    const ids = records.roots[rootId].caseIds;
+    const ids = rootValidationCases(h, records, rootId);
     const improved = changed && before.cases.some(c => ids.includes(c.caseId) && c.status === 'failed' && passed(c.caseId));
     return { rootId, regression, resolved: ids.every(passed), gain: improved ? {
       type: 'fixed_confirmed_error', observed: true, evidence: [before.evidenceId, after.evidenceId] } : null };
@@ -54,7 +54,7 @@ function validate(ctx) {
   const { h, key } = ctx;
   const result = runValidation(key);
   if (!result.ok || result.snapshotId !== h.snapshotId || result.contractHash !== h.contractHash ||
-    result.evidence.caseResults.some(c => !['ok', 'stdout_mismatch', 'file_mismatch', 'file_missing', 'exit_code_mismatch'].includes(c.reason))) {
+    !result.evidence.caseResults.every(observedValidationCase)) {
     h.failure = result.errorCode || 'Incomplete or stale validation';
     if (h.batch) checked(findings.markRepairBatchInterrupted({ ...key, batchId: h.batch.batchId, reason: h.failure }));
     return;
@@ -98,7 +98,7 @@ function append(ctx) {
     replay = checked(runValidation(key)).evidence;
   }
   requireThat(replay.snapshotId === h.snapshotId && additions.every(c => replay.caseResults.some(r =>
-    r.caseId === c.id && r.status === 'failed')), 'Missing before-fix evidence');
+    r.caseId === c.id && r.status === 'failed' && observedValidationCase(r))), 'Missing before-fix evidence');
   h.plan.cases.push(...additions);
   h.plan.coverage.push(...cases.map(c => c.requirementId));
   h.contractHash = replay.contractHash;
@@ -339,7 +339,7 @@ function view(ctx, command) {
     activeRequestId: h.intent?.params?.requestId, validation: h.validation,
     failure: h.failure ?? h.intent?.recoveryReason, proofMissing: ctx.proofMissing,
     reports: h.reports, pendingItems: pendingItems(h), remaining: ledger.remaining, roots: Object.values(records.roots)
-      .map(({ rootId, title, status, caseIds, mergedInto }) => ({ rootId, title, status, caseIds, mergedInto })),
+      .map(({ rootId, title, status, mergedInto }) => ({ rootId, title, status, mergedInto, caseIds: rootValidationCases(h, records, rootId) })),
     conflicts: diff.conflicts, outOfScopeChanges: diff.outOfScopeChanges, exemption: h.exemption,
     ...(command === 'report' || h.phase === 'terminal' ? outcome(ctx) : {}) };
 }
@@ -359,7 +359,7 @@ export async function hostCommand(opts, transport) {
     const persistence = createTaskBridgePersistence(key);
     const file = join(persistence.taskDir, 'host.json');
     const h = checked(readManagedHost(persistence.taskDir, taskId)).data;
-    const save = () => { h.revision++; writeJsonAtomic(file, h); };
+    const save = () => { h.revision++; h.updatedAt = new Date().toISOString(); writeJsonAtomic(file, h); };
     const refresh = () => {
       const ledger = ledgers(key);
       const proofMissing = missingReports(h, persistence, ledger.budget);

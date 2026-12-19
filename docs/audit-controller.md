@@ -57,7 +57,7 @@ node -e 'const {phase,snapshotId,revision}=require(process.argv[1]);console.log(
 | `audit` | 新建只读会话。提供目标、验收要求、原始基线标识、相对于基线的前后补丁、当前文件和逐项验证摘要。常规名额用尽后必须已完成设计复查，后续审计提供 `reason` 描述验证目标。 |
 | `decide` | 传 `finding`。处理 `pendingItems` 时另传对应 `reportId`、`itemId`，在 evidence 数组中引用该报告。所有报告项均需裁决。 |
 | `merge` | 传 `sourceRootId`、`targetRootId` 和 `reason`。合并保留别名和去重后的修复历史。 |
-| `append` | 已确认的 `rootId` 和 `cases`，格式同创建。新用例须属于该根因需求并在修前重放失败。 |
+| `append` | 已确认的 `rootId` 和 `cases`，格式同创建。新用例须属于该根因需求并在修前重放失败；根因合并后仍保留这些用例作为解决条件。 |
 | `repair` | 传 `rootIds` 数组。只派发已确认根因的必要复现。计算逐项失败转通过和合法回归，未证实的收益按无收益处理。验证成功后仍需宿主裁决 `resolved` 并完成当前快照审计。 |
 | `review` | 传 `reason`。干净只读设计复查最多一次，占用一个名额。两次局部尝试后须提供 `alternateEvidence`，含 `oldAssumption`、`replacement`、`deletedLogic`、`validation`。替代设计只允许一次。 |
 | `exempt` | 宿主提交 `behaviorUnchanged: true`、完整差异的非空 `reason`，以及覆盖全部变化路径的 `changes: [{path, kind, reason}]`。`kind` 只接受 `style`、`comment`、`formatting`、`spelling`、`documentation`；行为、交互或可执行配置变化必须审计。不同扩展名可以一起豁免，程序不解析代码语义，不按扩展名代替判断。豁免绑定完整当前快照，独立验证必须通过；二进制或可执行模式变化不能豁免。 |
@@ -86,7 +86,7 @@ node -e 'const {phase,snapshotId,revision}=require(process.argv[1]);console.log(
 ## 恢复、排查和清理
 
 - 同目标和范围重复创建会复用原任务和冻结配置。以 `taskId` 继续。同一仓库存在范围可能重叠的活动任务但目标措辞或范围不同时，`create` 返回 `AMBIGUOUS_ACTIVE_TASK`，不会静默新建并重置预算；通配符只按固定前缀排除明确不相交的范围。宿主确认属于独立任务时在配置或选项提供 `identityDecision: { reason }`，记录原因后再创建。`create` 不传配置仍为旧版基线操作。旧 `resume` 和 `export-diff` 不推进审计。默认交付 `evidenceRefs.patchFile`，不自动应用、提交或清理源文件。
-- `tasks/<taskId>/host.json` 保留阶段、验证历史、裁决和独立意图。`bridge-state.json` 保存逻辑请求、策略、模型、会话和完整报告。`budget.json`、`findings.json`、`validation/` 保存计数、根因和契约证据。跨记录合并中断后下次读取先补齐两本账，再返回新版本。验证中断时保留原修改。不要删除状态重试或恢复旧预算。报告缺失、策略握手失败、版本不符、验证权限不足或命令行长度超限都不能通过。如果 `allowedActions` 包含 `recover`，续跑同一请求，不重新创建任务。用尽通信恢复次数后检查 `failure` 和 Bridge 记录。
+- `tasks/<taskId>/host.json` 保留阶段、验证历史、裁决和独立意图。`bridge-state.json` 保存逻辑请求、策略、模型、会话和完整报告。`budget.json`、`findings.json`、`validation/` 保存计数、根因和契约证据。跨记录合并中断后下次读取先补齐两本账，再返回新版本。验证中断时保留原修改。 已观察到的产物缺失、非普通文件或行为断言失败可作为失败证据；不能确认被测程序运行的超时、崩溃或隔离错误仍按证据不足处理。不要删除状态重试或恢复旧预算。报告缺失、策略握手失败、版本不符、验证权限不足或命令行长度超限都不能通过。如果 `allowedActions` 包含 `recover`，续跑同一请求，不重新创建任务。用尽通信恢复次数后检查 `failure` 和 Bridge 记录。
 - `show` 和 `report` 重新核对当前差异。通过后副本变化、证据丢失或授权源文件并发变化会阻止再次报告通过。Pi 工具限制依赖可信 Pi 和扩展，不是任意代码的 OS 沙箱。独立验证通过 Linux Bubblewrap 隔离，被测程序不能看到宿主验收契约和证据。被测程序限 Node 入口，验收材料和私有状态须位于源仓库和副本之外。不要把原始会话、私有路径、验收答案或凭据写入公开报告。
 - 仅在不再续跑、确认自有会话已关闭、归档补丁与必要证据后，清理该任务目录。不要清理其他任务、共享锁或全局配置。
 - 离线测试执行 `node --test test/audit-host.test.js test/audit-controller.test.js test/audit-package.test.js`。发布流程通过 `scripts/stage-npm-alias.mjs` 同步新入口、控制器模块与文档；包测试实际打包、离线安装根包与别名包，再从安装目录执行双向验证与未审计报告检查。

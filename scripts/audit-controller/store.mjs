@@ -92,12 +92,6 @@ export function readManagedHost(taskDir, taskId) {
     (host.phase !== 'terminal' || typeof host.finish?.validated === 'boolean'));
 }
 
-export function isTaskActive(taskDir, task, terminalPhases) {
-  if (!task.managed) return !terminalPhases.has(task.phase);
-  // Unknown/corrupted managed state must not free the task's budget or scope.
-  return readManagedHost(taskDir, task.taskId).data?.phase !== 'terminal';
-}
-
 export function inspectJsonWithBackup(filePath, validator = null) {
   const primary = readJsonStrict(filePath, validator);
   if (primary.ok) {

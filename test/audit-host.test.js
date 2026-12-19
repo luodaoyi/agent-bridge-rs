@@ -6,6 +6,7 @@ import { join, resolve, dirname } from 'node:path';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { hostCommand } from '../scripts/audit-controller.mjs';
 import { createManaged } from '../scripts/audit-controller/host-gates.mjs';
+import { listTasks } from '../scripts/audit-controller/tasks.mjs';
 
 const program = expression => `import { writeFileSync } from 'node:fs';
 const result = (${expression}) ? 'yes' : 'no';
@@ -419,6 +420,18 @@ test('design review neither replaces an acceptance audit nor invalidates a verif
   }
 });
 
+test('missing authorized target entry is observed failure and allows initial implementation', async t => {
+  const f = fixture(t, good);
+  f.config = { ...config, readPaths: ['app.mjs', 'view.css', 'missing.mjs'],
+    writePaths: ['app.mjs', 'view.css', 'missing.mjs'],
+    cases: [{ ...config.cases[0], entry: 'missing.mjs' }, config.cases[1]] };
+  const start = await f.start();
+  assert.equal(start.validation.verdict, 'FAILED');
+  assert.equal(start.validation.cases[0].reason, 'entry_missing');
+  assert.ok(start.allowedActions.includes('implement'));
+  assert.equal((await f.finish()).status, 'INCOMPLETE');
+});
+
 test('pending validation blocks repair and resumes without sending a second patch', async t => {
   const f = fixture(t);
   const { evidenceRefs: refs } = await f.start();
@@ -457,13 +470,22 @@ test('audit items require decisions, append replays before repair and source dep
   assert.equal(f.view.validation.contractHash, appendedContractHash);
   assert.equal(f.view.validation.denominator, 3);
   assert.equal(f.view.validation.cases[2].status, 'failed');
+  await f.step('decide', { finding: { ...failing, title: 'another observation of invalid acceptance',
+    historyChecked: true, newRootReason: 'independently reported symptom' } });
+  await f.step('merge', { sourceRootId: 'root-1', targetRootId: 'root-2', reason: 'same behavior' });
+  assert.ok(f.view.roots.find(r => r.rootId === 'root-2').caseIds.includes(extra.id));
   f.findings = [];
-  f.change(good);
-  await f.step('repair', { rootIds: ['root-1'] });
-  assert.equal(f.view.validation.verdict, 'PASSED');
-  await assert.rejects(f.step('decide', { finding: { ...failing, rootId: 'root-1', evidence: [reportId] } }));
+  f.change(program('process.argv[2] === "valid" || process.argv.length === 2'));
+  await f.step('repair', { rootIds: ['root-2'] });
+  assert.deepEqual(f.view.validation.cases.map(c => c.status), ['passed', 'passed', 'failed']);
+  const resolveRoot = () => f.step('decide', { finding: { ...failing, rootId: 'root-2', actual: 'rejected', status: 'resolved' } });
+  await assert.rejects(resolveRoot(), /Missing resolution evidence/);
   await f.step('audit');
-  await f.step('decide', { finding: { ...failing, rootId: 'root-1', actual: 'rejected', status: 'resolved' } });
+  f.change(good);
+  await f.step('repair', { rootIds: ['root-2'] });
+  assert.equal(f.view.validation.verdict, 'PASSED');
+  await f.step('audit');
+  await resolveRoot();
   writeFileSync(join(f.repoDir, 'view.css'), 'concurrent');
   const result = await f.finish();
   assert.equal(result.status, 'INCOMPLETE');
@@ -573,6 +595,9 @@ test('finished managed tasks leave active budget matching without releasing acti
   const finished = await f.finish();
   assert.equal(finished.phase, 'terminal');
   assert.equal(finished.status, 'INCOMPLETE');
+  const listed = listTasks({ stateDir: f.stateDir }).tasks.find(task => task.taskId === first.taskId);
+  assert.equal(listed.phase, finished.phase);
+  assert.equal(listed.currentSnapshotId, finished.snapshotId);
   const second = await createChanged();
   assert.equal(second.ok, true);
   assert.notEqual(second.taskId, first.taskId);

@@ -4,7 +4,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { inspectGitRepo, isCredentialPath, matchesScope, readRegularFileWithDigest } from './git-baseline.mjs';
 import * as budget from './budget.mjs';
 import * as findings from './findings.mjs';
-import { applyRecordFinding } from './findings-state.mjs';
+import { applyRecordFinding, followRoot } from './findings-state.mjs';
 import { ensureRoot, getBudgetFile, isBudgetState, readBudget } from './budget-state.mjs';
 import { withTaskLock, saveRecordState } from './record-store.mjs';
 import { checkValidationPass } from './validation.mjs';
@@ -95,6 +95,11 @@ export function reconcileMerge(key, { sourceRootId, targetRootId, reason }) {
   if (!merged) checked(budget.mergeRootAccounts({ ...key, ...ids }));
 }
 
+export function rootValidationCases(h, records, rootId) {
+  const appended = h.history.filter(item => item.type === 'append' && followRoot(records, item.rootId) === rootId);
+  return [...new Set([...(records.roots[rootId]?.caseIds ?? []), ...appended.flatMap(item => item.caseIds)])];
+}
+
 export function validateDecision(ctx, action) {
   const { records, task, h } = ctx;
   const { finding, reportId, itemId } = action;
@@ -117,8 +122,9 @@ export function validateDecision(ctx, action) {
   if (!root && finding.status !== 'duplicate') requireThat(text(finding.newRootReason), 'New root reason required');
   if (root?.status === 'confirmed') requireThat(finding.status !== 'pending', 'Confirmed root needs a disposition');
   if (finding.status === 'resolved') {
-    requireThat(root?.caseIds.includes(fields.caseId) && root.caseIds.every(id => h.validation.cases.some(c => c.caseId === id && c.status === 'passed')),
-      'Missing resolution evidence');
+    const ids = root ? rootValidationCases(h, records, root.rootId) : [];
+    requireThat(ids.includes(fields.caseId) &&
+      ids.every(id => h.validation.cases.some(c => c.caseId === id && c.status === 'passed')), 'Missing resolution evidence');
   }
   const normalized = { ...finding, findingId: `decision-${h.revision}` };
   checked(applyRecordFinding(structuredClone(records), normalized, new Date().toISOString()));

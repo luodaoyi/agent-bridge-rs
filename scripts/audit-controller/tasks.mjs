@@ -12,7 +12,7 @@ import {
 import {
   acquireLock,
   ensureDir,
-  inspectJsonWithBackup, isTaskActive,
+  inspectJsonWithBackup, readManagedHost,
   newId,
   readJsonStrict,
   readJsonWithBackup,
@@ -176,12 +176,11 @@ function scanAllTasks(stateDir) {
     const { taskDir, taskFile } = getTaskPaths(stateDir, taskId);
     const inspected = inspectJsonWithBackup(taskFile, isValidTaskSchema);
     if (inspected.ok) {
-      results.push({
-        taskId,
-        ok: true, active: isTaskActive(taskDir, inspected.data, TERMINAL_PHASES),
-        task: inspected.data,
-        repoRoot: inspected.data.repo.canonicalRoot,
-      });
+      const task = inspected.data;
+      const host = task.managed ? readManagedHost(taskDir, taskId) : null;
+      // Unknown managed state never frees its scope or budget.
+      results.push({ taskId, task, host, ok: true, repoRoot: task.repo.canonicalRoot,
+        active: host ? host.data?.phase !== 'terminal' : !TERMINAL_PHASES.has(task.phase) });
     } else {
       results.push({
         taskId,
@@ -574,20 +573,20 @@ export function listTasks({ stateDir = resolveDefaultStateDir() } = {}) {
     command: 'list',
     stateDir,
     tasks: entries.map((entry) =>
-      entry.ok
+      entry.ok && (!entry.host || entry.host.ok)
         ? {
             taskId: entry.taskId,
             corrupted: false,
             title: entry.task.title,
-            phase: entry.task.phase,
+            phase: entry.host?.data.phase ?? entry.task.phase,
             repoRoot: entry.task.repo.canonicalRoot,
-            currentSnapshotId: entry.task.currentSnapshotId,
-            updatedAt: entry.task.updatedAt,
+            currentSnapshotId: entry.host?.data.snapshotId ?? entry.task.currentSnapshotId,
+            updatedAt: entry.host?.data.updatedAt ?? entry.task.updatedAt,
           }
         : {
             taskId: entry.taskId,
             corrupted: true,
-            reason: entry.reason,
+            reason: entry.reason ?? entry.host.reason,
           }
     ),
   };
