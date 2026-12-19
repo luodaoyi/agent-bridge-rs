@@ -10,7 +10,9 @@ use anyhow::{Context, Result, bail};
 use crate::{
     hooks::HooksTarget,
     install::InstallTarget,
-    protocol::{CodexSandboxMode, LaunchEffort, MAX_READ_LIMIT, Request, WaitCondition, WorkerKind},
+    protocol::{
+        CodexSandboxMode, LaunchEffort, MAX_READ_LIMIT, Request, WaitCondition, WorkerKind,
+    },
 };
 
 use super::{

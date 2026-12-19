@@ -1360,10 +1360,18 @@ fn execute_wait_distinguishes_args_stall_from_tool_silent_and_valid_delta_resets
 fn parses_launch_effort_for_create_and_terminal_creation_only() {
     for cmd in ["create", "terminal"] {
         let args = |effort: &str| {
-            [cmd, "--worker", "pi", "--model", "中文 model:low", "--effort", effort]
-                .into_iter()
-                .map(std::ffi::OsString::from)
-                .collect()
+            [
+                cmd,
+                "--worker",
+                "pi",
+                "--model",
+                "中文 model:low",
+                "--effort",
+                effort,
+            ]
+            .into_iter()
+            .map(std::ffi::OsString::from)
+            .collect()
         };
         let action = parse_args(args("low")).unwrap();
         let (effort, model) = match action {
@@ -1378,13 +1386,15 @@ fn parses_launch_effort_for_create_and_terminal_creation_only() {
         assert_eq!(model.as_deref(), Some("中文 model:low"));
         assert!(parse_args(args("unrecognized")).is_err());
     }
-    assert!(parse_args(
-        ["terminal", "--session", "gbt-1", "--effort", "high"]
-            .into_iter()
-            .map(std::ffi::OsString::from)
-            .collect()
-    )
-    .is_err());
+    assert!(
+        parse_args(
+            ["terminal", "--session", "gbt-1", "--effort", "high"]
+                .into_iter()
+                .map(std::ffi::OsString::from)
+                .collect()
+        )
+        .is_err()
+    );
 }
 
 #[test]

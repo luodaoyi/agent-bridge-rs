@@ -278,10 +278,10 @@ fn require_launch_effort(request: &Request, result: Option<&ResponseResult>) -> 
     if matches!(
         request,
         Request::Create {
-            effort: Some(_), ..
+            effort: Some(_),
+            ..
         }
-    )
-        && !matches!(result, Some(ResponseResult::ServerInfo(info)) if info.launch_effort)
+    ) && !matches!(result, Some(ResponseResult::ServerInfo(info)) if info.launch_effort)
     {
         bail!(
             "running agent-bridge Runtime does not support --effort; update or restart it and retry"
@@ -402,14 +402,8 @@ fn probe_worker(worker_kind: WorkerKind) -> Result<bool> {
 
 fn doctor(target: DoctorTarget) -> Result<i32> {
     let (ok, hooks_target) = match target {
-        DoctorTarget::Grok => (
-            probe_worker(WorkerKind::Grok)?,
-            Some(HooksTarget::Grok),
-        ),
-        DoctorTarget::Codex => (
-            probe_worker(WorkerKind::Codex)?,
-            Some(HooksTarget::Codex),
-        ),
+        DoctorTarget::Grok => (probe_worker(WorkerKind::Grok)?, Some(HooksTarget::Grok)),
+        DoctorTarget::Codex => (probe_worker(WorkerKind::Codex)?, Some(HooksTarget::Codex)),
         DoctorTarget::Pi => {
             println!("[pi] hooks: session-scoped `-e` extension (local Pi config untouched)");
             (probe_worker(WorkerKind::Pi)?, None)

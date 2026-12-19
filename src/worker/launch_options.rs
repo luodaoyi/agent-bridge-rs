@@ -146,7 +146,8 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         result.effort = NotInstalled;
         return result;
     }
-    let Some(version) = probe_text(bin, "--version").and_then(|text| reported_version(worker, &text))
+    let Some(version) =
+        probe_text(bin, "--version").and_then(|text| reported_version(worker, &text))
     else {
         return result;
     };
@@ -215,7 +216,8 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
 
 fn option_line<'a>(text: &'a str, flag: &str) -> Option<&'a str> {
     text.lines().map(str::trim_start).find(|line| {
-        line.starts_with('-') && words(line.split('<').next().unwrap_or(line)).any(|word| word == flag)
+        line.starts_with('-')
+            && words(line.split('<').next().unwrap_or(line)).any(|word| word == flag)
     })
 }
 
@@ -253,7 +255,10 @@ fn probe_text(bin: &OsStr, arg: &str) -> Option<String> {
         .stderr(output.try_clone().ok()?)
         .spawn()
         .ok()?;
-    if !wait_for_probe(&mut child, Duration::from_secs(2)).ok()?.success() {
+    if !wait_for_probe(&mut child, Duration::from_secs(2))
+        .ok()?
+        .success()
+    {
         return None;
     }
     output.rewind().ok()?;

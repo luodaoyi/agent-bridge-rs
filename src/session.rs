@@ -49,7 +49,8 @@ use crate::{
         ClientKind, ClientLeaseState, CloseGroupResult, CodexSandboxMode, HookActivity, HookEvent,
         HookEventKind, LaunchEffort, LaunchReceipt, MAX_WRITE_BYTES, ProgressKind, ReadResult,
         SessionPhase, SessionState, TerminalStreamEntry, WaitCondition, WaitReason, WaitResult,
-        WebEventsMessage, WorkerKind, validate_client_session_id, validate_owner, validate_terminal_size,
+        WebEventsMessage, WorkerKind, validate_client_session_id, validate_owner,
+        validate_terminal_size,
     },
     worker::{
         self, HookEffect, blocked_reason, ensure_worker_state_dir_writable, hook_effect,
