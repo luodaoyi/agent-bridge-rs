@@ -249,13 +249,15 @@ async function runAll() {
 
 
   await test('binary e2e: existing host and Worker matrix starts only synthetic subprocesses', async () => {
-    const { realpathSync } = require('node:fs');
+    const { realpathSync: { native: realPath } } = require('node:fs');
     const { delimiter } = require('node:path');
     const { once } = require('node:events');
     const { setTimeout: delay } = require('node:timers/promises');
     const home = mkdtempSync(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'ab-matrix-'));
     const cwd = join(home, 'worker cwd');
     mkdirSync(cwd);
+    // The Windows runner may spell the same directory using a DOS 8.3 alias.
+    const expectedCwd = realPath(cwd);
     const trace = join(home, 'worker-trace.jsonl');
     const hostKeys = [
       'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_TRAJECTORY_ID', 'ANTIGRAVITY_AGENT',
@@ -342,11 +344,11 @@ async function runAll() {
           launch = await poll(() => readTrace().slice(before).find(entry => entry.argv.includes(prompt)),
             'no recorded ' + host + ' → ' + worker + ' subprocess');
           assert.strictEqual(launch.worker, worker);
-          assert.strictEqual(realpathSync(launch.cwd), realpathSync(cwd));
+          assert.strictEqual(realPath(launch.cwd), expectedCwd);
           assert.strictEqual(launch.argv.at(-1), prompt);
           assert.strictEqual(launch.argv[launch.argv.indexOf(worker === 'codex' ? '-m' : '--model') + 1], model);
           if (worker === 'codex') {
-            assert.strictEqual(realpathSync(launch.argv[launch.argv.indexOf('-C') + 1]), realpathSync(cwd));
+            assert.strictEqual(realPath(launch.argv[launch.argv.indexOf('-C') + 1]), expectedCwd);
           } else {
             assert.match(launch.argv[launch.argv.indexOf('--session-id') + 1], /^[a-f0-9-]{36}$/i);
           }
