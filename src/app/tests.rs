@@ -1553,7 +1553,38 @@ fn agy_is_an_explicit_headless_worker_not_a_gemini_alias() {
         parse(&["doctor", "--worker", "agy"]),
         Ok(Action::Doctor(DoctorTarget::Agy))
     ));
+    assert!(matches!(
+        parse(&["create", "--worker", "gemini", "--prompt", "原样任务"]),
+        Ok(Action::Rpc {
+            request: Request::Create { worker: WorkerKind::Gemini, prompt: Some(prompt), .. },
+            ..
+        }) if prompt == "原样任务"
+    ));
+    assert!(matches!(
+        parse(&["doctor", "--worker", "gemini"]),
+        Ok(Action::Doctor(DoctorTarget::Gemini))
+    ));
     for args in [
+        &["create", "--worker", "gemini"][..],
+        &[
+            "create",
+            "--worker",
+            "gemini",
+            "--prompt",
+            "test",
+            "--pi-policy",
+            "role.json",
+        ],
+        &[
+            "create",
+            "--worker",
+            "gemini",
+            "--prompt",
+            "test",
+            "--always-approve",
+        ],
+        &["terminal", "--worker", "gemini", "--prompt", "test"],
+        &["__hook", "--worker", "gemini"],
         &["create", "--worker", "agy"][..],
         &[
             "create",
@@ -1572,7 +1603,6 @@ fn agy_is_an_explicit_headless_worker_not_a_gemini_alias() {
             "test",
             "--always-approve",
         ],
-        &["create", "--worker", "gemini", "--prompt", "test"],
         &["terminal", "--worker", "agy", "--prompt", "test"],
         &["__hook", "--worker", "agy"],
     ] {
