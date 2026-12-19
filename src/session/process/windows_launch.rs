@@ -28,7 +28,7 @@ pub(in crate::session) fn build_windows_launcher_command(
     provider_session_id: &str,
     state_dir: Option<&Path>,
 ) -> Result<(CommandBuilder, WindowsLaunchGate, WindowsJob)> {
-    let mut worker_cmd = if config.worker == WorkerKind::Agy {
+    let mut worker_cmd = if config.worker.is_headless() {
         super::super::agy::wrap(config)?
     } else {
         let codex_no_daemon = config.worker == WorkerKind::Codex
@@ -69,7 +69,7 @@ pub(in crate::session) fn build_windows_launcher_command(
     launcher.env("COLORTERM", "truecolor");
     worker::strip_parent_host_env(&mut launcher);
     match config.worker {
-        WorkerKind::Agy => {}
+        WorkerKind::Agy | WorkerKind::Kimi => {}
         WorkerKind::Grok => {
             if let Some(state_dir) = state_dir {
                 launcher.env("GROK_HOME", state_dir.as_os_str());
