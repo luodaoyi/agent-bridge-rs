@@ -66,3 +66,13 @@ AGY 跑在现有 Runtime 创建的进程组或 Job Object 里；`close --session
 cargo test --locked worker::
 cargo test --locked session::
 ```
+
+## Kimi Code CLI 单次 Worker 候选（#117）
+
+仅已识别的 Codex 宿主可以 `create --worker kimi --prompt …`；无标记客户端、AGY、自派、PTY、第二轮输入、Pi 策略、自动批准、权限绕过及显式 `--effort` 均不支持。通过 `KIMI_BIN` 或 PATH 发现本机独立 `kimi`，Windows 仅执行原生二进制或可直接解包的 Node shim。 `doctor --worker kimi` 仅查看版本和 ACP stdio 帮助，不登录、不发模型请求。受支持候选是稳定 2.x 且不低于 2.10.1；原生初始化再次核对 ACP v1 与 `Kimi Code CLI` 标识。不回退到已归档的 Python CLI。官方当前 [`kimi -p` 文档](https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-command.html) 说明无交互模式自动允许常规文件和 Shell 操作；Bridge 不走 `-p`、旧版 `--print`、`--afk` 或 `--wire`。
+
+Bridge 启动独占 [`kimi acp` stdio 进程](https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-acp.html)，遵循 [2.10.1 发布实现](https://github.com/MoonshotAI/kimi-code/blob/a0315bcad0ffa29985da02296cf2f2f53a1a45b4/packages/acp-server/src/server.ts)。请求创建新会话，以真正 cwd 和 JSON 文本块传入多行 Unicode，只发送一个普通文本提示，拒绝以 `/` 开头的原生命令入口。不载入旧会话、不启动共享服务、不提供文件系统、终端或附加 MCP 能力。仅接受原生 `default`（手工审批）或 `plan`（只读规划）作为初始模式，不把 `auto`、`yolo` 或未知模式改写为其他模式后继续。既有原生目录、规则与账户配置不改；收到本轮权限请求保持等待并显示固定提示，不回复许可，可 `close --session` 取消同一进程树。手工模式不是沙箱，原生已有规则仍可能允许操作。
+
+不指定模型则沿用原生设置。显式模型 ID 必须在同一新会话的 ACP 模型列表中，并经 `session/set_config_option` 确认后才发提示。Bridge 启动回执此时只记 `launch.requested`，不能把早期启动登记当作本机已应用或模型实际生效证据。只捕获同一会话、本次请求返回前的 ACP `agent_message_chunk` 文本，忽略明确的进度通知；原生不总是为片段附带消息 ID，不能把这当成只含最终助手消息的证明；需要匹配请求的 `end_turn`、非空文本、原生会话关闭回执和子进程正常退出，才发布 `output --turn 1`（来源 `kimi_acp`）。RPC 错误、权限请求、拒绝、中断、截断或错误会话不发布结果；丢弃原始供应商诊断。
+
+默认离线测试使用临时 CLI 替身，不消耗额度。真实探针仅由操作者显式执行：`node scripts/kimi-worker-probe.mjs --run-live <绝对 Bridge 路径> <绝对 Kimi 路径> <系统临时目录下专用空目录的绝对路径> [模型]`。需要专用边界内的已配置原生认证；不可复制登录数据，也不可改写用户真实配置。实际验证时请核对随机文件内容、无越界修改、进程和同一 Bridge 会话正常关闭，再记录提交号、版本、平台及脱敏证据。未实测不标为通过。
