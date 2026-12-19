@@ -663,11 +663,20 @@ async function runAll() {
             };
           } catch {}
         }
+        const classifyText = text => {
+          const normalized = text.toLowerCase();
+          if (!normalized) return 'empty';
+          if (/pi model thinking suffix/.test(normalized)) return 'pi-suffix-conflict';
+          if (/effort|thinking|reasoning/.test(normalized)) return 'effort-related';
+          return 'other';
+        };
         return {
           status: result.status,
           signal: result.signal,
           error: result.error?.code ?? null,
           envelope,
+          stdout: { bytes: Buffer.byteLength(result.stdout), class: classifyText(result.stdout) },
+          stderr: { bytes: Buffer.byteLength(result.stderr), class: classifyText(result.stderr) },
         };
       };
       const deniedEffort = (caseLabel, worker, model, effort, allowHelp = false) => {
