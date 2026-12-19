@@ -156,7 +156,7 @@ try {
   const audit = await step('audit');
   assert.equal(audit.snapshotId, implementation.snapshotId);
   assert.equal(audit.pendingItems.length, 1);
-  const { reportId, itemId } = audit.pendingItems[0];
+  const { reportId, id: itemId } = audit.pendingItems[0];
   assert.equal(itemId, 'fixture-concern');
   await step('decide', { reportId, itemId, finding: {
     title: 'Normal input might be rejected', caseId: 'valid', requirementId: 'AC-1',
