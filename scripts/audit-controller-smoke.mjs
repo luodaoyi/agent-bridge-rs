@@ -20,7 +20,8 @@ mkdirSync(runtimeDir, { mode: 0o700 });
 const env = { ...process.env, XDG_RUNTIME_DIR: runtimeDir, USERNAME: 'bridge-smoke-' + randomUUID(), USERDOMAIN: 'bridge-test', AGENT_BRIDGE_WEB_ADDR: '127.0.0.1:0', PI_CODING_AGENT_SESSION_DIR: sessionDir };
 function call(args) {
   const child = spawnSync(binary, args, { env, encoding: 'utf8', windowsHide: true, timeout: 15000 });
-  return JSON.parse(child.stdout);
+  if (child.error) throw child.error;
+  return JSON.parse(child.stdout || 'null');
 }
 const pause = ms => new Promise(done => setTimeout(done, ms));
 const server = spawn(binary, ['__server'], { env, windowsHide: true, stdio: 'ignore' });
@@ -74,9 +75,28 @@ try {
   evidence.status = 'passed';
 } catch (error) { evidence.status = 'failed'; evidence.error = error.stack; process.exitCode = 1; }
 finally {
-  if (controller) await controller.closeOwnedSession('live-readonly-001');
-  if (owned) call(['server', 'stop']); else if (server.exitCode === null) server.kill();
-  server.unref();
+  try {
+    if (controller) await controller.closeOwnedSession('live-readonly-001');
+  } catch (error) {
+    evidence.status = 'failed';
+    evidence.cleanupError = error.stack;
+    process.exitCode = 1;
+  } finally {
+    try {
+      if (owned) {
+        const response = call(['server', 'stop']);
+        assert.ok(response?.ok && response.result?.value?.accepted === true,
+          'Smoke Runtime did not accept stop');
+      }
+    } catch (error) {
+      evidence.status = 'failed';
+      evidence.serverStopError = error.stack;
+      process.exitCode = 1;
+    } finally {
+      if (server.exitCode === null && (!owned || evidence.serverStopError)) server.kill();
+      server.unref();
+    }
+  }
   evidence.finishedAt = new Date().toISOString();
   writeFileSync(join(directory, 'result.json'), JSON.stringify(evidence, null, 2));
   console.log(JSON.stringify({ status: evidence.status, error: evidence.error, evidence: directory }));

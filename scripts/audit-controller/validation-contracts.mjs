@@ -91,8 +91,8 @@ function normalizeCase(input, index) {
   }
   const normalizedExpect = { exitCode: 0 };
   if (expected.exitCode !== undefined) {
-    if (!Number.isInteger(expected.exitCode) || expected.exitCode < 0 || expected.exitCode > 255) {
-      throw new Error(`Case ${input.id} expect.exitCode must be an integer 0..255`);
+    if (!Number.isInteger(expected.exitCode) || expected.exitCode < 0 || expected.exitCode > 128) {
+      throw new Error(`Case ${input.id} expect.exitCode must be an integer 0..128; higher statuses cannot distinguish signal termination`);
     }
     normalizedExpect.exitCode = expected.exitCode;
   }
@@ -107,7 +107,7 @@ function normalizeCase(input, index) {
     if (!expected.files || typeof expected.files !== 'object' || Array.isArray(expected.files)) {
       throw new Error(`Case ${input.id} expect.files must be an object`);
     }
-    const files = {};
+    const files = Object.create(null);
     for (const [relPath, content] of Object.entries(expected.files)) {
       const normalized = normalizeRelPath(relPath);
       if (normalized === '.' || normalized === '.git' || normalized.startsWith('.git/')) {

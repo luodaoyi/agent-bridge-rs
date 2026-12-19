@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import {
   adoptedResult,
   callEnvelope,
@@ -28,6 +28,8 @@ import {
   validateReadyAck,
 } from './bridge-protocol.mjs';
 import { createSessionOps } from './bridge-session.mjs';
+
+import { createDriverOps, validatePolicyDirectory } from './bridge-driver.mjs';
 
 const REQUEST_ID_RE = /^[A-Za-z0-9._:-]{1,80}$/;
 const DEFAULT_LIMITS = {
@@ -118,7 +120,6 @@ export function createBridgeController({
         result: bad('configuration_error', 'invalid_scope', { detail: sanitizeError(error) }),
       };
     }
-    const owner = `${OWNER_PREFIX}${requestId}`;
     try {
       const init = await persistence.update((state) => {
         const existing = state.requests[requestId];
@@ -137,11 +138,13 @@ export function createBridgeController({
             ? { kind: 'conflict' }
             : { kind: 'existing', record: structuredClone(existing) };
         }
+        const policyDirectory = resolve(policyDirOption);
+        validatePolicyDirectory(cwd, policyDirectory);
         const safeId = requestId.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 32);
         let policyPath;
         do {
           policyPath = join(
-            resolve(policyDirOption),
+            policyDirectory,
             `policy-${safeId}-${randomBytes(9).toString('hex')}.json`
           );
         } while (
@@ -158,7 +161,7 @@ export function createBridgeController({
           reasoning: roleInfo.reasoning,
           prompt,
           cwd,
-          owner,
+          owner: `${OWNER_PREFIX}${basename(policyPath)}`,
           turn,
           policyPath,
           policySpec,
@@ -192,21 +195,33 @@ export function createBridgeController({
       }
       return { ok: true, record: init.record };
     } catch (error) {
+      if (error.code === 'policy_inside_replica') {
+        return { ok: false, result: bad('configuration_error', error.code) };
+      }
       return { ok: false, result: stateError(error) };
     }
   }
 
   async function terminalFailure(record, result, { close = limits.closeOnFinish } = {}) {
-    const latest =
-      (await updateState((state) => {
-        const rec = state.requests[record.requestId];
-        if (rec && !rec.adopted) {
-          rec.phase = 'failed';
-          rec.lastOutcome = result;
-          rec.updatedAt = now();
-        }
-        return rec ? structuredClone(rec) : null;
-      })) || record;
+    const { claimed, latest } = await updateState((state) => {
+      const rec = state.requests[record.requestId];
+      const claimed = Boolean(rec && !rec.adopted && rec.phase !== 'failed' &&
+        rec.phase === record.phase && rec.sessionId === record.sessionId &&
+        rec.createAttempts === record.createAttempts);
+      if (claimed) {
+        rec.phase = 'failed';
+        rec.lastOutcome = result;
+        rec.updatedAt = now();
+      }
+      return { claimed, latest: structuredClone(rec ?? record) };
+    });
+    if (!claimed) {
+      if (latest.adopted) return adoptedResult(latest, { reused: true, adopted: false });
+      if (latest.phase === 'failed' && latest.lastOutcome) return cachedFailure(latest);
+      return failure('incomplete', 'communication_error', 'request_progressed', {
+        requestId: record.requestId, role: record.role, snapshotId: record.snapshotId,
+      });
+    }
     let closeInfo = {};
     if (close && latest.sessionId) {
       closeInfo = await sessionOps.closeOwnedSessionRecord(latest);
@@ -244,11 +259,8 @@ export function createBridgeController({
     };
   }
 
-  async function executeRequest(params = {}) {
+  async function driveRequest(params, record) {
     const { requestId, role, snapshotId, keepSession = false } = params;
-    const prepared = await prepareRequest(params);
-    if (!prepared.ok) return prepared.result;
-    let record = prepared.record;
     if (record.adopted) return adoptedResult(record, { reused: true, adopted: false });
     if (record.phase === 'failed' && record.lastOutcome) {
       return cachedFailure(record);
@@ -305,7 +317,10 @@ export function createBridgeController({
 
         if (record.phase === 'prepared') {
           try {
-            await sessionOps.ensurePolicyFile(record);
+            await updateState((state) => {
+              const current = state.requests[requestId];
+              if (current.phase === record.phase) sessionOps.ensurePolicyFile(current);
+            });
           } catch (error) {
             return terminalFailure(
               record,
@@ -329,47 +344,44 @@ export function createBridgeController({
         }
 
         if (record.phase === 'creating') {
-          try {
-            await sessionOps.ensurePolicyFile(record);
-          } catch (error) {
-            return terminalFailure(
-              record,
-              failure('configuration_error', 'configuration', error.code || 'policy_setup_failed', {
-                detail: sanitizeError(error),
-                dispatched: false,
-              }),
-              { close: false }
-            );
-          }
+          const unknownCreate = (detail) => failure(
+            'incomplete', 'communication_error', 'create_outcome_unknown',
+            { requestId, role, snapshotId, ...(detail ? { detail } : {}) }
+          );
+          const matches = (session) =>
+            session && typeof session.session === 'string' &&
+            session.owner === record.owner && session.cwd === record.cwd &&
+            session.worker === 'pi' && session.model === record.model;
+          if (!runtime.instanceId) return unknownCreate();
           if (record.createAttempts > 0) {
-            let sessionId = null;
+            if (!record.createInstance ||
+                record.owner !== `${OWNER_PREFIX}${basename(record.policyPath)}`) {
+              return unknownCreate();
+            }
             try {
-              sessionId = await sessionOps.findOwnedSession(record);
+              const listing = await call(['list']);
+              const sessions = listing.ok && listing.result.type === 'sessions'
+                ? listing.result.value?.sessions : null;
+              const owned = Array.isArray(sessions)
+                ? sessions.filter((session) => session?.owner === record.owner) : [];
+              if (owned.length !== 1 || !matches(owned[0])) return unknownCreate();
+              record = await sessionOps.bindSession(record, owned[0].session);
             } catch (error) {
-              if (error instanceof BridgeProtocolError) {
-                return terminalFailure(
-                  record,
-                  failure('incomplete', 'communication_error', error.code, {
-                    detail: sanitizeError(error),
-                  }),
-                  { close: false }
-                );
-              }
-              const failed = await sessionOps.recover(record, 'create_reconcile_error', error);
-              if (failed) return terminalFailure(record, failed);
-              continue;
+              if (!(error instanceof TransportError)) throw error;
+              return unknownCreate(sanitizeError(error));
             }
-            if (sessionId) {
-              record = await sessionOps.bindSession(record, sessionId);
-              continue;
-            }
+            continue;
           }
-          record = await updateState((state) => {
+          const createClaim = await updateState((state) => {
             const rec = state.requests[requestId];
-            rec.createAttempts += 1;
+            if (rec.phase !== 'creating' || rec.createAttempts !== 0) return null;
+            rec.createInstance = runtime.instanceId;
+            rec.createAttempts = 1;
             rec.updatedAt = now();
             return structuredClone(rec);
           });
+          if (!createClaim) continue;
+          record = createClaim;
           let createEnv;
           try {
             createEnv = await call([
@@ -386,9 +398,8 @@ export function createBridgeController({
               record.policyPath,
             ]);
           } catch (error) {
-            const failed = await sessionOps.recover(record, 'create_transport_error', error);
-            if (failed) return terminalFailure(record, failed);
-            continue;
+            // A later resume may find the original session, but must not launch again.
+            return unknownCreate(sanitizeError(error));
           }
           if (!createEnv.ok) {
             return terminalFailure(
@@ -399,16 +410,8 @@ export function createBridgeController({
             );
           }
           const created = createEnv.result.type === 'session' ? createEnv.result.value : null;
-          if (
-            !created ||
-            typeof created.session !== 'string' ||
-            created.worker !== 'pi' ||
-            created.model !== record.model
-          ) {
-            return terminalFailure(
-              record,
-              failure('dispatch_error', 'runtime_error', 'invalid_create_response')
-            );
+          if (!matches(created)) {
+            return unknownCreate({ code: 'invalid_create_response' });
           }
           record = await sessionOps.bindSession(record, created.session);
           continue;
@@ -416,7 +419,10 @@ export function createBridgeController({
 
         if (record.phase === 'awaiting_ready') {
           try {
-            await sessionOps.ensurePolicyFile(record);
+            await updateState((state) => {
+              const current = state.requests[requestId];
+              if (current.phase === record.phase) sessionOps.ensurePolicyFile(current);
+            });
             record = await sessionOps.waitForReady(record);
           } catch (error) {
             return terminalFailure(
@@ -459,6 +465,7 @@ export function createBridgeController({
           }
           await updateState((state) => {
             const rec = state.requests[requestId];
+            if (rec.phase !== 'sending' || rec.sessionId !== record.sessionId) return;
             rec.phase = 'sent';
             rec.sentAt = now();
             rec.updatedAt = now();
@@ -471,6 +478,7 @@ export function createBridgeController({
           // reconnect the same request and never resend the prompt.
           await updateState((state) => {
             const rec = state.requests[requestId];
+            if (!['sending', 'sent'].includes(rec.phase) || rec.sessionId !== record.sessionId) return;
             rec.phase = 'waiting';
             rec.waitBudget = {
               startedAtMs: now(),
@@ -536,20 +544,9 @@ export function createBridgeController({
     }
   }
 
-  async function closeOwnedSession(requestId) {
-    if (typeof requestId !== 'string' || !REQUEST_ID_RE.test(requestId)) {
-      return { ok: false, closed: false, reason: 'invalid_request_id' };
-    }
-    let state;
-    try {
-      state = await persistence.read();
-    } catch (error) {
-      return { ok: false, closed: false, reason: error.code || 'state_error' };
-    }
-    const record = state.requests[requestId];
-    if (!record) return { ok: true, closed: false, reason: 'request_not_found' };
-    return { ok: true, ...(await sessionOps.closeOwnedSessionRecord(record)) };
-  }
+  const { executeRequest, closeOwnedSession } = createDriverOps({
+    prepareRequest, driveRequest, readState, stateError, sessionOps, requestIdPattern: REQUEST_ID_RE,
+  });
 
   return {
     limits,
