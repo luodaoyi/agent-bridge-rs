@@ -277,6 +277,9 @@ impl SessionHost {
         let cwd = canonical_directory(Path::new(cwd))?;
         ensure_allowed_root(&cwd)?;
         validate_prompt(prompt.as_deref())?;
+        if worker == WorkerKind::OpenCode {
+            worker::opencode::validate_selection(model.as_deref(), effort.is_some())?;
+        }
         validate_model(model.as_deref())?;
         worker::validate_headless_create(worker, prompt.as_deref(), always_approve)?;
         if pi_policy.is_some() && worker != WorkerKind::Pi {

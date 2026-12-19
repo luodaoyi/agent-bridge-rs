@@ -51,6 +51,7 @@ enum DoctorTarget {
     Codex,
     Pi,
     Agy,
+    OpenCode,
     CursorAgent,
 }
 
@@ -64,9 +65,10 @@ impl std::str::FromStr for DoctorTarget {
             "codex" => Ok(Self::Codex),
             "pi" => Ok(Self::Pi),
             "agy" => Ok(Self::Agy),
+            "opencode" => Ok(Self::OpenCode),
             "cursor-agent" => Ok(Self::CursorAgent),
             other => bail!(
-                "unsupported doctor worker target: {other}; expected 'all', 'grok', 'codex', 'pi', 'agy', or 'cursor-agent'"
+                "unsupported doctor worker target: {other}; expected 'all', 'grok', 'codex', 'pi', 'agy', 'opencode', or 'cursor-agent'"
             ),
         }
     }
@@ -417,15 +419,17 @@ fn doctor(target: DoctorTarget) -> Result<i32> {
             (probe_worker(WorkerKind::Pi)?, None)
         }
         DoctorTarget::Agy => (probe_worker(WorkerKind::Agy)?, None),
+        DoctorTarget::OpenCode => (probe_worker(WorkerKind::OpenCode)?, None),
         DoctorTarget::CursorAgent => (probe_worker(WorkerKind::CursorAgent)?, None),
         DoctorTarget::All => {
             let grok_ok = probe_worker(WorkerKind::Grok)?;
             let codex_ok = probe_worker(WorkerKind::Codex)?;
             let pi_ok = probe_worker(WorkerKind::Pi)?;
             let agy_ok = probe_worker(WorkerKind::Agy)?;
+            let opencode_ok = probe_worker(WorkerKind::OpenCode)?;
             let cursor_agent_ok = probe_worker(WorkerKind::CursorAgent)?;
             (
-                grok_ok || codex_ok || pi_ok || agy_ok || cursor_agent_ok,
+                grok_ok || codex_ok || pi_ok || agy_ok || opencode_ok || cursor_agent_ok,
                 Some(HooksTarget::All),
             )
         }

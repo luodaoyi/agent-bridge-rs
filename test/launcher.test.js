@@ -311,6 +311,7 @@ async function runAll() {
     const permissionStage = join(home, 'permission-stage');
     const versionOverride = join(home, 'fixture-version');
     const agyHelpVariant = join(home, 'agy-help-variant');
+    const openCodeHelp = join(home, 'opencode-help');
     const cursorModel = 'fixture-cursor-model';
     const cursorBlocked = 'Cursor fixture waits for permission';
     const cursorBin = 'CURSOR_AGENT_BIN';
@@ -339,8 +340,19 @@ async function runAll() {
           '.some(key => Object.hasOwn(process.env, key)) }) + "\\n");',
         'if (argv.includes("--version")) { const file = ' + JSON.stringify(versionOverride) +
           '; console.log(require("node:fs").existsSync(file) ? require("node:fs").readFileSync(file, "utf8") : ' +
-          JSON.stringify(worker === 'cursor-agent' ? '2026.10.22-27dcf5f' : '1.10.0') + '); process.exit(0); }',
+          JSON.stringify(worker === 'opencode' ? '2.0.22' : worker === 'cursor-agent' ? '2026.10.22-27dcf5f' : '1.10.0') + '); process.exit(0); }',
         "if (argv.includes('--help')) {",
+        '  if (' + JSON.stringify(worker) + ' === "opencode") {',
+        '    if (argv[0] !== "run") process.exit(2);',
+        '    const path = ' + JSON.stringify(openCodeHelp) + ', fs = require("node:fs");',
+        '    const variant = fs.existsSync(path) ? fs.readFileSync(path, "utf8") : "";',
+        '    console.log("  -m, --model  provider/model [string]");',
+        '    if (variant !== "no-standalone") console.log("  --standalone  run with a private server [boolean]");',
+        '    console.log("  --format  output format");',
+        '    console.log(variant === "no-json" ? "      [choices: default]" : "      [choices: default, json]");',
+        '    console.log("  --unrelated [choices: default, json]");',
+        '    process.exit(0);',
+        '  }',
         '  console.log("  --model <MODEL>");',
         '  if (' + JSON.stringify(worker) + ' === "cursor-agent") {',
         '    console.log("  -p, --print                    Print response");',
@@ -390,6 +402,26 @@ async function runAll() {
         '    console.error(JSON.stringify({ conversation_id: "diagnostic", status: "SUCCESS", response: "stderr only" }));',
         '    console.log(JSON.stringify({ conversation_id: "fixture-cid", status: prompt === "fail AGY fixture" ? "ERROR" : "SUCCESS", response: input }));',
         '  }',
+        '} else if (' + JSON.stringify(worker) + ' === "opencode") {',
+        '  const prompt = argv[argv.indexOf("--") + 1];',
+        '  const model = argv[argv.indexOf("--model") + 1];',
+        '  const sessionID = "ses_fixture_" + process.pid;',
+        '  const emit = (type, part) => console.log(JSON.stringify({ type, timestamp: 1, sessionID, part }));',
+        '  if (model === "unknown/fixture-model") {',
+        '    console.log(JSON.stringify({ type: "error", timestamp: 1, sessionID, error: { name: "ProviderModelNotFoundError" } }));',
+        '  } else if (prompt === "hold OpenCode fixture") {',
+        '    emit("step_start", { type: "step-start", sessionID });',
+        '    setTimeout(() => {}, 20000);',
+        '  } else {',
+        '    const text = require("node:fs").readFileSync("opencode-sample.txt", "utf8");',
+        '    console.error(JSON.stringify({ type: "text", sessionID, part: { type: "text", sessionID, text: "stderr only" } }));',
+        '    emit("step_start", { type: "step-start", sessionID });',
+        '    const finish = () => emit("step_finish", { type: "step-finish", sessionID, messageID: "msg_final", reason: "stop" });',
+        '    const reconciled = prompt.startsWith("Reconcile OpenCode late text");',
+        '    if (reconciled) finish();',
+        '    emit("text", { type: "text", sessionID: prompt === "mixed OpenCode session" ? "ses_other" : sessionID, messageID: "msg_final", id: "prt_final", text });',
+        '    if (!reconciled && prompt !== "incomplete OpenCode result") finish();',
+        '  }',
         '} else if (' + JSON.stringify(worker) + ' === "cursor-agent") {',
         '  const prompt = argv.at(-1);',
         '  const result = require("node:fs").readFileSync("cursor-sample.txt", "utf8");',
@@ -416,7 +448,7 @@ async function runAll() {
       { mode: 0o700 });
       return stub;
     };
-    for (const worker of ['codex', 'grok', 'pi', 'agy']) isoEnv[worker.toUpperCase() + '_BIN'] = makeStub(worker);
+    for (const worker of ['codex', 'grok', 'pi', 'agy', 'opencode']) isoEnv[worker.toUpperCase() + '_BIN'] = makeStub(worker);
     isoEnv.GEMINI_BIN = makeStub('gemini');
     isoEnv[cursorBin] = makeStub('cursor-agent');
     const cursorEditor = makeStub('cursor');
@@ -531,8 +563,10 @@ async function runAll() {
         });
         assert.strictEqual(result.error, undefined, String(result.error));
         const probes = readTrace().slice(first);
-        assert.ok(probes.every(entry => entry.argv.length === 1 && !entry.inheritedHost &&
-          ['--version', '--help'].includes(entry.argv[0])));
+        assert.ok(probes.every(entry => entry.worker === worker && !entry.inheritedHost &&
+          (worker === 'opencode'
+            ? ['--version', 'run --help'].includes(entry.argv.join(' '))
+            : entry.argv.length === 1 && ['--version', '--help'].includes(entry.argv[0]))));
         if (!override) assert.equal(probes[0]?.argv[0], '--version');
         return result.stdout.split('\n').filter(line => line.trim().startsWith('{'))
           .map(line => JSON.parse(line)).find(entry => entry.worker_capabilities)
@@ -716,6 +750,125 @@ async function runAll() {
         assert.strictEqual(readTrace().length, before);
       }
 
+      const openCodeModel = 'fixture/fixture-model';
+      const openCodeDoctor = discover(undefined, 'opencode');
+      assert.equal(openCodeDoctor.availability, 'available');
+      assert.equal(openCodeDoctor.headless, 'available');
+      assert.equal(openCodeDoctor.effort, 'unsupported');
+      const beforeMissingOpenCode = readTrace().length;
+      assert.equal(discover(join(home, 'missing-opencode'), 'opencode').availability, 'not_installed');
+      assert.equal(readTrace().length, beforeMissingOpenCode, 'missing OpenCode cannot probe an unrelated Worker');
+      const openCodePrompt = 'OpenCode & literal 中文\nsecond line';
+      const startOpenCode = (prompt, model = openCodeModel, work = cwd) => success([
+        'create', '--worker', 'opencode', '--cwd', work, ...(model ? ['--model', model] : []), '--prompt', prompt,
+      ], 'codex').session;
+      const waitOpenCode = session => success(['wait', '--session', session, '--for', 'exit',
+        '--timeout-ms', '5000'], 'codex');
+      const closeOpenCode = session => success(['close', '--session', session], 'codex').accepted;
+      const openCodeOutput = session => ['output', '--session', session, '--turn', '1'];
+      const assertNoOpenCodeOutput = session => {
+        const reply = bridge(openCodeOutput(session), 'codex');
+        assert.notStrictEqual(reply.status, 0);
+        assert.strictEqual(JSON.parse(reply.stdout).ok, false);
+      };
+      const rooms = [cwd, join(home, 'second OpenCode project')];
+      mkdirSync(rooms[1]);
+      const samples = rooms.map((work, i) => {
+        const value = 'OpenCode 临时内容 ' + i + ':' + require('node:crypto').randomUUID();
+        writeFileSync(join(work, 'opencode-sample.txt'), value);
+        return value;
+      });
+      const openCodeSessions = [];
+      try {
+        for (const [i, work] of rooms.entries()) {
+          const prompt = i === 0 ? openCodePrompt : 'Reconcile OpenCode late text ' + openCodePrompt;
+          const before = readTrace().length;
+          const session = startOpenCode(prompt, i === 0 ? openCodeModel : null, work);
+          openCodeSessions.push(session);
+          const proc = await poll(() => readTrace().slice(before).find(entry => entry.argv.at(-1) === prompt),
+            'OpenCode fixture did not receive the literal prompt');
+          assert.equal(proc.worker, 'opencode');
+          assert.equal(realPath(proc.cwd), realPath(work));
+          assert.strictEqual(proc.inheritedHost, false);
+          assert.deepStrictEqual(proc.argv, ['run', '--standalone', '--format', 'json',
+            ...(i === 0 ? ['--model', openCodeModel] : []), '--', prompt]);
+        }
+        assert.notStrictEqual(openCodeSessions[0], openCodeSessions[1]);
+        for (const [i, session] of openCodeSessions.entries()) {
+          const state = waitOpenCode(session);
+          assert(state.satisfied && !state.timed_out && state.exit_code === 0);
+          const report = success(openCodeOutput(session), 'codex');
+          assert.equal(report.session, session);
+          assert.equal(report.source, 'opencode_headless_jsonl');
+          assert.equal(report.text, samples[i]);
+          assert.equal(report.eof, true);
+          assert.equal(readFileSync(join(rooms[i], 'opencode-sample.txt'), 'utf8'), samples[i]);
+          const { launch } = success(['show', '--session', session], 'codex');
+          assert.equal(launch.requested.model ?? null, i === 0 ? openCodeModel : null);
+          assert.equal(launch.applied.model ?? null, i === 0 ? openCodeModel : null);
+          assert.equal(launch.effective.model ?? null, null);
+        }
+      } finally {
+        for (const session of openCodeSessions) assert.strictEqual(closeOpenCode(session), true);
+      }
+      for (const [prompt, model] of [
+        ['unknown OpenCode provider', 'unknown/fixture-model'],
+        ['mixed OpenCode session', openCodeModel],
+        ['incomplete OpenCode result', openCodeModel],
+      ]) {
+        const before = readTrace().length;
+        const session = startOpenCode(prompt, model);
+        try {
+          const state = waitOpenCode(session);
+          assert(state.satisfied && !state.timed_out && Number.isInteger(state.exit_code) && state.exit_code !== 0);
+          assert.equal(state.outcome, 'process_failed');
+          assertNoOpenCodeOutput(session);
+          assert.deepStrictEqual(readTrace().slice(before)
+            .filter(entry => entry.argv.at(-1) === prompt).map(entry => entry.worker), ['opencode']);
+        } finally {
+          assert.strictEqual(closeOpenCode(session), true);
+        }
+      }
+      const heldOpenCode = startOpenCode('hold OpenCode fixture');
+      let openCodeClosed = false;
+      try {
+        const proc = await poll(() => readTrace().find(entry => entry.argv.at(-1) === 'hold OpenCode fixture'),
+          'OpenCode cancel fixture did not start');
+        assertNoOpenCodeOutput(heldOpenCode);
+        assert.strictEqual(closeOpenCode(heldOpenCode), true);
+        openCodeClosed = true;
+        assert(!success(['list'], 'codex').sessions.some(entry => entry.session === heldOpenCode));
+        await poll(() => {
+          try { process.kill(proc.pid, 0); return false; }
+          catch (error) { if (error.code === 'ESRCH') return true; throw error; }
+        }, 'OpenCode child remained after closing its owning session');
+      } finally {
+        if (!openCodeClosed) assert.strictEqual(closeOpenCode(heldOpenCode), true);
+      }
+      const openCodeArgs = ['create', '--worker', 'opencode', '--cwd', cwd, '--prompt', 'do not start OpenCode'];
+      const beforeDeniedOpenCode = readTrace().length;
+      for (const host of ['agy', 'manual']) {
+        assert.notStrictEqual(bridge(openCodeArgs, host).status, 0);
+      }
+      for (const extra of [
+        ['--always-approve'], ['--pi-policy', join(home, 'no-policy')], ['--model', openCodeModel + '#variant'],
+      ]) assert.notStrictEqual(bridge([...openCodeArgs, ...extra], 'codex').status, 0);
+      assert.notStrictEqual(bridge(['terminal', '--worker', 'opencode', '--cwd', cwd], 'codex').status, 0);
+      assert.equal(readTrace().length, beforeDeniedOpenCode, 'unsupported host or option must not probe or start OpenCode');
+      for (const variant of ['no-json', 'no-standalone', 'effort']) {
+        const extra = variant === 'effort' ? ['--effort', 'low'] : [];
+        if (!extra.length) writeFileSync(openCodeHelp, variant);
+        try {
+          const before = readTrace().length;
+          const denied = bridge([...openCodeArgs, ...extra], 'codex');
+          assert.notStrictEqual(denied.status, 0);
+          assert.match(denied.stdout + denied.stderr, extra.length ? /effort/i : /headless|json|standalone/i);
+          assert.deepStrictEqual(readTrace().slice(before).map(entry => [entry.worker, entry.argv]),
+            extra.length ? [] : [['opencode', ['--version']], ['opencode', ['run', '--help']]]);
+        } finally {
+          if (!extra.length) rmSync(openCodeHelp);
+        }
+      }
       const cursorCaps = discover(undefined, 'cursor-agent');
       assert.equal(cursorCaps.availability, 'available');
       assert.equal(cursorCaps.version, '2026.10.22-27dcf5f');
@@ -1158,7 +1311,7 @@ setTimeout(() => {
   }
 });
 
-  for (const worker of ['agy', 'cursor-agent']) await test(worker + ' native probe requires explicit opt-in and a dedicated temporary directory', () => {
+  for (const worker of ['agy', 'opencode', 'cursor-agent']) await test(worker + ' native probe requires explicit opt-in and a dedicated temporary directory', () => {
     const probe = join(root, 'scripts', worker + '-worker-probe.mjs');
     const call = (args) => spawnSync(process.execPath, [probe, ...args], {
       encoding: 'utf8', windowsHide: true,

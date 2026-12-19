@@ -42,15 +42,17 @@ pub(super) fn wrap(config: &super::LaunchConfig) -> Result<CommandBuilder> {
     command.cwd(config.cwd.as_os_str());
     command.arg(match config.worker {
         WorkerKind::Agy => "__agy-headless",
+        WorkerKind::OpenCode => "__opencode-headless",
         WorkerKind::CursorAgent => "__cursor-agent-headless",
         _ => bail!("worker does not use the headless launch path"),
     });
     command.arg(dir.as_os_str());
     command.arg(&config.bin);
-    command.args(if config.worker == WorkerKind::CursorAgent {
-        crate::worker::cursor_agent::launch_args(prompt, launch)
-    } else {
-        crate::worker::agy_launch_args(prompt, launch)
+    command.args(match config.worker {
+        WorkerKind::OpenCode => crate::worker::opencode::launch_args(prompt, launch),
+        WorkerKind::CursorAgent => crate::worker::cursor_agent::launch_args(prompt, launch),
+        WorkerKind::Agy => crate::worker::agy_launch_args(prompt, launch),
+        _ => bail!("worker does not use the headless launch path"),
     });
     crate::worker::strip_parent_host_env(&mut command);
     Ok(command)
@@ -59,16 +61,17 @@ pub(super) fn wrap(config: &super::LaunchConfig) -> Result<CommandBuilder> {
 pub(crate) fn run(worker: WorkerKind, mut args: impl Iterator<Item = OsString>) -> Result<()> {
     let dir = args.next().context("missing AGY result directory")?;
     let program = args.next().context("missing AGY executable")?;
-    let mut command = if worker == WorkerKind::CursorAgent {
-        crate::worker::cursor_agent::build_command(program.as_os_str())?
-    } else {
-        crate::worker::build_probe_command(program.as_os_str())
+    let mut command = match worker {
+        WorkerKind::OpenCode => crate::worker::opencode::build_command(program.as_os_str())?,
+        WorkerKind::CursorAgent => crate::worker::cursor_agent::build_command(program.as_os_str())?,
+        WorkerKind::Agy => crate::worker::build_probe_command(program.as_os_str()),
+        _ => bail!("worker does not use the headless launch path"),
     };
     command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(if worker == WorkerKind::CursorAgent {
+        .stderr(if worker != WorkerKind::Agy {
             // Native diagnostic payloads may include provider URLs or details.
             // Only sanitized wrapper errors are exposed through the Bridge.
             Stdio::null()
@@ -99,6 +102,7 @@ pub(crate) fn run(worker: WorkerKind, mut args: impl Iterator<Item = OsString>) 
     }
     let response = match worker {
         WorkerKind::Agy => parse_reply(&stdout)?.response,
+        WorkerKind::OpenCode => super::opencode::parse_reply(&stdout)?,
         WorkerKind::CursorAgent => super::cursor_agent::parse_reply(&stdout)?,
         _ => bail!("worker does not use the headless launch path"),
     };

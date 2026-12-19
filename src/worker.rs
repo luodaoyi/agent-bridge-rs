@@ -3,6 +3,7 @@ mod agy;
 mod command;
 pub(crate) mod cursor_agent;
 mod launch_options;
+pub(crate) mod opencode;
 mod state;
 
 pub(crate) use activity::*;
@@ -22,7 +23,7 @@ pub(crate) fn validate_host_worker(
     }
     if client_kind == Some(ClientKind::Codex) && worker == WorkerKind::Codex {
         anyhow::bail!(
-            "Codex hosts can use Grok, Pi, AGY, or Cursor Agent workers, not a Codex worker"
+            "Codex hosts can use Grok, Pi, AGY, OpenCode, or Cursor Agent workers, not a Codex worker"
         );
     }
     Ok(())
@@ -36,12 +37,17 @@ pub(crate) fn validate_headless_create(
     if worker == WorkerKind::Agy {
         return validate_agy_create(prompt, always_approve);
     }
-    if worker == WorkerKind::CursorAgent {
+    if matches!(worker, WorkerKind::OpenCode | WorkerKind::CursorAgent) {
+        let name = if worker == WorkerKind::OpenCode {
+            "OpenCode"
+        } else {
+            "Cursor Agent"
+        };
         if always_approve {
-            anyhow::bail!("--always-approve is not supported for the Cursor Agent worker");
+            anyhow::bail!("--always-approve is not supported for the {name} worker");
         }
         if prompt.is_none_or(|value| value.trim().is_empty()) {
-            anyhow::bail!("Cursor Agent worker requires a non-empty --prompt");
+            anyhow::bail!("{name} worker requires a non-empty --prompt");
         }
     }
     Ok(())
