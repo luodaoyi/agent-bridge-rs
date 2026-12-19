@@ -7,6 +7,7 @@ import {
   exportDeliverableDiff,
   inspectGitRepo,
   normalizeScopeList,
+  scopesOverlap,
 } from './git-baseline.mjs';
 import {
   acquireLock,
@@ -83,17 +84,6 @@ function computeIdentityKey({ canonicalRoot, goal, scope }) {
     writePaths: scope.writePaths,
   });
   return createHash('sha256').update(payload).digest('hex');
-}
-
-function scopePrefix(pattern) {
-  // A literal path covers itself and its descendants, not similarly named siblings.
-  const wildcard = pattern.search(/[*?]/);
-  return pattern === '.' ? '' : wildcard < 0 ? `${pattern}/` : pattern.slice(0, wildcard);
-}
-
-function scopesOverlap(a, b) {
-  const [left, right] = [a, b].map(s => [...s.readPaths, ...s.writePaths].map(scopePrefix));
-  return left.some(x => right.some(y => x.startsWith(y) || y.startsWith(x)));
 }
 
 function applyTitle(task, title) {
