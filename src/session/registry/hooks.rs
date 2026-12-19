@@ -32,7 +32,7 @@ impl SessionHost {
         event: HookEvent,
     ) -> Result<bool> {
         let event_kind = event.kind;
-        if worker == WorkerKind::Agy {
+        if worker.is_headless() {
             self.hook_diagnostics.record_unmatched(worker, event_kind);
             return Ok(false);
         }

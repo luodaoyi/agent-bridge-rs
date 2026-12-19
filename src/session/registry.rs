@@ -278,9 +278,7 @@ impl SessionHost {
         ensure_allowed_root(&cwd)?;
         validate_prompt(prompt.as_deref())?;
         validate_model(model.as_deref())?;
-        if worker == WorkerKind::Agy {
-            worker::validate_agy_create(prompt.as_deref(), always_approve)?;
-        }
+        worker::validate_headless_create(worker, prompt.as_deref(), always_approve)?;
         if pi_policy.is_some() && worker != WorkerKind::Pi {
             bail!("pi_policy requires a Pi worker");
         }
@@ -332,7 +330,7 @@ impl SessionHost {
         let pi_policy = pi_policy_path
             .map(|path| PiPolicy::load(&path, &cwd, &provider_session_id))
             .transpose()?;
-        let pi_turns_dir = if matches!(worker, WorkerKind::Pi | WorkerKind::Agy) {
+        let pi_turns_dir = if worker == WorkerKind::Pi || worker.is_headless() {
             Some(turns::create_session_turns_dir(&provider_session_id)?)
         } else {
             None

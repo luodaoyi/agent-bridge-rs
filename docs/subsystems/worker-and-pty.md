@@ -66,3 +66,13 @@ AGY 跑在现有 Runtime 创建的进程组或 Job Object 里；`close --session
 cargo test --locked worker::
 cargo test --locked session::
 ```
+
+## GitHub Copilot CLI 单次 Worker 候选（#116）
+
+仅已识别的 Codex 宿主可以 `create --worker copilot --prompt …`；不支持自派、AGY 或未标记宿主、PTY、第二轮输入、Pi 策略、显式自动批准及 `--effort`。通过 `COPILOT_BIN` 或 PATH 发现独立 `copilot`，不回退到 `gh`、已废弃的 gh 扩展或编辑器。Windows 仅支持原生可执行文件或可解包为 Node 与独立 argv 的 npm shim，不执行不识别的 shell 包装。 `doctor --worker copilot` 检查本机独立版标识（稳定 1.x，至少 1.0.108）与原生命令帮助，不登录或消耗额度；版本与帮助存在不代表完成真实验收。
+
+按 [官方编程参考](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference) 使用新进程、独立 cwd、`--no-auto-update --output-format json --prompt=<原始任务>`；只有请求模型且本机声明支持时才追加 `--model`，不以 argv 判断实际生效。复用原生认证，不改登录、授权范围、全局设置、受信目录或任何工具规则。不上送全量批准、辅助批准、交互绕过或目录信任选项；子进程不继承 `COPILOT_ALLOW_ALL`、`COPILOT_ASSISTED_APPROVAL` 或项目扩展显式启用变量。原生非交互权限规则照常生效，这不是文件系统沙箱。Vendor CLI 可能正常写入自己的会话等状态；真实探针需独立隔离自己的 `COPILOT_HOME`、缓存与临时工作目录。如果不能在此边界内复用原生认证，不复制凭据，不运行真实探针。
+
+Bridge 只在进程零退出、完整 JSONL、单一原生 `session.start` 与同 ID 的末尾 `result.exitCode=0`、主助手无待调用工具的非空正文齐全时写入 `output --turn 1`，来源为 `copilot_headless_jsonl`。不取中间文字、模型流式增量、子助手内容或供应商历史文件。 [GitHub 的结构化事件](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/streaming-events) 可识别的认证、额度、限流及最终阻塞只产生固定分类，原始日志/错误消息不进入 Bridge 回执。原生 JSONL 可能不转发许可请求事件；无可归属的完成结果时无答复，仍可取消。部分原生许可请求可能停住而不发可识别事件；仍无结果，可按既有 `wait`、`close` 取消本次拥有的进程树，不把超时称为许可问题。正常结果不代表工程验收；对照任务的实际副作用。
+
+默认 CI 使用离线临时子进程。真实调用仅由操作者在允许的环境显式启用：`node scripts/copilot-worker-probe.mjs --run-live <绝对 Bridge 路径> <绝对 Copilot 路径> <系统临时目录下专用空目录的绝对路径> [模型]`。用待验 Bridge 与已原生登录的 Copilot，核对随机读取、工作目录未变、进程与 Bridge 会话关闭；记录版本、平台与脱敏结果。未经实际执行的平台、安装方式、权限路径或原生错误通道均未验收。
