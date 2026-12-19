@@ -101,7 +101,13 @@ pub(crate) fn run(worker: WorkerKind, mut args: impl Iterator<Item = OsString>) 
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit());
+        .stderr(if worker == WorkerKind::Gemini {
+            // Provider diagnostics can include raw error details; expose only
+            // this wrapper's fixed errors through the Bridge transcript.
+            Stdio::null()
+        } else {
+            Stdio::inherit()
+        });
     let mut child = command
         .spawn()
         .with_context(|| format!("could not start {worker}"))?;

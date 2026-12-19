@@ -313,6 +313,7 @@ async function runAll() {
     const versionOverride = join(home, 'fixture-version');
     const agyHelpVariant = join(home, 'agy-help-variant');
     const geminiHelpVariant = join(home, 'gemini-help-variant');
+    const geminiPrivateDiagnostic = 'synthetic-gemini-private-diagnostic';
     const hostKeys = [
       'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_TRAJECTORY_ID', 'ANTIGRAVITY_AGENT',
       'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'AGENT_BRIDGE_CLIENT_KIND', 'AGENT_BRIDGE_CLIENT_SESSION_ID',
@@ -401,7 +402,7 @@ async function runAll() {
         '    setTimeout(() => {}, 20000);',
         '  } else {',
         '    const response = require("node:fs").readFileSync("gemini-sample.txt", "utf8");',
-        '    console.error(JSON.stringify({ response: "untrusted stderr", stats: {} }));',
+        '    console.error(JSON.stringify({ response: ' + JSON.stringify(geminiPrivateDiagnostic) + ', stats: {} }));',
         '    const reply = { response, stats: {} };',
         '    if (prompt === "Gemini error envelope fixture") reply.error = { message: "fixture error" };',
         '    console.log(JSON.stringify(reply));',
@@ -844,6 +845,9 @@ async function runAll() {
           assert.equal(report.session, session);
           assert.equal(report.source, 'gemini_headless_json');
           assert.equal(report.text, geminiSample);
+          const transcript = success(['read', '--session', session], 'codex');
+          assert(!Buffer.from(transcript.data_base64, 'base64').toString('utf8')
+            .includes(geminiPrivateDiagnostic), 'Gemini diagnostics must not reach the Bridge transcript');
           assert.equal(report.eof, true);
           assert.equal(readFileSync(samplePath, 'utf8'), geminiSample);
           const { launch } = success(['show', '--session', session], 'codex');
