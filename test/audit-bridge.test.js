@@ -8,6 +8,8 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -339,13 +341,14 @@ function createScenario(t, {
   limits = {},
   roles = null,
   runtimeOptions = {},
+  policyDirFor = (sandbox) => join(sandbox, 'policies'),
 } = {}) {
   const sandbox = mkdtempSync(join(tmpdir(), 'ab-bridge-'));
   t.after(() => rmSync(sandbox, { recursive: true, force: true }));
   const root = join(sandbox, 'replica');
   mkdirSync(join(root, 'src'), { recursive: true });
   writeFileSync(join(root, 'src', 'main.js'), 'export const value = 1;\n');
-  const policyDir = join(sandbox, 'policies');
+  const policyDir = policyDirFor(sandbox, root);
   const runtime = createFakeRuntime(runtimeOptions);
   runtime.autoAck = autoAck;
   const persistence = createMemoryPersistence({ policyDir });
@@ -548,6 +551,50 @@ test('structured report requires exact schema, request/snapshot binding and expl
   );
 });
 
+test('a saved EOF checkpoint resumes without a worker query', async () => {
+  const text = '完整报告';
+  const totalBytes = Buffer.byteLength(text);
+  let saved;
+  await assert.rejects(collectTurnReport({
+    sessionId: 'sess-1', turn: 1,
+    requestPage: async () => ({
+      session: 'sess-1', turn: 1, source: 'pi_turn_transcript', offset: 0,
+      text, next_offset: totalBytes, total_bytes: totalBytes, eof: true,
+    }),
+    onPage: (checkpoint) => {
+      saved = checkpoint;
+      throw new Error('interrupted after checkpoint write');
+    },
+  }), /interrupted after checkpoint write/);
+  assert.deepEqual(await collectTurnReport({
+    sessionId: 'sess-1', turn: 1, initial: saved,
+    requestPage: async () => assert.fail('worker must not be queried after EOF'),
+  }), { sessionId: 'sess-1', turn: 1, source: 'pi_turn_transcript', text, totalBytes, pages: 1 });
+});
+
+test('close requires a positive acknowledgment and can be retried', async (t) => {
+  const { root, runtime, controller } = createScenario(t);
+  runtime.onCreate = (session, _options, rt) => {
+    rt.setOutput(session, 1, makeReport({ requestId: 'req-1', snapshotId: 'snap-1' }));
+  };
+  const replies = [
+    { type: 'session', value: {} },
+    { type: 'accepted', value: { accepted: false } },
+    { type: 'accepted', value: {} },
+  ];
+  runtime.handlers.close = () => runtime.raw(runtime.ok(replies.shift()));
+  const result = await controller.executeRequest(baseParams(root));
+  assert.equal(result.adopted, true);
+  assert.equal(result.closed, false);
+  assert.equal((await controller.closeOwnedSession('req-1')).closed, false);
+  assert.equal((await controller.closeOwnedSession('req-1')).closed, false);
+  assert.equal(runtime.sessions.has('sess-1'), true);
+  delete runtime.handlers.close;
+  assert.equal((await controller.closeOwnedSession('req-1')).closed, true);
+  assert.equal((await controller.closeOwnedSession('req-1')).alreadyClosed, true);
+  assert.deepEqual(runtime.closed, ['sess-1']);
+});
+
 test('restricted Pi uses config model without prompt, validates ready ack, sends once, exact turn, and closes only owned session', async (t) => {
   const scenario = createScenario(t);
   const { root, runtime, controller, policyDir } = scenario;
@@ -571,8 +618,11 @@ test('restricted Pi uses config model without prompt, validates ready ack, sends
   const createOpts = parseOptions(createCall);
   assert.equal(createOpts['--model'], 'astra-config-model:low');
   assert.equal(createOpts['--cwd'], root);
-  assert.equal(createOpts['--owner'], 'bridge:req-1');
+  assert.match(createOpts['--owner'], /^bridge:policy-req-1-/);
   assert.ok(createOpts['--pi-policy'].startsWith(policyDir));
+  if (process.platform !== 'win32') {
+    assert.equal(statSync(policyDir).mode & 0o077, 0, 'policy directory is private before use');
+  }
   assert.equal(Object.prototype.hasOwnProperty.call(createOpts, '--prompt'), false);
   assert.equal(Object.prototype.hasOwnProperty.call(createOpts, '--sandbox'), false);
 
@@ -592,6 +642,18 @@ test('restricted Pi uses config model without prompt, validates ready ack, sends
   assert.ok(callsOf(runtime, 'create').length === 1);
   assert.deepEqual(runtime.closed, ['sess-1']);
   assert.ok(runtime.sessions.has('sess-other'));
+});
+
+test('invalid policy directory is rejected without modifying the replica', async (t) => {
+  const { root, runtime, controller, persistence } = createScenario(t, {
+    policyDirFor: (_sandbox, replica) => join(replica, 'controller', 'policies'),
+  });
+  const result = await controller.executeRequest(baseParams(root));
+  assert.equal(result.status, 'configuration_error');
+  assert.equal(result.reason, 'policy_inside_replica');
+  assert.equal(existsSync(join(root, 'controller')), false);
+  assert.deepEqual((await persistence.read()).requests, {});
+  assert.deepEqual(callsOf(runtime, 'create'), []);
 });
 
 test('role model is required from passed config and no fallback or dispatch occurs', async (t) => {
@@ -812,7 +874,7 @@ test('intent, session and request are persisted before create, send and fetch ef
   assert.equal(observed.output.collection.offset, 0);
 });
 
-test('recovery reconnects an owned session after create crash and never redispatches a pending send', async (t) => {
+test('legacy unbound create fails closed and a known pending send is never redispatched', async (t) => {
   const scenario = createScenario(t);
   const { root, runtime, persistence, controller } = scenario;
   const policyDir = join(scenario.sandbox, 'policies');
@@ -882,18 +944,17 @@ test('recovery reconnects an owned session after create crash and never redispat
     1,
     makeReport({ requestId: 'req-seed', snapshotId: 'snap-seed' })
   );
-  const recovered = await controller.executeRequest(
-    baseParams(root, {
-      requestId: 'req-seed',
-      snapshotId: 'snap-seed',
-      prompt: '恢复已有会话',
-    })
-  );
-  assert.equal(recovered.ok, true);
-  assert.equal(recovered.sessionId, 'sess-existing');
+  const params = baseParams(root, {
+    requestId: 'req-seed',
+    snapshotId: 'snap-seed',
+    prompt: '恢复已有会话',
+  });
+  const recovered = await controller.executeRequest(params);
+  assert.equal(recovered.reason, 'create_outcome_unknown');
+  assert.equal(persistence.snapshot().requests['req-seed'].phase, 'creating');
   assert.equal(callsOf(runtime, 'create').length, 0);
-  assert.equal(callsOf(runtime, 'list').length, 1);
-  assert.equal(callsOf(runtime, 'send').length, 1);
+  assert.equal(callsOf(runtime, 'list').length, 0);
+  assert.equal(callsOf(runtime, 'send').length, 0);
 
   // Pending send from a crashed invocation is not resent.
   const pendingScenario = createScenario(t);
@@ -946,6 +1007,145 @@ test('recovery reconnects an owned session after create crash and never redispat
   assert.equal(pendingResult.ok, true, JSON.stringify(pendingResult));
   assert.equal(callsOf(pendingRuntime, 'send').length, 0);
   assert.ok(callsOf(pendingRuntime, 'output').length >= 1);
+});
+
+test('lost create acknowledgement recovers an exact session even if Runtime rolled over before launch', async (t) => {
+  const { root, runtime, persistence, controller } = createScenario(t);
+  const params = baseParams(root);
+  runtime.onCreate = (session, _options, rt) => {
+    rt.setOutput(session, 1, makeReport({ requestId: 'req-1', snapshotId: 'snap-1' }));
+    throw new Error('lost create acknowledgement');
+  };
+  assert.equal((await controller.executeRequest(params)).reason, 'create_outcome_unknown');
+  assert.equal(persistence.snapshot().requests['req-1'].createInstance, 'inst-1');
+  assert.equal(runtime.sessions.size, 1);
+  const session = runtime.sessions.get('sess-1');
+  runtime.sessions.clear();
+  runtime.instanceId = 'replacement';
+  assert.equal((await controller.executeRequest(params)).reason, 'create_outcome_unknown');
+  assert.equal(callsOf(runtime, 'create').length, 1);
+  // The status probe may precede a replacement Runtime that receives the original create.
+  runtime.sessions.set(session.session, session);
+
+  const recovered = await controller.executeRequest(params);
+  assert.equal(recovered.ok, true, JSON.stringify(recovered));
+  assert.equal(runtime.sessionCounter, 1);
+  assert.equal(callsOf(runtime, 'create').length, 1);
+  assert.equal(callsOf(runtime, 'list').length, 2);
+  assert.equal(callsOf(runtime, 'send').length, 1);
+});
+
+test('a delayed create is never reissued and discovery refuses unrelated or ambiguous sessions', async (t) => {
+  const { root, runtime, controller } = createScenario(t);
+  const params = baseParams(root);
+  let hidden;
+  runtime.onCreate = (session, _options, rt) => {
+    hidden = rt.sessions.get(session);
+    rt.sessions.delete(session);
+    rt.setOutput(session, 1, makeReport({ requestId: 'req-1', snapshotId: 'snap-1' }));
+    throw new Error('lost create acknowledgement before the session is visible');
+  };
+  assert.equal((await controller.executeRequest(params)).reason, 'create_outcome_unknown');
+  assert.equal((await controller.executeRequest(params)).reason, 'create_outcome_unknown');
+  assert.equal((await controller.closeOwnedSession('req-1')).reason, 'create_outcome_unknown');
+  runtime.addSession('foreign', { owner: hidden.owner, model: 'wrong-model', cwd: root });
+  assert.equal((await controller.executeRequest(params)).reason, 'create_outcome_unknown');
+  runtime.sessions.set(hidden.session, hidden);
+  assert.equal((await controller.executeRequest(params)).reason, 'create_outcome_unknown');
+  assert.equal(callsOf(runtime, 'create').length, 1);
+  assert.equal(callsOf(runtime, 'send').length, 0);
+  assert.equal(callsOf(runtime, 'close').length, 0);
+  runtime.sessions.delete('foreign');
+  const recovered = await controller.executeRequest(params);
+  assert.equal(recovered.ok, true, JSON.stringify(recovered));
+  assert.equal(callsOf(runtime, 'create').length, 1);
+  assert.equal(callsOf(runtime, 'send').length, 1);
+  assert.deepEqual(runtime.closed, [hidden.session]);
+});
+
+test('same logical request ID in different tasks has independent owner and policy', async (t) => {
+  const left = createScenario(t);
+  const right = createScenario(t);
+  const runtime = left.runtime;
+  const other = createBridgeController({
+    transport: runtime.transport,
+    persistence: right.persistence,
+    config: { roles: { auditor: { model: 'astra-config-model', reasoning: 'low' } } },
+  });
+  runtime.onCreate = (session, _options, rt) => {
+    rt.setOutput(session, 1, makeReport({ requestId: 'req-1', snapshotId: 'snap-1' }));
+  };
+  const first = await left.controller.executeRequest(baseParams(left.root));
+  const second = await other.executeRequest(baseParams(right.root));
+  assert.equal(first.ok, true, JSON.stringify(first));
+  assert.equal(second.ok, true, JSON.stringify(second));
+  assert.notEqual(first.sessionId, second.sessionId);
+  const [a, b] = callsOf(runtime, 'create').map(parseOptions);
+  assert.notEqual(a['--owner'], b['--owner']);
+  assert.notEqual(a['--pi-policy'], b['--pi-policy']);
+});
+
+test('an active request excludes resume and public close without blocking a different request', { timeout: 2500 }, async (t) => {
+  const { root, runtime, persistence, controller } = createScenario(t);
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  runtime.handlers.wait = async ({ options }) => {
+    if (options['--session'] !== 'sess-1') return undefined;
+    entered.resolve();
+    await release.promise;
+    return undefined;
+  };
+  runtime.onCreate = (session, _options, rt) => {
+    const [requestId, snapshotId] = session === 'sess-1' ? ['req-1', 'snap-1'] : ['req-2', 'snap-2'];
+    rt.setOutput(session, 1, makeReport({ requestId, snapshotId }));
+  };
+  const params = baseParams(root);
+  const first = controller.executeRequest(params);
+  await entered.promise;
+  try {
+    const busy = await controller.executeRequest(params);
+    assert.equal(busy.reason, 'request_busy');
+    assert.equal(busy.status, 'incomplete');
+    assert.equal(busy.codeRejection, false);
+    assert.deepEqual(await controller.closeOwnedSession('req-1'), {
+      ok: false, closed: false, reason: 'request_busy',
+    });
+    assert.equal(persistence.snapshot().requests['req-1'].phase, 'waiting');
+    assert.equal(callsOf(runtime, 'wait').length, 1);
+    const other = await controller.executeRequest(baseParams(root, { requestId: 'req-2', snapshotId: 'snap-2' }));
+    assert.equal(other.ok, true, JSON.stringify(other));
+    assert.deepEqual(runtime.closed, ['sess-2']);
+  } finally {
+    release.resolve();
+    await first;
+  }
+  assert.equal((await first).ok, true);
+  assert.equal((await controller.executeRequest(params)).reused, true);
+  assert.equal(callsOf(runtime, 'send').length, 2);
+});
+
+test('a dead driver is reclaimed after the lock grace and its same-generation request resumes', async (t) => {
+  const { root, runtime, persistence, controller } = createScenario(t);
+  const params = baseParams(root);
+  runtime.onCreate = (session, _options, rt) => {
+    rt.setOutput(session, 1, makeReport({ requestId: 'req-1', snapshotId: 'snap-1' }));
+    throw new Error('lost create acknowledgement');
+  };
+  assert.equal((await controller.executeRequest(params)).reason, 'create_outcome_unknown');
+  const lock = `${persistence.snapshot().requests['req-1'].policyPath}.driver.lock`;
+  const store = new URL('../scripts/audit-controller/store.mjs', import.meta.url).href;
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e',
+    `import { acquireLock } from ${JSON.stringify(store)}; acquireLock(process.argv[1]);`, lock],
+  { encoding: 'utf8' });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal((await controller.executeRequest(params)).reason, 'request_busy');
+  const old = new Date(Date.now() - 120_000);
+  utimesSync(lock, old, old);
+  const resumed = await controller.executeRequest(params);
+  assert.equal(resumed.ok, true, JSON.stringify(resumed));
+  assert.equal(runtime.sessionCounter, 1);
+  assert.equal(callsOf(runtime, 'send').length, 1);
+  assert.equal(existsSync(lock), false);
 });
 
 test('worker exit before report is a communication failure with bounded recovery, not code rejection or no-benefit', async (t) => {
@@ -1206,6 +1406,7 @@ test('prepared CAS miss retries and does not clobber concurrent report_ready sta
       interleaved = true;
       originalUpdate((state) => {
         const rec = state.requests['req-1'];
+        runtime.sessions.get('sess-concurrent').owner = rec.owner;
         rec.phase = 'report_ready';
         rec.sessionId = 'sess-concurrent';
         rec.owned = true;
@@ -1385,6 +1586,7 @@ test('stall uses real progress_revision, ignores terminal redraws, and absolute 
           timed_out: true,
           stalled: false,
           progress_revision: 7,
+          since_last_progress_ms: rt.now - 1000,
           phase: 'running',
           wait_reason: 'wall_timeout',
         },
@@ -1439,6 +1641,24 @@ test('stall uses real progress_revision, ignores terminal redraws, and absolute 
   assert.equal(progressed.ok, true);
   assert.equal(progressCalls, 5);
   assert.ok(progressRuntime.now > 1000 + 100);
+
+  // Progress at the end of a full stall-length poll grants a fresh window.
+  const late = createScenario(t, { limits: { absoluteLimitMs: 500, stallLimitMs: 100, waitSliceMs: 100 } });
+  let latePolls = 0;
+  late.runtime.handlers.wait = ({ options, runtime: rt }) => {
+    latePolls += 1;
+    rt.now += Number(options['--timeout-ms']);
+    return rt.raw(rt.ok({ type: 'wait', value: {
+      session: options['--session'],
+      satisfied: latePolls === 2,
+      progress_revision: 1,
+      since_last_progress_ms: latePolls === 1 ? 0 : 100,
+      phase: latePolls === 2 ? 'idle' : 'running',
+    } }));
+  };
+  late.runtime.onCreate = progressRuntime.onCreate;
+  assert.equal((await late.controller.executeRequest(baseParams(late.root))).ok, true);
+  assert.equal(latePolls, 2);
 
   // Absolute limit stops even when progress_revision keeps advancing.
   const absoluteScenario = createScenario(t, {
