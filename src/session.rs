@@ -311,7 +311,8 @@ impl Session {
             .take_writer()
             .context("failed to take the PTY writer")?;
         #[cfg(not(windows))]
-        let command = build_unix_worker_command(&config, provider_session_id, state_dir.as_deref())?;
+        let command =
+            build_unix_worker_command(&config, provider_session_id, state_dir.as_deref())?;
         #[cfg(windows)]
         let (command, launch_gate, scope_job) =
             build_windows_launcher_command(&config, provider_session_id, state_dir.as_deref())?;

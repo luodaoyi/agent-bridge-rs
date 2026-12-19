@@ -505,7 +505,13 @@ esac
         )
         .is_err()
     );
-    let off = plan_worker_launch(WorkerKind::Agy, cli.as_os_str(), None, Some(LaunchEffort::Off)).unwrap();
+    let off = plan_worker_launch(
+        WorkerKind::Agy,
+        cli.as_os_str(),
+        None,
+        Some(LaunchEffort::Off),
+    )
+    .unwrap();
     assert_eq!(off.receipt.applied.effort.as_deref(), Some("none"));
 
     fs::write(&cli, "#!/bin/sh\nprintf 'agy 1.4.4\\n'\n").unwrap();

@@ -420,7 +420,10 @@ fn doctor(target: DoctorTarget) -> Result<i32> {
             let codex_ok = probe_worker(WorkerKind::Codex)?;
             let pi_ok = probe_worker(WorkerKind::Pi)?;
             let agy_ok = probe_worker(WorkerKind::Agy)?;
-            (grok_ok || codex_ok || pi_ok || agy_ok, Some(HooksTarget::All))
+            (
+                grok_ok || codex_ok || pi_ok || agy_ok,
+                Some(HooksTarget::All),
+            )
         }
     };
     if let Some(hooks_target) = hooks_target

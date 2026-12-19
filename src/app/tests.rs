@@ -1549,11 +1549,29 @@ fn agy_is_an_explicit_headless_worker_not_a_gemini_alias() {
             ..
         }) if prompt == "原样任务"
     ));
-    assert!(matches!(parse(&["doctor", "--worker", "agy"]), Ok(Action::Doctor(DoctorTarget::Agy))));
+    assert!(matches!(
+        parse(&["doctor", "--worker", "agy"]),
+        Ok(Action::Doctor(DoctorTarget::Agy))
+    ));
     for args in [
         &["create", "--worker", "agy"][..],
-        &["create", "--worker", "agy", "--prompt", "test", "--pi-policy", "role.json"],
-        &["create", "--worker", "agy", "--prompt", "test", "--always-approve"],
+        &[
+            "create",
+            "--worker",
+            "agy",
+            "--prompt",
+            "test",
+            "--pi-policy",
+            "role.json",
+        ],
+        &[
+            "create",
+            "--worker",
+            "agy",
+            "--prompt",
+            "test",
+            "--always-approve",
+        ],
         &["create", "--worker", "gemini", "--prompt", "test"],
         &["terminal", "--worker", "agy", "--prompt", "test"],
         &["__hook", "--worker", "agy"],

@@ -15,7 +15,9 @@ pub(super) fn resolve_agy_bin() -> OsString {
             .map(|dir| dir.join(name))
             .find(|file| file.is_file())
     {
-        return std::path::absolute(&found).unwrap_or(found).into_os_string();
+        return std::path::absolute(&found)
+            .unwrap_or(found)
+            .into_os_string();
     }
     let installed = if cfg!(windows) {
         env::var_os("LOCALAPPDATA")
@@ -58,8 +60,8 @@ pub(crate) fn agy_launch_args(prompt: &str, launch: &WorkerLaunch) -> Vec<OsStri
             "--print",
             prompt,
         ]
-            .into_iter()
-            .map(OsString::from),
+        .into_iter()
+        .map(OsString::from),
     );
     args
 }

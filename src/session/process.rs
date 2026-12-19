@@ -58,7 +58,6 @@ pub(super) fn build_unix_worker_command(
     Ok(command)
 }
 
-
 /// Highest Unix process-group signal already sent for this session.
 #[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum TerminationLevel {

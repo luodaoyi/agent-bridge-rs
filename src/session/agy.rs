@@ -30,7 +30,10 @@ fn parse_reply(stdout: &[u8]) -> Result<AgYReply> {
 }
 
 pub(super) fn wrap(config: &super::LaunchConfig) -> Result<CommandBuilder> {
-    let dir = config.pi_turns_dir.as_deref().context("missing AGY result directory")?;
+    let dir = config
+        .pi_turns_dir
+        .as_deref()
+        .context("missing AGY result directory")?;
     let prompt = config.prompt.as_deref().context("missing AGY prompt")?;
     let launch = config.launch.as_ref().context("missing AGY launch plan")?;
     let mut command = CommandBuilder::new(std::env::current_exe()?);
