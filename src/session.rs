@@ -241,6 +241,15 @@ struct OutputChunk {
     data: Vec<u8>,
 }
 
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+enum PiReceiptState {
+    #[default]
+    Idle,
+    AwaitingStart,
+    Running,
+    Ambiguous,
+}
+
 #[derive(Default)]
 struct HookState {
     activity: HookActivity,
@@ -252,6 +261,7 @@ struct HookState {
     turn_end: Option<HookEventKind>,
     result_turn: Option<NonZeroU32>,
     last_result_turn: Option<NonZeroU32>,
+    pi_receipt_state: PiReceiptState,
     permission_waiting: bool,
     permission_call_id: Option<String>,
 }
@@ -386,7 +396,14 @@ impl Session {
                 last_output_at_ms: None,
                 process_done: false,
                 reader_done: false,
-                hook: HookState::default(),
+                hook: HookState {
+                    pi_receipt_state: if config.worker == WorkerKind::Pi && config.prompt.is_some() {
+                        PiReceiptState::AwaitingStart
+                    } else {
+                        PiReceiptState::Idle
+                    },
+                    ..HookState::default()
+                },
             }),
             changed: Condvar::new(),
             host_revision,

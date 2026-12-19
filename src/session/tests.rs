@@ -4544,6 +4544,9 @@ fn pi_result_turn_is_current_and_cannot_be_replayed_into_a_new_turn() {
         result_turn: NonZeroU32::new(turn),
         ..hook_event(HookEventKind::Stop)
     };
+    session
+        .apply_hook_event(hook_event(HookEventKind::UserPromptSubmit))
+        .unwrap();
     session.apply_hook_event(stop(1)).unwrap();
     assert_eq!(session.state().unwrap().result_turn, NonZeroU32::new(1));
     assert_eq!(
@@ -4580,4 +4583,37 @@ fn pi_result_turn_is_current_and_cannot_be_replayed_into_a_new_turn() {
     let other_worker = test_session(SessionPhase::Running);
     other_worker.apply_hook_event(stop(1)).unwrap();
     assert_eq!(other_worker.state().unwrap().result_turn, None);
+}
+
+#[test]
+fn pi_queued_and_overlapped_input_do_not_adopt_a_prior_stop() {
+    let session = test_session(SessionPhase::Running);
+    let stop = |turn| HookEvent {
+        result_turn: NonZeroU32::new(turn),
+        ..hook_event(HookEventKind::Stop)
+    };
+    session.inner.lock().unwrap().worker = WorkerKind::Pi;
+    let (writer, _commands) = sync_channel(3);
+    *session.writer_tx.lock().unwrap() = Some(writer);
+    session.send("first prompt".to_owned()).unwrap();
+    session.apply_hook_event(stop(1)).unwrap();
+    let pending = session.state().unwrap();
+    assert_eq!(pending.result_turn, None);
+    assert_eq!(pending.phase, SessionPhase::Running);
+
+    session
+        .apply_hook_event(hook_event(HookEventKind::UserPromptSubmit))
+        .unwrap();
+    session.apply_hook_event(stop(2)).unwrap();
+    assert_eq!(session.state().unwrap().result_turn, NonZeroU32::new(2));
+
+    session.send("second prompt".to_owned()).unwrap();
+    session.send("overlapping prompt".to_owned()).unwrap();
+    session
+        .apply_hook_event(hook_event(HookEventKind::UserPromptSubmit))
+        .unwrap();
+    session.apply_hook_event(stop(3)).unwrap();
+    let ambiguous = session.state().unwrap();
+    assert_eq!(ambiguous.result_turn, None);
+    assert_eq!(ambiguous.outcome, Some(SessionOutcome::SettledUnconfirmed));
 }

@@ -2,12 +2,29 @@ use super::*;
 
 pub(super) fn apply_hook_event_state(inner: &mut SessionInner, event: HookEvent, now: u64) {
     inner.structured_progress_seen = true;
-    let result_turn = if inner.worker == WorkerKind::Pi && event.kind == HookEventKind::Stop {
+    let is_pi = inner.worker == WorkerKind::Pi;
+    let candidate_turn = if is_pi && event.kind == HookEventKind::Stop {
         event.result_turn
     } else {
         None
     };
-    if result_turn.is_some() && result_turn <= inner.hook.last_result_turn {
+    if candidate_turn.is_some() && candidate_turn <= inner.hook.last_result_turn {
+        return;
+    }
+    if is_pi && event.kind == HookEventKind::UserPromptSubmit {
+        inner.hook.pi_receipt_state = match inner.hook.pi_receipt_state {
+            PiReceiptState::Idle | PiReceiptState::AwaitingStart => PiReceiptState::Running,
+            _ => PiReceiptState::Ambiguous,
+        };
+    }
+    // FIFO worker lifecycle records cannot complete a queued prompt before its start.
+    if is_pi
+        && inner.hook.pi_receipt_state == PiReceiptState::AwaitingStart
+        && matches!(
+            event.kind,
+            HookEventKind::Stop | HookEventKind::StopFailure | HookEventKind::Interrupt
+        )
+    {
         return;
     }
     let effect = if inner.hook.turn_end.is_some()
@@ -189,9 +206,12 @@ pub(super) fn apply_hook_event_state(inner: &mut SessionInner, event: HookEvent,
             inner.hook.waiting_reason = None;
             if inner.hook.turn_end.is_none() {
                 inner.hook.turn_end = Some(event.kind);
-                inner.hook.result_turn = result_turn;
-                if result_turn.is_some() {
-                    inner.hook.last_result_turn = result_turn;
+                if inner.hook.pi_receipt_state == PiReceiptState::Running {
+                    inner.hook.result_turn = candidate_turn;
+                    if candidate_turn.is_some() {
+                        inner.hook.last_result_turn = candidate_turn;
+                    }
+                    inner.hook.pi_receipt_state = PiReceiptState::Idle;
                 }
             }
             let phase_changed = set_phase(inner, SessionPhase::Idle, now);

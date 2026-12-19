@@ -200,6 +200,12 @@ impl Session {
             Ok(()) => {
                 let now = now_millis();
                 if starts_turn {
+                    if inner.worker == WorkerKind::Pi {
+                        inner.hook.pi_receipt_state = match inner.hook.pi_receipt_state {
+                            PiReceiptState::Idle => PiReceiptState::AwaitingStart,
+                            _ => PiReceiptState::Ambiguous,
+                        };
+                    }
                     set_phase(&mut inner, SessionPhase::Running, now);
                     inner.hook.activity = HookActivity::Working;
                     inner.hook.tool_name = None;

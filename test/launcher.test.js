@@ -628,6 +628,7 @@ const timer = setInterval(() => {
 }, 40);
 
 let buf = '';
+if (process.stdin.isTTY) process.stdin.setRawMode(true);
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (chunk) => {
   buf += chunk;
@@ -716,6 +717,9 @@ setTimeout(() => {
     return JSON.parse(res.stdout);
   };
 
+  // These bytes steer the local fixture; they are not new prompts or submissions.
+  const control = (id, signal) => runBridge(['write', '--session', id, '--data-base64',
+    Buffer.from(signal, 'utf8').toString('base64')]);
   try {
     const owner = 'fixture-111-task-a';
     const created = runBridge(['create', '--worker', 'pi', '--cwd', repoDir, '--owner', owner]);
@@ -740,7 +744,7 @@ setTimeout(() => {
     assert.strictEqual(stalledVal.wait_reason, 'stalled', `stalled expected wait_reason=stalled: ${JSON.stringify(stalledVal)}`);
 
     // 2. Trigger tool_execution_start(bash) while PTY keeps redrawing -> must report tool_silent without killing session.
-    runBridge(['send', '--session', sessionId, '--text', 'TOOL_SILENT']);
+    control(sessionId, 'TOOL_SILENT');
     const toolSilent = runBridge([
       'wait',
       '--session',
@@ -758,7 +762,7 @@ setTimeout(() => {
     assert.strictEqual(toolVal.tool_name, 'bash', `toolSilent expected tool_name=bash: ${JSON.stringify(toolVal)}`);
 
     // 3. Finish turn -> wait returns completed and raw read + structured output remain intact.
-    runBridge(['send', '--session', sessionId, '--text', 'FINISH']);
+    control(sessionId, 'FINISH');
     const completed = runBridge([
       'wait',
       '--session',
@@ -815,7 +819,7 @@ setTimeout(() => {
       assert(i < 59, 'new Pi turn did not clear its old receipt');
       await delay(50);
     }
-    runBridge(['send', '--session', sessionId, '--text', 'SETTLE_EMPTY']);
+    control(sessionId, 'SETTLE_EMPTY');
     const empty = runBridge(['wait', '--session', sessionId, '--for', 'tui-idle',
       '--timeout-ms', '5000']).result.value;
     assert.strictEqual(empty.outcome, 'turn_completed');
@@ -842,7 +846,7 @@ setTimeout(() => {
     }
     assert.strictEqual(runBridge(['close', '--session', sessionId]).result.value.accepted, true);
     assert.strictEqual(runBridge(['show', '--session', sibling.session]).ok, true);
-    runBridge(['send', '--session', sibling.session, '--text', 'EXIT_NONZERO']);
+    control(sibling.session, 'EXIT_NONZERO');
     const exit = runBridge(['wait', '--session', sibling.session, '--for', 'exit',
       '--timeout-ms', '5000']).result.value;
     assert.strictEqual(exit.exit_code, 7);

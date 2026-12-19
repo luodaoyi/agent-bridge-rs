@@ -2,6 +2,15 @@ import { spawn } from 'node:child_process';
 import { readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+const ORDERED_LIFECYCLE_HOOKS = new Set([
+  'SessionStart',
+  'UserPromptSubmit',
+  'Stop',
+  'StopFailure',
+  'Interrupt',
+  'SessionEnd',
+]);
+
 export function extractAssistantText(message) {
   if (!message || message.role !== 'assistant') {
     return '';
@@ -175,32 +184,47 @@ export function createAgentBridgePiExtension(pi, deps = {}) {
     }
   };
 
-  const emitPayload =
-    deps.emitPayload ??
-    ((payloadObj) => {
-      try {
-        const payload = JSON.stringify(payloadObj);
-        const child = spawn(bridgeBin, ['__hook', '--worker', 'pi'], {
-          stdio: ['pipe', 'ignore', 'ignore'],
-          windowsHide: true,
-          detached: true,
-        });
-        child.on('error', () => {});
-        child.stdin.on('error', () => {});
-        child.stdin.end(payload);
-        child.unref();
-      } catch {
-        // Strictly fail-open: never disrupt the Pi worker session.
+  const spawnHelper = deps.spawnHelper ?? spawn;
+  let lifecycleQueue = Promise.resolve();
+  const sendHook = (payloadObj, onComplete) => {
+    try {
+      const payload = JSON.stringify(payloadObj);
+      const child = spawnHelper(bridgeBin, ['__hook', '--worker', 'pi'], {
+        stdio: ['pipe', 'ignore', 'ignore'],
+        windowsHide: true,
+        detached: true,
+      });
+      child.on('error', () => {});
+      if (onComplete) {
+        child.once('close', onComplete);
       }
-    });
+      child.stdin.on('error', () => {});
+      child.stdin.end(payload);
+      child.unref();
+    } catch {
+      // Strictly fail-open: never disrupt the Pi worker session.
+      onComplete?.();
+    }
+  };
 
   const emit = (hookEventName, extra = {}) => {
-    emitPayload({
+    const payload = {
       hook_event_name: hookEventName,
       session_id: sessionId,
       cwd: cwd(),
       ...extra,
-    });
+    };
+    if (deps.emitPayload) {
+      deps.emitPayload(payload);
+    } else if (ORDERED_LIFECYCLE_HOOKS.has(hookEventName)) {
+      // The helper handles one acknowledged local hook call. Allow it to
+      // finish before launching the next lifecycle helper for this session.
+      lifecycleQueue = lifecycleQueue.then(
+        () => new Promise((resolve) => sendHook(payload, resolve)),
+      );
+    } else {
+      sendHook(payload);
+    }
   };
 
   const resetProgressThrottle = (clearTools = false) => {
@@ -235,14 +259,13 @@ export function createAgentBridgePiExtension(pi, deps = {}) {
     resetProgressThrottle(true);
     emit('SessionStart');
   });
-  pi.on('input', () => {
-    resetProgressThrottle(true);
-    emit('UserPromptSubmit');
-  });
   pi.on('agent_start', () => {
     pendingText = '';
     assistantStopReason = undefined;
     resetProgressThrottle(true);
+    // Startup prompts do not require an input event, and input alone may
+    // be a UI command. A real agent start defines the turn boundary.
+    emit('UserPromptSubmit');
   });
   pi.on('turn_start', (event) => {
     if (typeof event?.turnIndex === 'number') {
