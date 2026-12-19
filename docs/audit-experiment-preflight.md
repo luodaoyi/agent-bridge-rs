@@ -17,8 +17,8 @@
 
 ## Pi 使用量回执（独立评分侧）
 
-`scripts/audit-experiment/pi-usage.mjs` 只接收已核对版本的 Pi v1.10.0 `openai-completions` 执行器。评分方用自己的监听器随每次预留记录 Pi 的最终 [`message_end` 事件](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/docs/json.md)，并从受控的 Provider 传输侧收集同一请求最后包含 `usage` 的结构化分片。不要读取模型答复正文来提取用量，也不要把凭据、原始事件或请求内容写入公开报告。评分方负责将唯一假名尝试 ID 与该真实调用和两个捕获源绑定，固定 `selection.role/provider/model/responseModel`，每组账本只创建一次 `createPiUsageReconciler(budget)`。每个实际 Provider 请求都要各自预留、对应回执，工具调用后的继续生成和真实重试也不能漏计；一次 Worker 派发的最后一条助手消息不能代表全程耗用。账本的审计次数仍按实质审计派发计，不把同次审计内部的每个请求重复计为一次审计。调用后仅保留脱敏计数和状态标签；缺少原始分片、响应 ID 或实际模型不匹配时，保留预留量且标未验证。普通 CLI 的 JSON 输出本身不提供受控 Provider 传输分片；当前工具不自动采集、鉴别采集端或调用 Provider。
+`scripts/audit-experiment/pi-usage.mjs` 只接收已核对版本的 Pi v1.10.0 `openai-completions` 执行器。评分方用自己的监听器随每次预留记录 Pi 的最终 [`message_end` 事件](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/docs/json.md)，并从受控的 Provider 传输侧收集同一请求最后包含 `usage` 的结构化分片。不要读取模型答复正文来提取用量，也不要把凭据、原始事件或请求内容写入公开报告。评分方负责将唯一假名尝试 ID 与该真实调用和两个捕获源绑定，固定 `selection.role/provider/model/responseModel`，每组账本只创建一次 `createPiUsageReconciler(budget)`。每个实际 Provider 请求都要各自预留、对应回执，工具调用后的继续生成和真实重试也不能漏计；一次 Worker 派发的最后一条助手消息不能代表全程耗用。账本的审计次数仍按实质审计派发计，不把同次审计内部的每个请求重复计为一次审计。调用后仅保留脱敏计数和状态标签；缺少原始分片、响应 ID 或实际模型不匹配时，保留预留量且标未验证。当提供方原始模型 ID 与 Pi 配置的 ID 完全一致时，允许 Pi 不重复提供 `responseModel`；模型别名仍必须由两侧明确吻合。普通 CLI 的 JSON 输出本身不提供受控 Provider 传输分片；当前工具不自动采集、鉴别采集端或调用 Provider。
 
-[Pi 的该适配器](https://github.com/earendil-works/pi/blob/v1.10.0/packages/ai/src/api/openai-completions.ts) 将读／写缓存从输入中拆开，外层仍按完整输入加完整输出计总量；若 Provider 另给推理 Token，它是输出子集，不再相加。未给出的明细保留为未知，而非零。本步不覆盖 Gemini/AGY 主会话用量、不推断其他 Pi 适配器或模型的账单口径、不证明派发前硬上限或真实隔离。若无法同口径、可靠地覆盖所有角色及每次真实调用，不能通过严格同预算预检。
+[Pi 的该适配器](https://github.com/earendil-works/pi/blob/v1.10.0/packages/ai/src/api/openai-completions.ts) 将读／写缓存从输入中拆开，外层仍按完整输入加完整输出计总量；若 Provider 另给推理 Token（包括兼容接口的顶层计数），与 Pi 的计数交叉核对；它是输出子集，不再相加。未给出的明细保留为未知，而非零。本步不覆盖 Gemini/AGY 主会话用量、不推断其他 Pi 适配器或模型的账单口径、不证明派发前硬上限或真实隔离。若无法同口径、可靠地覆盖所有角色及每次真实调用，不能通过严格同预算预检。
 
 合成用量行为测试：`node --test test/audit-experiment-pi-usage.test.js`。

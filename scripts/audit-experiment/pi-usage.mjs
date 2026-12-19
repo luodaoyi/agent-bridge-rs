@@ -22,8 +22,10 @@ function inspectUsage(selection, messageEnd, providerChunk) {
   if (message?.role !== 'assistant' || message.api !== 'openai-completions' ||
       message.provider !== selection.provider || message.model !== selection.model ||
       !FINISHED.includes(message.stopReason) || !identifier(message.responseId) ||
-      message.responseModel !== selection.responseModel ||
-      providerChunk?.id !== message.responseId || providerChunk.model !== message.responseModel) {
+      // Pi omits responseModel when the provider returns the configured ID.
+      (message.responseModel ?? message.model) !== selection.responseModel ||
+      message.responseModel === null ||
+      providerChunk?.id !== message.responseId || providerChunk.model !== selection.responseModel) {
     return reject('pi_response_unverified');
   }
 
@@ -38,8 +40,15 @@ function inspectUsage(selection, messageEnd, providerChunk) {
   const cachedRead = optionalCounter(usage.prompt_tokens_details?.cached_tokens,
     usage.prompt_cache_hit_tokens, usage.cached_tokens);
   const cachedWrite = optionalCounter(usage.prompt_tokens_details?.cache_write_tokens);
-  const reasoning = optionalCounter(usage.completion_tokens_details?.reasoning_tokens);
-  if ([cachedRead, cachedWrite, reasoning].includes(undefined) ||
+  const nestedReasoning = usage.completion_tokens_details?.reasoning_tokens;
+  const topReasoning = usage.reasoning_tokens;
+  if ([nestedReasoning, topReasoning].some(value => value !== undefined && !count(value)) ||
+      (nestedReasoning && topReasoning && nestedReasoning !== topReasoning)) {
+    return reject('provider_usage_unverified');
+  }
+  // Pi uses a positive nested counter first, then the top-level counterpart.
+  const reasoning = (nestedReasoning || topReasoning) ?? nestedReasoning ?? null;
+  if ([cachedRead, cachedWrite].includes(undefined) ||
       (cachedRead ?? 0) > usage.prompt_tokens - (cachedWrite ?? 0) ||
       (reasoning ?? 0) > usage.completion_tokens) return reject('provider_usage_unverified');
 
@@ -47,7 +56,10 @@ function inspectUsage(selection, messageEnd, providerChunk) {
   const pi = message.usage;
   if (pi?.input !== uncached || pi.cacheRead !== (cachedRead ?? 0) ||
       pi.cacheWrite !== (cachedWrite ?? 0) || pi.output !== usage.completion_tokens ||
-      pi.totalTokens !== usage.total_tokens) return reject('pi_usage_mismatch');
+      pi.totalTokens !== usage.total_tokens ||
+      (reasoning === null ? (pi.reasoning ?? 0) !== 0 : pi.reasoning !== reasoning)) {
+    return reject('pi_usage_mismatch');
+  }
 
   return {
     ok: true,
