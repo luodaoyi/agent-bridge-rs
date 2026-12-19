@@ -407,6 +407,18 @@ test('source changes let a pending audit finish incomplete without retrying the 
   assert.deepEqual(f.calls, []);
 });
 
+test('design review neither replaces an acceptance audit nor invalidates a verified audit', async t => {
+  for (const audited of [true, false]) {
+    const f = fixture(t, good);
+    await f.start();
+    if (audited) await f.step('audit');
+    const review = await f.step('review', { reason: 'reassess the fixture design' });
+    assert.equal(review.reports.at(-1).kind, 'design_review');
+    assert.equal(review.reports.at(-1).valid, true);
+    assert.equal((await f.finish()).status, audited ? 'PASSED' : 'INCOMPLETE');
+  }
+});
+
 test('pending validation blocks repair and resumes without sending a second patch', async t => {
   const f = fixture(t);
   const { evidenceRefs: refs } = await f.start();

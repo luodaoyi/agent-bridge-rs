@@ -715,9 +715,14 @@ fn launch_gate_signal_before_wait_is_not_lost() {
 fn title_callbacks_reply_to_conpty_cursor_position_report() {
     let mut parser =
         vt100::Parser::new_with_callbacks(INITIAL_ROWS, INITIAL_COLS, 0, TitleCallbacks::default());
-    parser.process(b"\x1b[6n");
-    let responses = std::mem::take(&mut parser.callbacks_mut().responses);
-    assert_eq!(responses, vec![b"\x1b[1;1R".to_vec()]);
+    for split in 1..b"\x1b[6n".len() {
+        let (first, second) = b"\x1b[6n".split_at(split);
+        parser.process(first);
+        assert!(parser.callbacks().responses.is_empty());
+        parser.process(second);
+        let responses = std::mem::take(&mut parser.callbacks_mut().responses);
+        assert_eq!(responses, vec![b"\x1b[1;1R".to_vec()]);
+    }
     parser.process(b"\x1b[5n");
     let responses = std::mem::take(&mut parser.callbacks_mut().responses);
     assert_eq!(responses, vec![b"\x1b[0n".to_vec()]);
@@ -4281,6 +4286,8 @@ fn parallel_tool_finish_during_ui_waiting_preserves_waiting_for_input() {
 #[test]
 fn simulated_pty_preparing_tools_redraw_triggers_stall_while_raw_read_remains_intact() {
     let session = test_session(SessionPhase::Running);
+    let (writer_tx, writer_rx) = sync_channel(8);
+    *session.writer_tx.lock().unwrap() = Some(writer_tx);
     {
         let mut inner = session.inner.lock().unwrap();
         inner.worker = WorkerKind::Pi;
@@ -4297,7 +4304,7 @@ fn simulated_pty_preparing_tools_redraw_triggers_stall_while_raw_read_remains_in
         })
         .unwrap();
     let reader = pair.master.try_clone_reader().unwrap();
-    let mut pty_writer = pair.master.take_writer().unwrap();
+    let pty_writer = pair.master.take_writer().unwrap();
     let mut command = portable_pty::CommandBuilder::new("node");
     command.args([
         "-e",
@@ -4306,22 +4313,17 @@ fn simulated_pty_preparing_tools_redraw_triggers_stall_while_raw_read_remains_in
     let mut child = pair.slave.spawn_command(command).unwrap();
     drop(pair.slave);
 
+    // Match production ordering: the writer can answer ConPTY's cursor query
+    // through the streaming terminal parser before the first redraw arrives.
+    spawn_writer(Arc::clone(&session), pty_writer, writer_rx);
     let session_reader = Arc::clone(&session);
     let reader_handle = thread::spawn(move || {
         let mut reader = reader;
         let mut buf = [0_u8; 4096];
         loop {
             match reader.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => {
-                    let chunk = &buf[..n];
-                    if chunk.windows(4).any(|w| w == b"\x1b[6n") {
-                        let _ = pty_writer.write_all(b"\x1b[1;1R");
-                        let _ = pty_writer.flush();
-                    }
-                    session_reader.append_output(chunk.to_vec());
-                }
-                Err(_) => break,
+                Ok(0) | Err(_) => break,
+                Ok(n) => session_reader.append_output(buf[..n].to_vec()),
             }
         }
     });
@@ -4346,7 +4348,10 @@ fn simulated_pty_preparing_tools_redraw_triggers_stall_while_raw_read_remains_in
         }
         assert!(
             Instant::now() < deadline,
-            "PTY redraw did not arrive before deadline"
+            "PTY redraw did not arrive before deadline (cursor={}, screen={:?}, error={:?})",
+            observed.last_cursor,
+            observed.screen,
+            observed.error
         );
         thread::sleep(Duration::from_millis(20));
     };
@@ -4391,9 +4396,11 @@ fn simulated_pty_preparing_tools_redraw_triggers_stall_while_raw_read_remains_in
             .contains("Preparing tools...")
     );
 
+    session.shutdown.store(true, Ordering::Release);
+    session.close_writer();
     let _ = child.kill();
     drop(pair.master);
-    let _ = reader_handle.join();
+    reader_handle.join().unwrap();
 }
 
 #[test]

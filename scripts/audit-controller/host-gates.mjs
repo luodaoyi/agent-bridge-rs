@@ -168,9 +168,8 @@ export function validationPassed(ctx) {
     pass.contractHash === h.validation?.contractHash && h.snapshotId === diff.snapshotId;
 }
 
-export function workerReplayBlocker({ h, diff, proofMissing }, previous) {
+export function workerReplayBlocker({ h, diff }, previous) {
   const { started, params: { role, snapshotId } } = h.intent;
-  if (proofMissing) return 'Missing prior report or budget evidence';
   if (started && !previous) return 'Missing Bridge record, refusing to resend';
   const resumedWrite = role === 'implementer' && previous?.sessionId &&
     ['sending', 'sent', 'waiting', 'collecting', 'report_ready', 'adopted', 'failed'].includes(previous.phase);
@@ -241,8 +240,8 @@ export function outcome(ctx) {
   if (ctx.proofMissing) gaps.push('缺少原始报告或预算证据');
   if (h.failure || h.intent || h.batch || blockersPending(ctx)) gaps.push(h.failure || '存在未完成请求或验证');
   if (pendingItems(h).length) gaps.push('审计发现尚未裁决');
-  const last = h.reports.at(-1);
-  const audited = last?.valid && last.role === 'auditor' && last.kind !== 'design_review' &&
+  const last = h.reports.findLast(report => report.kind !== 'design_review');
+  const audited = last?.valid && last.role === 'auditor' &&
     last.snapshotId === diff.snapshotId && last.contractHash === pass.contractHash &&
     h.history.some(a => a.type === 'validation' && a.evidenceId === last.verification && a.verdict === 'PASSED') &&
     ledger.state.audits.requests[last.requestId]?.status === 'completed';

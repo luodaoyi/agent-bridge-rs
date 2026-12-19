@@ -33,11 +33,13 @@ function fixtureReply(body) {
     ? ['audit_edit', 'audit_list', 'audit_read', 'audit_write']
     : ['audit_list', 'audit_read']);
   const prompt = messageText(body.messages.findLast(message => message.role === 'user').content);
-  const binding = /followed by JSON (\{[^\n]+?\}) followed by <<<AGENT_BRIDGE_REPORT_END>>>/.exec(prompt);
-  assert.ok(binding, 'host must prompt with a bound complete report');
-  const report = JSON.parse(binding[1]);
+  const request = JSON.parse(prompt);
+  const { reportTemplate: report } = request;
+  assert.equal(report.kind, 'bridge_report');
   assert.equal(report.role, writing ? 'implementer' : 'auditor');
-  assert.ok(report.requestId && report.snapshotId);
+  assert.ok(request.requestId && request.snapshotId);
+  assert.equal(report.requestId, request.requestId);
+  assert.equal(report.snapshotId, request.snapshotId);
   const result = body.messages.findLast(message => message.role === 'tool');
   calls.push({ model: body.model, requestId: report.requestId, snapshotId: report.snapshotId, hasResult: Boolean(result) });
   if (!result) {

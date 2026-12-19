@@ -130,8 +130,9 @@ function request(ctx, action) {
   const prompt = { requestId, snapshotId, kind, goal: task.goal, requirements: task.acceptance.items,
     instruction: write ? 'Implement only the assigned work within write scope. Do not delegate or start other workers.' :
       'Independently inspect all requirements, cumulative changes and affected paths. Read only; do not delegate or start other workers. For design_review reassess assumptions and propose simplification.',
-    output: `Return <<<AGENT_BRIDGE_REPORT_BEGIN>>> followed by JSON ${JSON.stringify({ schemaVersion: 1,
-      kind: 'bridge_report', requestId, snapshotId, role, status: 'completed', summary: 'describe results', findings: [] })} followed by <<<AGENT_BRIDGE_REPORT_END>>>. Use blocked or failed if incomplete. Each finding needs unique id, severity, summary, expected behavior, basis, trigger, actual result, impact and evidence.` };
+    reportTemplate: { schemaVersion: 1, kind: 'bridge_report', requestId, snapshotId, role,
+      status: 'completed', summary: 'describe results', findings: [] },
+    output: 'Return <<<AGENT_BRIDGE_REPORT_BEGIN>>>, then one JSON object using reportTemplate, then <<<AGENT_BRIDGE_REPORT_END>>>. Keep requestId, snapshotId and role unchanged. Use blocked or failed if incomplete. Each finding needs unique id, severity, summary, expected behavior, basis, trigger, actual result, impact and evidence.' };
   if (type === 'review' || kind === 'final') {
     requireThat(text(action.reason), 'Review objective required');
     prompt.objective = action.reason;
