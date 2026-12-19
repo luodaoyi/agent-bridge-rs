@@ -648,19 +648,42 @@ async function runAll() {
       mkdirSync(isoEnv.CODEX_HOME, { recursive: true });
       const configBytes = Buffer.from('# isolated fixture config\nmodel_reasoning_effort = "medium"\n');
       writeFileSync(config, configBytes);
-      const deniedEffort = (worker, model, effort, allowHelp = false) => {
+      const classifyDeniedEffort = result => {
+        let envelope = null;
+        const line = result.stdout.split('\\n').find(value => value.trim().startsWith('{'));
+        if (line) {
+          try {
+            const parsed = JSON.parse(line);
+            envelope = {
+              ok: typeof parsed?.ok === 'boolean' ? parsed.ok : null,
+              code: typeof parsed?.error?.code === 'string' ? parsed.error.code
+                : typeof parsed?.code === 'string' ? parsed.code : null,
+              type: typeof parsed?.error?.type === 'string' ? parsed.error.type
+                : typeof parsed?.type === 'string' ? parsed.type : null,
+            };
+          } catch {}
+        }
+        return {
+          status: result.status,
+          signal: result.signal,
+          error: result.error?.code ?? null,
+          envelope,
+        };
+      };
+      const deniedEffort = (caseLabel, worker, model, effort, allowHelp = false) => {
         const before = readTrace().length;
         const result = bridge(['create', '--worker', worker, '--cwd', cwd, '--model', model, '--effort', effort], 'agy');
-        assert.strictEqual(result.error, undefined, String(result.error));
-        assert.notStrictEqual(result.status, 0);
-        assert.match(result.stderr + result.stdout, /effort|thinking|reasoning/i);
+        const diagnostic = JSON.stringify({ case: caseLabel, result: classifyDeniedEffort(result) });
+        assert.strictEqual(result.error, undefined, diagnostic);
+        assert.notStrictEqual(result.status, 0, diagnostic);
+        assert.match(result.stderr + result.stdout, /effort|thinking|reasoning/i, diagnostic);
         const started = readTrace().slice(before);
         assert.ok(started.every(entry => allowHelp && entry.argv.every(arg => arg === '--help' || arg === '--version')),
-          'denied effort must not launch the target Worker');
+          JSON.stringify({ case: caseLabel, reason: 'denied effort must not launch the target Worker', result: classifyDeniedEffort(result) }));
       };
-      deniedEffort('pi', 'fixture/pi:low', 'high');
-      deniedEffort('codex', 'fixture-codex', 'nonsense');
-      deniedEffort('grok', 'fixture-grok', 'off', true);
+      deniedEffort('pi-suffix-conflict', 'pi', 'fixture/pi:low', 'high');
+      deniedEffort('codex-invalid-effort', 'codex', 'fixture-codex', 'nonsense');
+      deniedEffort('grok-help-capability', 'grok', 'fixture-grok', 'off', true);
       writeFileSync(grokEffort, 'help capability applies only to fixture');
 
       const discover = (override, worker = 'grok', installedFixtureEnv = {}) => {
