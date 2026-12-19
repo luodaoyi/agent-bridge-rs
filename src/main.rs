@@ -15,6 +15,9 @@ fn main() {
     let mut internal_args = std::env::args_os().skip(1);
     let worker = internal_args.next().and_then(|arg| match arg.to_str()? {
         "__agy-headless" => Some(protocol::WorkerKind::Agy),
+        "__opencode-headless" => Some(protocol::WorkerKind::OpenCode),
+        "__gemini-headless" => Some(protocol::WorkerKind::Gemini),
+        "__cursor-agent-headless" => Some(protocol::WorkerKind::CursorAgent),
         "__kimi-headless" => Some(protocol::WorkerKind::Kimi),
         _ => None,
     });

@@ -144,7 +144,12 @@ fn events_for(worker: WorkerKind) -> &'static [HookSpec] {
     match worker {
         WorkerKind::Grok => &GROK_HOOK_EVENTS,
         WorkerKind::Codex => &CODEX_HOOK_EVENTS,
-        WorkerKind::Pi | WorkerKind::Agy | WorkerKind::Kimi => &[],
+        WorkerKind::Pi
+        | WorkerKind::Agy
+        | WorkerKind::OpenCode
+        | WorkerKind::Gemini
+        | WorkerKind::CursorAgent
+        | WorkerKind::Kimi => &[],
     }
 }
 
@@ -159,7 +164,13 @@ pub(crate) fn run_ingress_fail_open(worker: WorkerKind) {
     let env_name = match worker {
         WorkerKind::Grok => GROK_PROVIDER_SESSION_ENV_NAME,
         WorkerKind::Codex | WorkerKind::Pi => CODEX_PROVIDER_SESSION_ENV_NAME,
-        WorkerKind::Agy | WorkerKind::Kimi => return,
+        WorkerKind::Agy
+        | WorkerKind::OpenCode
+        | WorkerKind::Gemini
+        | WorkerKind::CursorAgent
+        | WorkerKind::Kimi => {
+            return;
+        }
     };
     let provider_session_id = env::var(env_name).ok();
     let Some((provider_session_id, event)) =
@@ -498,7 +509,11 @@ pub(crate) fn hook_file_path(worker: WorkerKind) -> Result<PathBuf> {
             env::var_os("HOME"),
             env::var_os("USERPROFILE"),
         ),
-        WorkerKind::Agy | WorkerKind::Kimi => {
+        WorkerKind::Agy
+        | WorkerKind::OpenCode
+        | WorkerKind::Gemini
+        | WorkerKind::CursorAgent
+        | WorkerKind::Kimi => {
             bail!("Headless Worker does not install global hooks")
         }
         WorkerKind::Pi => {

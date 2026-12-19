@@ -60,6 +60,42 @@ AGY 跑在现有 Runtime 创建的进程组或 Job Object 里；`close --session
 
 默认 CI 只用临时可执行程序检查实际 argv、cwd、stdout/stderr 分离、结果拒绝及取消；不运行真实模型，离线全绿不表示真实验收通过。原生实测需显式执行 `node scripts/agy-worker-probe.mjs --run-live <绝对 Bridge 路径> <绝对 AGY 路径> <系统临时目录下专用空目录的绝对路径> [模型]`。使用待验提交构建的 Bridge、原生已登录的 AGY CLI 和当前用户的正常配置；未指定模型时不传 `--model`，不要求单独的 API Key，也不复制或重写登录配置。受控 Codex 宿主标记只用于桥接，不启动 Codex CLI。Windows 原生管道沿用正常账户身份；如已有 Runtime 正在运行，探针会停止且不会接管它。探针为 Bridge、工作目录和进程临时文件分配自有子目录；校验随机文件内容、同一会话正常退出、关闭及工作目录未改，只输出脱敏证据。探针不是文件系统沙箱。只清理本次创建的探针目录，不修改既有登录配置，也不删除 AGY 自身正常生成的会话历史、缓存或日志。
 
+## OpenCode 单次 Worker（#114）
+
+候选：仅识别为 Codex 的宿主可 `create --worker opencode --prompt …`。无标记手工调用、AGY/OpenCode 宿主、终端式创建、后续输入、Hooks、Pi 角色策略和权限放宽均不支持。不会回退到其他 Worker，也不提供受限审计角色。
+
+`doctor --worker opencode` 按 `OPENCODE_BIN`、PATH 分别检查一次 `--version` 和 `run --help`，不登录、不发推理请求。只接纳已知参数契约的稳定 v2.0.22 及以后 v2 版本，并要求帮助宣告 `--standalone` 和 `--format` 的 `json` 值。按 [官方 CLI](https://opencode.ai/docs/cli/) 与 [v2.0.22 命令定义](https://github.com/anomalyco/opencode/blob/v2.0.22/packages/cli/src/commands/commands.ts)，Bridge 在指定工作目录启动 `opencode run --standalone --format json [--model provider/model] -- <prompt>`，不接入默认共享服务，不恢复既有 OpenCode 会话；每次调用单独创建。Windows 只接受原生可执行文件或可直接解包为 Node 调用的 npm/pnpm shim，不使用 `cmd.exe` 传递提示词。正常保留本机 OpenCode 登录、配置、权限与默认模型；显式原生模型按原样传递，省略 provider 的不完整标识不会派发，未知提供者的 CLI 错误不会生成报告。尚未验证 `--effort` 或 `#variant` 的映射，显式指定时拒绝，不向下游静默传错值。未指定模型时不覆盖原生默认，无法核对的实际生效选项仍为未知。
+
+现有 Runtime 进程组和 Job Object 负责关闭。按 [官方 JSONL 实现](https://github.com/anomalyco/opencode/blob/v2.0.22/packages/cli/src/run/noninteractive.ts) 检查 stdout：同次启动的事件和 part 要属于同一个原生会话，仅提取最终助手消息中的非空文本（丢弃先前工具步的旁白），必须有绑定最终消息的 `step_finish`（`reason=stop`），其后只接受同一消息补发的非重复文本片段；进程必须成功退出，才原子发布 `output --session <handle> --turn 1`（来源 `opencode_headless_jsonl`）。错误、缺失终态、非零退出或超限均不发布报告，包括上游漏发终止事件的情形；不查私有数据库弥补，也不把诊断内容当结果或声称工具副作用已验证。CLI 原生会话并不是可复用的 Bridge 凭证。
+
+默认离线测试用替身覆盖启动、输出和关闭，不需要真实登录。独立原生验收尚未运行：在有授权并能限制额外写入的环境使用同一待验构建，执行 `node scripts/opencode-worker-probe.mjs --run-live <绝对 Bridge 路径> <绝对 OpenCode 路径> <系统临时目录下专用空目录的绝对路径> [provider/model]`。复用本机登录，不读取或复制凭据；原生 CLI 仍可能写其自身历史或缓存，探针不是文件系统沙箱。真实证据应包含版本、平台、原生模型传参、随机读取、来源和关闭，不以离线替身代替。
+
+## Gemini CLI 单次 Worker（#113，待原生验收）
+
+仅已识别的 Codex 宿主可 `create --worker gemini --prompt …`；不新增 Gemini 宿主、全局 Hook、安装目标或受限审计角色。按 `GEMINI_BIN` 或 PATH 查找独立的 `gemini`，不读 `AGY_BIN`、不回退 AGY。Windows 支持原生可执行文件和可解析为直接 Node 调用的 npm 启动脚本；不把提示词传入 `cmd.exe`。 `doctor --worker gemini` 只查询版本和帮助，不登录或调用模型。
+
+按 [Gemini CLI 单次 JSON 合约](https://geminicli.com/docs/cli/headless/) 发送 `--prompt=<任务>`、`--output-format=json`，可选原样转发 `--model=<本机原生模型 ID>`。不传 effort 或审批选项，不覆盖 Gemini CLI 的配置；拒绝 `--always-approve` 和 `--pi-policy`。单次会话不接受 PTY 输入或恢复旧 Gemini 会话。默认沿用 CLI 自身认证、模型和权限配置，不要求另配 API Key；不可由启动参数推断实际模型或档位。
+
+沿用 Runtime 拥有的进程组、Windows Job 和会话级报告目录。只有正常退出、stdout 为单个含非空 `response`、对象 `stats` 且无错误的 JSON 才发布 `source=gemini_headless_json`。stderr、登录提示、限额和失败不作为答复；尚未退出的登录等待可用 `close --session` 取消，不自动换模型或重试。使用 `wait --for exit` 确认成功，再用 `output --turn 1` 读取。退出和完整报告是不同证据。
+
+默认 launcher 用临时子进程验证，不消耗额度。真实探针需显式运行：
+
+```text
+node scripts/gemini-worker-probe.mjs --run-live <绝对 Bridge 路径> <绝对 Gemini 路径> <系统临时目录下专用空目录的绝对路径> [模型]
+```
+
+用同一待验提交，复用已配置的原生 Gemini CLI。探针借助合成 Codex 标记运行真实 Bridge，不调用 Codex CLI，校验随机内容、未改工作区、退出、关闭和清理；它不是 OS 沙箱，不隔离 CLI 自己的会话、历史、缓存或日志。Windows 若已有 Runtime，不接管它；和 AGY 探针相同，可用独立子进程管道标识避开现有实例，不更改真实用户身份或凭据。实际报告请记录平台、CLI 版本、已知和未知参数及清理结果，不记录凭据。
+
+## Cursor Agent 单次 Worker（#115）
+
+候选：只接受已识别的 Codex 宿主 `create --worker cursor-agent --prompt …`。不开放 Cursor 宿主、无标记调用、AGY 派发、交互终端创建、后续输入、Hooks、受限审计角色或权限覆盖。
+
+使用已安装的 [Cursor Agent CLI](https://cursor.com/cli)，按 `CURSOR_AGENT_BIN` 与 PATH 中的 `cursor-agent` 解析；通用名 `agent` 需经 `CURSOR_AGENT_BIN` 明确选择，不尝试编辑器启动入口 `cursor`。`doctor --worker cursor-agent` 只查本机 `--version` 和 `--help`，要求 CLI 的日期及修订版本（如 `2026.10.22-27dcf5f`）和明确的 `--print`、`--output-format` JSON 能力；`--model` 以实际帮助为准。仅改变该子进程的工作目录及明确指定的模型 ID，保留原生登录、配置和审批策略；不加 `--force`、`--trust`、续跑、后台或云代理参数。无单次 `--effort` 映射，显式指定时直接拒绝。已传递不等于实际生效。
+
+按 [Cursor 支持说明](https://forum.cursor.com/t/cursor-cli-on-windows-official-way-to-run-headless-without-powershell-wrapper/179972) 的 JSON 模式，Bridge 以离散 argv 启动 `agent --print --output-format json [--model <native-id>] -- <prompt>`，stdout 必须只含一个结构化成功结果：`type=result`、`subtype=success`、`is_error=false`、非空原生会话 ID 和文本，并且进程成功退出。未观察到完整结果（例如审批或登录等待）、错误、非零退出、超限和取消不发布报告；不推断审批状态、模型或实际副作用。结果按 Bridge 会话原子写入，通过 `output --session <handle> --turn 1` 读取（来源 `cursor_agent_headless_json`）。现有 Runtime 进程组或 Job Object 负责停止本次拥有的进程。
+
+Windows 原生发行版有 PowerShell 包装入口，但供应商尚未文档化稳定的直接启动路径；本候选只接受原生可执行文件或可解包为直接 Node 调用的 npm/pnpm shim，不把提示词交给通用 shell。遇到原生包装脚本或缺少安全入口时只报告阻塞，不安装、不切 WSL、不改用户配置。macOS/Linux 和 Windows 的真实账户验收均未运行。默认离线覆盖用替身；经授权、确认可限制额外写入后，使用待验二进制和当前原生登录执行 `node scripts/cursor-agent-worker-probe.mjs --run-live <绝对 Bridge 路径> <绝对 Cursor Agent 路径> <系统临时目录下专用空目录的绝对路径> [模型]`。记录真实版本/平台、请求与传递参数、随机文件读取、无越界写入和本次关闭；探针不修改登录配置，不替代 OS 隔离。
+
 ## 验证命令
 
 ```sh
