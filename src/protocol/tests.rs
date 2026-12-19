@@ -994,7 +994,11 @@ mod tests {
     fn agy_worker_wire_name_is_distinct_from_host_and_gemini() {
         assert_eq!(serde_json::from_str::<WorkerKind>(r#""agy""#).unwrap(), WorkerKind::Agy);
         assert_eq!(WorkerKind::Agy.as_str(), "agy");
-        assert!(serde_json::from_str::<WorkerKind>(r#""gemini""#).is_err());
+        assert_eq!(
+            serde_json::from_str::<WorkerKind>(r#""gemini""#).unwrap(),
+            WorkerKind::Gemini
+        );
+        assert!(serde_json::from_str::<ClientKind>(r#""gemini""#).is_err());
         assert!(serde_json::from_str::<WorkerKind>(r#""antigravity""#).is_err());
     }
 }

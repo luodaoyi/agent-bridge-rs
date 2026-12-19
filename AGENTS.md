@@ -4,26 +4,26 @@
 
 ## 项目定位与边界
 
-`agent-bridge-rs` 是本地优先的交互式 Subagent Runtime（CLI `agent-bridge`，默认 WebUI `127.0.0.1:47654`，IPC `agent-bridge-runtime-v1-*`）。维护范围限定为两个宿主、五条已批准的调用路径：
+`agent-bridge-rs` 是本地优先的交互式 Subagent Runtime（CLI `agent-bridge`，默认 WebUI `127.0.0.1:47654`，IPC `agent-bridge-runtime-v1-*`）。维护范围限定为下列两个宿主。新增 Worker 在原生验收通过前单独标为候选：
 
-| 宿主 | 已批准 Worker | 不纳入本步的内置组合 |
+| 宿主 | 已批准 Worker | 本步新增候选 |
 | --- | --- | --- |
-| Codex | Grok、Pi | Codex → Codex |
+| Codex | Grok、Pi、AGY（已验证 Windows x64） | Gemini CLI、OpenCode、Cursor Agent、Copilot CLI（待各自验收） |
 | Antigravity (AGY) | Codex、Grok、Pi | 无 |
 
-CLI 与 Runtime 在启动目标进程前拒绝标记为 Codex 宿主的 Codex Worker 创建。未标记客户端与 `unknown` 保留手工调用兼容性，不是第三个受支持宿主，不提供新宿主别名或发现。现有宿主标签是客户端声明，不是身份认证，不授予额外权限。#112 仅增加 Codex 宿主的 AGY 单次 Worker 候选；独立 AGY 宿主标签不能调用该 Worker，普通 Gemini CLI 也不作为替代。真实账户探针通过前不宣称 AGY 已正式支持。AGY Worker（先由 Codex 宿主验证）、Gemini CLI、OpenCode、Cursor Agent CLI、GitHub Copilot CLI、Kimi CLI、Qwen Code、Qoder CLI 均为 [#108](https://github.com/luodaoyi/agent-bridge-rs/issues/108) 的候选，未通过各自验收前不得加入此表。**不支持 Claude Code 或 Anthropic 官方 Agent；不提供宿主、Worker、别名、自动识别、安装、Hooks、调用示例或隐式回退。**
+CLI 与 Runtime 在启动目标进程前拒绝标记为 Codex 宿主的 Codex Worker 创建。未标记客户端与 `unknown` 保留手工调用兼容性，不是第三个受支持宿主，不提供新宿主别名或发现。现有宿主标签是客户端声明，不是身份认证，不授予额外权限。#112 仅增加 Codex 宿主的 AGY 单次 Worker 候选；独立 AGY 宿主标签不能调用该 Worker，普通 Gemini CLI 也不作为替代。真实账户探针通过前不宣称 AGY 已正式支持。AGY Worker（先由 Codex 宿主验证）、Gemini CLI、OpenCode、Cursor Agent CLI、GitHub Copilot CLI、Kimi CLI、Qwen Code、Qoder CLI 均为 [#108](https://github.com/luodaoyi/agent-bridge-rs/issues/108) 的候选，未通过各自验收前不得列为已批准。#113 Gemini、#114 OpenCode、#115 Cursor Agent 和 #116 Copilot 都仅是 Codex 的单次候选，各自原生验收尚未运行。Copilot 仍无法用原生单次 JSONL 区分实时许可等待与普通停滞，不满足合并条件。**不支持 Claude Code 或 Anthropic 官方 Agent；不提供宿主、Worker、别名、自动识别、安装、Hooks、调用示例或隐式回退。**
 
 | 已有 Worker | 单次启动参数（当前 Runtime） | 当前回执边界 |
 | --- | --- | --- |
 | Codex | 工作目录及 `-C`；`--model` 转为子进程 `-m`；可选首轮提示词 | Codex Hooks、PTY、会话和停止状态；启动模型参数不等于 Worker 实际模型 |
 | Grok | 工作目录；`--model` 原样转发；独立会话 ID；可选首轮提示词 | Grok Hooks、PTY、会话和停止状态；同上 |
 | Pi | 工作目录；`--model` 原样转发（不改写原有后缀）；独立会话 ID；可选首轮提示词 | Pi 扩展、PTY、按轮取回结果；受限模式的权限回执不是模型或推理档位回执 |
+| AGY | 独立 `agy`，单次 JSON；本机能力已声明时可传模型与档位 | 正常退出后读第 1 轮，不表示生效模型或档位已知 |
+| Gemini（#113 候选） | 独立 `gemini`，单次 JSON；可传模型，不支持显式档位 | 正常退出后读第 1 轮，不表示生效模型已知 |
 
 `create` 与 `terminal` 创建态走现有 Runtime；`doctor --worker all` 检查本机 CLI 可用性，不证明授权组合、任务完成或工程验收。安装器仍使用一份全局二进制及现有 `all / codex / agy` 目标，不安装候选 Worker。统一单次推理参数和启动回执属于 #110，完整结束与恢复增强属于 #111；本步不改 #97 审计角色及默认值。各平台/版本的真实 CLI 结果只能按独立探针证据声明；默认测试用临时 CLI 替身并检查实际 argv、cwd、子进程及清理，不消耗额度。命令：先构建当前二进制，设置 `AGENT_BRIDGE_TEST_BINARY` 后运行 `node test/launcher.test.js`；正式门禁见下文。
 
 保持 Magpie/Orca 风格轻量本地守护进程：**不扩展为网络服务、数据库、Git/Worktree 管理器或开放式多 Provider 抽象**。Pi 仅按会话调用本地 `pi` CLI；本项目不读取或修改用户 `~/.pi/` 配置。
-
-Copilot CLI（#116 候选）只允许已识别的 Codex 宿主，使用独立 `copilot`，不回退到 `gh` 或历史扩展；真实 CLI 另验。
 
 ## 文档与避坑地图
 

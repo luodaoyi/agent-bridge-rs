@@ -87,7 +87,11 @@ pub(crate) fn plan_worker_launch(
     } else {
         None
     };
-    if worker == WorkerKind::Copilot {
+    if worker == WorkerKind::OpenCode {
+        super::opencode::validate_selection(model.as_deref(), effort.is_some())?;
+    } else if worker == WorkerKind::CursorAgent {
+        super::cursor_agent::validate_options(model.as_deref(), effort.is_some())?;
+    } else if worker == WorkerKind::Copilot {
         super::copilot::validate_options(model.as_deref(), effort.is_some())?;
     }
     let headless = worker
@@ -168,7 +172,11 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         effort_levels: Vec::new(),
         headless: worker.is_headless().then_some(Unknown),
         result: match worker {
-            WorkerKind::Agy | WorkerKind::Copilot => WorkerResultCapabilities {
+            WorkerKind::Agy
+            | WorkerKind::OpenCode
+            | WorkerKind::Gemini
+            | WorkerKind::CursorAgent
+            | WorkerKind::Copilot => WorkerResultCapabilities {
                 completion_evidence: "unverified",
                 output: "unverified",
                 quota: Unknown,
@@ -195,38 +203,58 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         }
         return result;
     }
-    let Some(version_text) = probe_text(worker, bin, "--version") else {
+    let Some(version_text) = probe_text(worker, bin, &["--version"]) else {
         return result;
     };
-    let Some(version) = reported_version(worker, &version_text) else {
-        return result;
+    let version = if worker == WorkerKind::CursorAgent {
+        let Some(native) = super::cursor_agent::reported_version(&version_text) else {
+            return result;
+        };
+        result.version = Some(native.to_owned());
+        None
+    } else {
+        let Some(semver) = reported_version(worker, &version_text) else {
+            return result;
+        };
+        result.version = Some(semver.to_string());
+        Some(semver)
     };
-    result.version = Some(version.to_string());
     result.availability = Available;
-    let Some(help) = probe_text(worker, bin, "--help") else {
+    let help_args: &[&str] = if worker == WorkerKind::OpenCode {
+        &["run", "--help"]
+    } else {
+        &["--help"]
+    };
+    let Some(help) = probe_text(worker, bin, help_args) else {
         return result;
     };
     if let Some(source) = worker.headless_result_source() {
-        let required: &[&str] = if worker == WorkerKind::Agy {
-            &[
+        let headless = if worker == WorkerKind::Agy {
+            [
                 "--print",
                 "--disable-slash-commands",
                 "--no-server",
                 "--settings",
             ]
+            .iter()
+            .all(|flag| option_line(&help, flag).is_some())
+                && option_line(&help, "--output-format")
+                    .is_some_and(|line| words(line).any(|value| value == "json"))
+        } else if worker == WorkerKind::Gemini {
+            option_line(&help, "--prompt").is_some() && gemini_json_output(&help)
+        } else if worker == WorkerKind::OpenCode {
+            version.as_ref().is_some_and(|version| {
+                version.major == 2 && version.pre.is_empty() && *version >= Version::new(2, 0, 22)
+            }) && option_line(&help, "--standalone").is_some()
+                && declared_json_format(&help, "--format")
+        } else if worker == WorkerKind::Copilot {
+            option_line(&help, "--prompt").is_some()
+                && option_line(&help, "--no-auto-update").is_some()
+                && declared_json_format(&help, "--output-format")
         } else {
-            &["--prompt", "--no-auto-update"]
+            option_line(&help, "--print").is_some()
+                && declared_json_format(&help, "--output-format")
         };
-        let json = if worker == WorkerKind::Copilot {
-            copilot_json_format(&help)
-        } else {
-            option_line(&help, "--output-format")
-                .is_some_and(|line| words(line).any(|value| value == "json"))
-        };
-        let headless = json
-            && required
-                .iter()
-                .all(|flag| option_line(&help, flag).is_some());
         if headless {
             result.headless = Some(Available);
             result.result.completion_evidence = source;
@@ -239,6 +267,10 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         Available
     } else {
         Unsupported
+    };
+    let Some(version) = version else {
+        result.effort = Unsupported;
+        return result;
     };
     let flag = match worker {
         WorkerKind::Codex if option_line(&help, "--config").is_some() => {
@@ -334,9 +366,10 @@ fn option_line<'a>(text: &'a str, flag: &str) -> Option<&'a str> {
     })
 }
 
-fn copilot_json_format(help: &str) -> bool {
+// Choices may be on a more indented continuation; don't accept unrelated JSON options.
+fn declared_json_format(help: &str, flag: &str) -> bool {
     let mut lines = help.lines();
-    let Some(line) = lines.find(|line| option_line(line, "--output-format").is_some()) else {
+    let Some(line) = lines.find(|line| option_line(line, flag).is_some()) else {
         return false;
     };
     let indent = line.len() - line.trim_start().len();
@@ -349,6 +382,32 @@ fn copilot_json_format(help: &str) -> bool {
         .any(|word| word == "json")
 }
 
+// Gemini's yargs help places choices on the declaration or on an
+// indented continuation. Only inspect the output-format option's own block.
+fn gemini_json_output(help: &str) -> bool {
+    let mut lines = help.lines();
+    let Some(line) = lines.find(|line| option_line(line, "--output-format").is_some()) else {
+        return false;
+    };
+    let indent = line.len() - line.trim_start().len();
+    let mut block = line.to_owned();
+    for line in lines {
+        let trimmed = line.trim_start();
+        if trimmed.is_empty() || trimmed.starts_with('-') || line.len() - trimmed.len() <= indent {
+            break;
+        }
+        block.push(' ');
+        block.push_str(trimmed);
+    }
+    block.split_once("[choices:").is_some_and(|(_, tail)| {
+        tail.split_once(']').is_some_and(|(choices, _)| {
+            choices
+                .split(',')
+                .any(|value| value.trim().trim_matches('"') == "json")
+        })
+    })
+}
+
 fn reported_version(worker: WorkerKind, output: &str) -> Option<Version> {
     let output = output.trim();
     let product_names: &[&str] = match worker {
@@ -356,6 +415,9 @@ fn reported_version(worker: WorkerKind, output: &str) -> Option<Version> {
         WorkerKind::Grok => &["grok build", "grok-build", "grok-cli", "grok"],
         WorkerKind::Pi => &["pi"],
         WorkerKind::Agy => &["agy", "Antigravity CLI", "Antigravity"],
+        WorkerKind::OpenCode => &["opencode", "OpenCode"],
+        WorkerKind::Gemini => &["gemini", "Gemini CLI"],
+        WorkerKind::CursorAgent => return None,
         WorkerKind::Copilot => return super::copilot::reported_version(output),
     };
     let candidate = product_names
@@ -370,12 +432,14 @@ fn reported_version(worker: WorkerKind, output: &str) -> Option<Version> {
     Version::parse(candidate.strip_prefix('v').unwrap_or(candidate)).ok()
 }
 
-fn probe_text(worker: WorkerKind, bin: &OsStr, arg: &str) -> Option<String> {
+fn probe_text(worker: WorkerKind, bin: &OsStr, args: &[&str]) -> Option<String> {
     let mut output = tempfile::tempfile().ok()?;
-    let mut command = if worker == WorkerKind::Copilot {
-        super::copilot::build_command(bin).ok()?
-    } else {
-        build_probe_command(bin)
+    let mut command = match worker {
+        WorkerKind::OpenCode => super::opencode::build_command(bin).ok()?,
+        WorkerKind::Gemini => super::build_gemini_command(bin).ok()?,
+        WorkerKind::CursorAgent => super::cursor_agent::build_command(bin).ok()?,
+        WorkerKind::Copilot => super::copilot::build_command(bin).ok()?,
+        _ => build_probe_command(bin),
     };
     #[cfg(windows)]
     {
@@ -383,7 +447,7 @@ fn probe_text(worker: WorkerKind, bin: &OsStr, arg: &str) -> Option<String> {
         command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
     }
     let mut child = command
-        .arg(arg)
+        .args(args)
         .stdin(Stdio::null())
         .stdout(output.try_clone().ok()?)
         .stderr(output.try_clone().ok()?)

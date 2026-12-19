@@ -2,7 +2,7 @@
 
 const assert = require('node:assert');
 const { spawnSync, spawn } = require('node:child_process');
-const { closeSync, chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, readSync, rmSync, writeFileSync } = require('node:fs');
+const { closeSync, chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, readSync, renameSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 const { setTimeout: pollDelay } = require('node:timers/promises');
@@ -305,12 +305,19 @@ async function runAll() {
     // The Windows runner may spell the same directory using a DOS 8.3 alias.
     const expectedCwd = realPath(cwd);
     const trace = join(home, 'worker-trace.jsonl');
+    const grokEntered = join(home, 'grok-js-entered-');
     const grokEffort = join(home, 'fixture-grok-effort');
     const permissionPrompt = 'fixture structured permission';
     const permissionTrace = join(home, 'permission-events');
     const permissionStage = join(home, 'permission-stage');
     const versionOverride = join(home, 'fixture-version');
     const agyHelpVariant = join(home, 'agy-help-variant');
+    const openCodeHelp = join(home, 'opencode-help');
+    const geminiHelpVariant = join(home, 'gemini-help-variant');
+    const geminiPrivateDiagnostic = 'synthetic-gemini-private-diagnostic';
+    const cursorModel = 'fixture-cursor-model';
+    const cursorBlocked = 'Cursor fixture waits for permission';
+    const cursorBin = 'CURSOR_AGENT_BIN';
     const copilotModel = 'fixture-copilot-model';
     const copilotBlocked = 'Copilot fixture waits for permission';
     const copilotCanary = 'copilot-fixture-private-diagnostic';
@@ -331,6 +338,9 @@ async function runAll() {
     const makeStub = (worker) => {
       const script = join('node_modules', worker + '-stub.cjs');
       writeFileSync(join(home, script), [
+        ...(process.platform === 'win32' && worker === 'grok' ? [
+          'try { require("node:fs").writeFileSync(' + JSON.stringify(grokEntered) + ' + process.pid, ""); } catch {}',
+        ] : []),
         "const { appendFileSync } = require('node:fs');",
         'const argv = process.argv.slice(2);',
         'appendFileSync(' + JSON.stringify(trace) + ', JSON.stringify({ worker: ' + JSON.stringify(worker) +
@@ -339,13 +349,29 @@ async function runAll() {
           '.some(key => Object.hasOwn(process.env, key)) }) + "\\n");',
         'if (argv.includes("--version")) { const file = ' + JSON.stringify(versionOverride) +
           '; console.log(require("node:fs").existsSync(file) ? require("node:fs").readFileSync(file, "utf8") : ' +
-          JSON.stringify(worker === 'copilot' ? 'GitHub Copilot CLI 1.0.108.' : '1.10.0') + '); process.exit(0); }',
+          JSON.stringify(worker === 'opencode' ? '2.0.22' : worker === 'cursor-agent' ? '2026.10.22-27dcf5f' : worker === 'copilot' ? 'GitHub Copilot CLI 1.0.108.' : '1.10.0') + '); process.exit(0); }',
         "if (argv.includes('--help')) {",
+        '  if (' + JSON.stringify(worker) + ' === "opencode") {',
+        '    if (argv[0] !== "run") process.exit(2);',
+        '    const path = ' + JSON.stringify(openCodeHelp) + ', fs = require("node:fs");',
+        '    const variant = fs.existsSync(path) ? fs.readFileSync(path, "utf8") : "";',
+        '    console.log("  -m, --model  provider/model [string]");',
+        '    if (variant !== "no-standalone") console.log("  --standalone  run with a private server [boolean]");',
+        '    console.log("  --format  output format");',
+        '    console.log(variant === "no-json" ? "      [choices: default]" : "      [choices: default, json]");',
+        '    console.log("  --unrelated [choices: default, json]");',
+        '    process.exit(0);',
+        '  }',
         '  console.log("  --model <MODEL>");',
         '  if (' + JSON.stringify(worker) + ' === "copilot") {',
         '    console.log("  -p, --prompt <prompt>          Execute one prompt");',
         '    console.log("  --output-format <format>       Output format: text, json");',
         '    console.log("  --no-auto-update               Skip automatic updates");',
+        '  }',
+        '  if (' + JSON.stringify(worker) + ' === "cursor-agent") {',
+        '    console.log("  -p, --print                    Print response");',
+        '    console.log("  --output-format <format>       Output format");',
+        '    console.log("                               text, json, stream-json");',
         '  }',
         '  if (' + JSON.stringify(worker) + ' === "codex") console.log("  -c, --config <key=value>");',
         '  if (' + JSON.stringify(worker) + ' === "pi") console.log("  --thinking <level>  Thinking level (off, minimal, low, medium, high, xhigh)");',
@@ -357,6 +383,14 @@ async function runAll() {
         '    console.error("  --output-format                 Output format for print mode (" + formats + ") (default text)");',
         '    for (const option of ["-p, --print <prompt>", "--disable-slash-commands", "--no-server", "--effort <level> (none|low|medium|high|xhigh|max)"]) console.error("  " + option);',
         '    if (variant !== "no-settings") console.error("  --settings <json>");',
+        '  }',
+        '  if (' + JSON.stringify(worker) + ' === "gemini") {',
+        '    const fs = require("node:fs"), file = ' + JSON.stringify(geminiHelpVariant) + ';',
+        '    const variant = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";',
+        '    if (variant !== "no-prompt") console.log("  -p, --prompt <prompt>");',
+        '    console.log("  -o, --output-format   The format of the output.");',
+        '    console.log(variant === "no-json" ? \'              [string] [choices: "text", "stream-json"]\' : \'              [string] [choices: "text", "json", "stream-json"]\');',
+        '    console.log(\'  --fixture-other       [choices: "text", "json"]\');',
         '  }',
         '  if (' + JSON.stringify('grok') + ' === ' + JSON.stringify(worker) +
           ' && require("node:fs").existsSync(' + JSON.stringify(grokEffort) + ')) console.log("  --effort <level>  Reasoning effort");',
@@ -389,6 +423,55 @@ async function runAll() {
         '    const input = require("node:fs").readFileSync("agy-sample.txt", "utf8");',
         '    console.error(JSON.stringify({ conversation_id: "diagnostic", status: "SUCCESS", response: "stderr only" }));',
         '    console.log(JSON.stringify({ conversation_id: "fixture-cid", status: prompt === "fail AGY fixture" ? "ERROR" : "SUCCESS", response: input }));',
+        '  }',
+        '} else if (' + JSON.stringify(worker) + ' === "opencode") {',
+        '  const prompt = argv[argv.indexOf("--") + 1];',
+        '  const model = argv[argv.indexOf("--model") + 1];',
+        '  const sessionID = "ses_fixture_" + process.pid;',
+        '  const emit = (type, part) => console.log(JSON.stringify({ type, timestamp: 1, sessionID, part }));',
+        '  if (model === "unknown/fixture-model") {',
+        '    console.log(JSON.stringify({ type: "error", timestamp: 1, sessionID, error: { name: "ProviderModelNotFoundError" } }));',
+        '  } else if (prompt === "hold OpenCode fixture") {',
+        '    emit("step_start", { type: "step-start", sessionID });',
+        '    setTimeout(() => {}, 20000);',
+        '  } else {',
+        '    const text = require("node:fs").readFileSync("opencode-sample.txt", "utf8");',
+        '    console.error(JSON.stringify({ type: "text", sessionID, part: { type: "text", sessionID, text: "stderr only" } }));',
+        '    emit("step_start", { type: "step-start", sessionID });',
+        '    const finish = () => emit("step_finish", { type: "step-finish", sessionID, messageID: "msg_final", reason: "stop" });',
+        '    const reconciled = prompt.startsWith("Reconcile OpenCode late text");',
+        '    if (reconciled) finish();',
+        '    emit("text", { type: "text", sessionID: prompt === "mixed OpenCode session" ? "ses_other" : sessionID, messageID: "msg_final", id: "prt_final", text });',
+        '    if (!reconciled && prompt !== "incomplete OpenCode result") finish();',
+        '  }',
+        '} else if (' + JSON.stringify(worker) + ' === "gemini") {',
+        '  const prompt = argv.find(arg => arg.startsWith("--prompt="))?.slice("--prompt=".length);',
+        '  if (prompt === "hold Gemini login fixture") {',
+        '    console.error("Waiting for login");',
+        '    setTimeout(() => {}, 20000);',
+        '  } else {',
+        '    const response = require("node:fs").readFileSync("gemini-sample.txt", "utf8");',
+        '    console.error(JSON.stringify({ response: ' + JSON.stringify(geminiPrivateDiagnostic) + ', stats: {} }));',
+        '    const reply = { response, stats: {} };',
+        '    if (prompt === "Gemini error envelope fixture") reply.error = { message: "fixture error" };',
+        '    console.log(JSON.stringify(reply));',
+        '    if (prompt === "Gemini nonzero exit fixture") process.exitCode = 9;',
+        '  }',
+        '} else if (' + JSON.stringify(worker) + ' === "cursor-agent") {',
+        '  const prompt = argv.at(-1);',
+        '  const result = require("node:fs").readFileSync("cursor-sample.txt", "utf8");',
+        '  const session_id = "cursor-fixture-" + process.pid;',
+        '  const output = { type: "result", subtype: "success", is_error: false, result, session_id };',
+        '  if (prompt === ' + JSON.stringify(cursorBlocked) + ') {',
+        '    console.error("Waiting for approval");',
+        '    setTimeout(() => {}, 20000);',
+        '  } else {',
+        '    if (prompt === "Cursor explicit error") Object.assign(output, {subtype: "error", is_error: true});',
+        '    if (prompt === "Cursor missing association") delete output.session_id;',
+        '    console.error(JSON.stringify({...output, result: "stderr text is not the result"}));',
+        '    if (prompt === "Cursor incomplete result") process.stdout.write(JSON.stringify(output).slice(0, -1));',
+        '    else console.log(JSON.stringify(output));',
+        '    if (prompt === "Cursor unsuccessful exit") process.exitCode = 9;',
         '  }',
         '} else if (' + JSON.stringify(worker) + ' === "copilot") {',
         '  const prompt = argv.at(-1).slice("--prompt=".length);',
@@ -424,20 +507,91 @@ async function runAll() {
       { mode: 0o700 });
       return stub;
     };
-    for (const worker of ['codex', 'grok', 'pi', 'agy']) isoEnv[worker.toUpperCase() + '_BIN'] = makeStub(worker);
+    for (const worker of ['codex', 'grok', 'pi', 'agy', 'opencode']) isoEnv[worker.toUpperCase() + '_BIN'] = makeStub(worker);
     isoEnv.GEMINI_BIN = makeStub('gemini');
+    isoEnv[cursorBin] = makeStub('cursor-agent');
     isoEnv.COPILOT_BIN = makeStub('copilot');
     const ghOnly = makeStub('gh');
+    const cursorEditor = makeStub('cursor');
     for (const worker of ['claude', 'claude-code', 'anthropic', 'anthropic-agent', 'unknown-worker']) makeStub(worker);
     const hostEnv = {
       codex: { CODEX_THREAD_ID: 'fixture-codex-host' },
       agy: { ANTIGRAVITY_CONVERSATION_ID: 'fixture-agy-host' },
+      gemini: { AGENT_BRIDGE_CLIENT_KIND: 'gemini', AGENT_BRIDGE_CLIENT_SESSION_ID: 'fixture-gemini-host' },
       claude: { AGENT_BRIDGE_CLIENT_KIND: 'claude', AGENT_BRIDGE_CLIENT_SESSION_ID: 'fixture-unsupported' },
       anthropic: { AGENT_BRIDGE_CLIENT_KIND: 'anthropic', AGENT_BRIDGE_CLIENT_SESSION_ID: 'fixture-unsupported' },
     };
     const readTrace = () => existsSync(trace)
       ? readFileSync(trace, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
       : [];
+    const windowsGrokProcess = (pid) => {
+      if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 0xffffffff) return { snapshot: 'unknown' };
+      // The query only returns a classification and comparisons, never raw paths or arguments.
+      const query = String.raw`
+        $ErrorActionPreference = 'Stop'
+        $worker = Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}'
+        if (!$worker) { '{"snapshot":"not-found"}'; exit }
+        function Read-ImageMachine($image) {
+          if (!$image) { return $null }
+          $file = $null
+          try {
+            $file = [IO.BinaryReader]::new([IO.File]::OpenRead($image))
+            if ($file.BaseStream.Length -lt 64 -or $file.ReadUInt16() -ne 0x5a4d) { return $null }
+            $file.BaseStream.Position = 60
+            $pe = $file.ReadUInt32()
+            if ($pe -lt 64 -or $pe -gt ($file.BaseStream.Length - 6)) { return $null }
+            $file.BaseStream.Position = $pe
+            if ($file.ReadUInt32() -ne 0x4550) { return $null }
+            switch ($file.ReadUInt16()) {
+              0x8664 { return 'x64' }
+              0xaa64 { return 'arm64' }
+              0x014c { return 'x86' }
+              default { return $null }
+            }
+          } catch {
+            return $null
+          } finally {
+            if ($file) { $file.Dispose() }
+          }
+        }
+        $script = [regex]::Escape($env:AB_FIXTURE_SCRIPT)
+        $scriptArg = '"' + $script + '"'
+        if ($env:AB_FIXTURE_SCRIPT -notmatch '\s') { $scriptArg += '|' + $script }
+        [ordered]@{
+          snapshot = 'found'
+          nodeImage = if ($worker.Name) { $worker.Name -ieq 'node.exe' } else { $null }
+          imageMachine = Read-ImageMachine $worker.ExecutablePath
+          sameNodePath = if ($worker.ExecutablePath) { $worker.ExecutablePath -ieq $env:AB_FIXTURE_NODE } else { $null }
+          expectedScriptArg = if ($worker.CommandLine) {
+            $worker.CommandLine -match ('^(?:"[^"]+"|\S+)\s+(?:' + $scriptArg + ')(?:\s|$)')
+          } else { $null }
+        } | ConvertTo-Json -Compress
+      `;
+      const result = spawnSync('powershell.exe', [
+        '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(query, 'utf16le').toString('base64'),
+      ], {
+        encoding: 'utf8', timeout: 2000, maxBuffer: 4096, windowsHide: true,
+        env: { ...process.env, AB_FIXTURE_NODE: process.execPath,
+          AB_FIXTURE_SCRIPT: join(home, 'node_modules', 'grok-stub.cjs') },
+      });
+      const unknown = reason => ({ snapshot: 'unknown', reason });
+      if (result.error) return unknown(result.error.code === 'ETIMEDOUT' ? 'timeout' : 'query-error');
+      if (result.status == null) return unknown('no-exit-status');
+      if (result.status !== 0) return unknown('nonzero-exit');
+
+      let snapshot;
+      try { snapshot = JSON.parse(result.stdout); } catch { return unknown('invalid-json'); }
+      if (snapshot?.snapshot === 'not-found') return { snapshot: 'not-found' };
+      if (snapshot?.snapshot !== 'found') return unknown('unexpected-response');
+      const flag = value => typeof value === 'boolean' ? value : null;
+      return {
+        snapshot: 'found',
+        nodeImage: flag(snapshot.nodeImage),
+        imageMachine: ['x86', 'x64', 'arm64'].includes(snapshot.imageMachine) ? snapshot.imageMachine : null,
+        sameNodePath: flag(snapshot.sameNodePath),
+        expectedScriptArg: flag(snapshot.expectedScriptArg),
+      };
+    };
     const bridge = (args, host) => spawnSync(binary, args, {
       cwd: home, env: { ...isoEnv, ...hostEnv[host] }, encoding: 'utf8', timeout: 8000, windowsHide: true,
     });
@@ -473,6 +627,10 @@ async function runAll() {
             (process.platform === 'win32' ? entry.pid === session.process_id : entry.argv.includes(prompt))),
           () => {
             const rows = readTrace().slice(before).map(({ worker: name, pid, argv }) => ({ name, pid, argv }));
+            const windowsGrok = process.platform === 'win32' && host === 'codex' && worker === 'grok'
+              ? { jsEntry: existsSync(grokEntered + session.process_id) ? 'observed' : 'unknown',
+                process: windowsGrokProcess(session.process_id) }
+              : undefined;
             const inspect = (args) => {
               const output = bridge(args, host);
               if (output.status !== 0) return { status: output.status, error: output.error?.code };
@@ -486,7 +644,7 @@ async function runAll() {
             const pty = read.data_base64 ? Buffer.from(read.data_base64, 'base64').toString('utf8') : null;
             return 'no recorded ' + host + ' → ' + worker + ' subprocess: ' + JSON.stringify({
               expectedPid: session.process_id, rows, phase: state.phase, processId: state.process_id,
-              exitCode: state.exit_code, error: state.error, pty,
+              exitCode: state.exit_code, error: state.error, pty, windowsGrok,
             });
           });
           assert.strictEqual(launch.worker, worker);
@@ -531,24 +689,35 @@ async function runAll() {
       deniedEffort('grok', 'fixture-grok', 'off', true);
       writeFileSync(grokEffort, 'help capability applies only to fixture');
 
-      const discover = (override, worker = 'grok') => {
+      const discover = (override, worker = 'grok', installedFixtureEnv = {}) => {
         const first = readTrace().length;
+        const env = { ...isoEnv, ...hostEnv.agy, ...installedFixtureEnv };
+        if (override) env[worker === 'cursor-agent' ? cursorBin : worker.toUpperCase() + '_BIN'] = override;
+        if (Object.hasOwn(env, 'GEMINI_BIN') && env.GEMINI_BIN === undefined) delete env.GEMINI_BIN;
         const result = spawnSync(binary, ['doctor', '--worker', worker], {
-          cwd: home, env: { ...isoEnv, ...hostEnv.agy, ...(override ? { [worker.toUpperCase() + '_BIN']: override } : {}) },
+          cwd: home, env,
           encoding: 'utf8', timeout: 8000, windowsHide: true,
         });
         assert.strictEqual(result.error, undefined, String(result.error));
         const probes = readTrace().slice(first);
-        const discoveryArgs = entry => {
-          if (worker !== 'copilot') return entry.argv;
-          assert.equal(entry.argv[0], '--no-auto-update');
-          return entry.argv.slice(1);
-        };
-        assert.ok(probes.every(entry => {
-          const args = discoveryArgs(entry);
-          return args.length === 1 && !entry.inheritedHost && ['--version', '--help'].includes(args[0]);
-        }));
-        if (!override) assert(probes[0] && discoveryArgs(probes[0])[0] === '--version');
+        if (worker === 'copilot') {
+          const discoveryArgs = entry => {
+            if (worker !== 'copilot') return entry.argv;
+            assert.equal(entry.argv[0], '--no-auto-update');
+            return entry.argv.slice(1);
+          };
+          assert.ok(probes.every(entry => {
+            const args = discoveryArgs(entry);
+            return args.length === 1 && !entry.inheritedHost && ['--version', '--help'].includes(args[0]);
+          }));
+          if (!override) assert(probes[0] && discoveryArgs(probes[0])[0] === '--version');
+        } else {
+          assert.ok(probes.every(entry => entry.worker === worker && !entry.inheritedHost &&
+            (worker === 'opencode'
+              ? ['--version', 'run --help'].includes(entry.argv.join(' '))
+              : entry.argv.length === 1 && ['--version', '--help'].includes(entry.argv[0]))));
+          if (!override) assert.equal(probes[0]?.argv[0], '--version');
+        }
         return result.stdout.split('\n').filter(line => line.trim().startsWith('{'))
           .map(line => JSON.parse(line)).find(entry => entry.worker_capabilities)
           .worker_capabilities;
@@ -730,6 +899,378 @@ async function runAll() {
         assert.notStrictEqual(denied.status, 0);
         assert.strictEqual(readTrace().length, before);
       }
+
+      const openCodeModel = 'fixture/fixture-model';
+      const openCodeDoctor = discover(undefined, 'opencode');
+      assert.equal(openCodeDoctor.availability, 'available');
+      assert.equal(openCodeDoctor.headless, 'available');
+      assert.equal(openCodeDoctor.effort, 'unsupported');
+      const beforeMissingOpenCode = readTrace().length;
+      assert.equal(discover(join(home, 'missing-opencode'), 'opencode').availability, 'not_installed');
+      assert.equal(readTrace().length, beforeMissingOpenCode, 'missing OpenCode cannot probe an unrelated Worker');
+      const openCodePrompt = 'OpenCode & literal 中文\nsecond line';
+      const startOpenCode = (prompt, model = openCodeModel, work = cwd) => success([
+        'create', '--worker', 'opencode', '--cwd', work, ...(model ? ['--model', model] : []), '--prompt', prompt,
+      ], 'codex').session;
+      const waitOpenCode = session => success(['wait', '--session', session, '--for', 'exit',
+        '--timeout-ms', '5000'], 'codex');
+      const closeOpenCode = session => success(['close', '--session', session], 'codex').accepted;
+      const openCodeOutput = session => ['output', '--session', session, '--turn', '1'];
+      const assertNoOpenCodeOutput = session => {
+        const reply = bridge(openCodeOutput(session), 'codex');
+        assert.notStrictEqual(reply.status, 0);
+        assert.strictEqual(JSON.parse(reply.stdout).ok, false);
+      };
+      const rooms = [cwd, join(home, 'second OpenCode project')];
+      mkdirSync(rooms[1]);
+      const samples = rooms.map((work, i) => {
+        const value = 'OpenCode 临时内容 ' + i + ':' + require('node:crypto').randomUUID();
+        writeFileSync(join(work, 'opencode-sample.txt'), value);
+        return value;
+      });
+      const openCodeSessions = [];
+      try {
+        for (const [i, work] of rooms.entries()) {
+          const prompt = i === 0 ? openCodePrompt : 'Reconcile OpenCode late text ' + openCodePrompt;
+          const before = readTrace().length;
+          const session = startOpenCode(prompt, i === 0 ? openCodeModel : null, work);
+          openCodeSessions.push(session);
+          const proc = await poll(() => readTrace().slice(before).find(entry => entry.argv.at(-1) === prompt),
+            'OpenCode fixture did not receive the literal prompt');
+          assert.equal(proc.worker, 'opencode');
+          assert.equal(realPath(proc.cwd), realPath(work));
+          assert.strictEqual(proc.inheritedHost, false);
+          assert.deepStrictEqual(proc.argv, ['run', '--standalone', '--format', 'json',
+            ...(i === 0 ? ['--model', openCodeModel] : []), '--', prompt]);
+        }
+        assert.notStrictEqual(openCodeSessions[0], openCodeSessions[1]);
+        for (const [i, session] of openCodeSessions.entries()) {
+          const state = waitOpenCode(session);
+          assert(state.satisfied && !state.timed_out && state.exit_code === 0);
+          const report = success(openCodeOutput(session), 'codex');
+          assert.equal(report.session, session);
+          assert.equal(report.source, 'opencode_headless_jsonl');
+          assert.equal(report.text, samples[i]);
+          assert.equal(report.eof, true);
+          assert.equal(readFileSync(join(rooms[i], 'opencode-sample.txt'), 'utf8'), samples[i]);
+          const { launch } = success(['show', '--session', session], 'codex');
+          assert.equal(launch.requested.model ?? null, i === 0 ? openCodeModel : null);
+          assert.equal(launch.applied.model ?? null, i === 0 ? openCodeModel : null);
+          assert.equal(launch.effective.model ?? null, null);
+        }
+      } finally {
+        for (const session of openCodeSessions) assert.strictEqual(closeOpenCode(session), true);
+      }
+      for (const [prompt, model] of [
+        ['unknown OpenCode provider', 'unknown/fixture-model'],
+        ['mixed OpenCode session', openCodeModel],
+        ['incomplete OpenCode result', openCodeModel],
+      ]) {
+        const before = readTrace().length;
+        const session = startOpenCode(prompt, model);
+        try {
+          const state = waitOpenCode(session);
+          assert(state.satisfied && !state.timed_out && Number.isInteger(state.exit_code) && state.exit_code !== 0);
+          assert.equal(state.outcome, 'process_failed');
+          assertNoOpenCodeOutput(session);
+          assert.deepStrictEqual(readTrace().slice(before)
+            .filter(entry => entry.argv.at(-1) === prompt).map(entry => entry.worker), ['opencode']);
+        } finally {
+          assert.strictEqual(closeOpenCode(session), true);
+        }
+      }
+      const heldOpenCode = startOpenCode('hold OpenCode fixture');
+      let openCodeClosed = false;
+      try {
+        const proc = await poll(() => readTrace().find(entry => entry.argv.at(-1) === 'hold OpenCode fixture'),
+          'OpenCode cancel fixture did not start');
+        assertNoOpenCodeOutput(heldOpenCode);
+        assert.strictEqual(closeOpenCode(heldOpenCode), true);
+        openCodeClosed = true;
+        assert(!success(['list'], 'codex').sessions.some(entry => entry.session === heldOpenCode));
+        await poll(() => {
+          try { process.kill(proc.pid, 0); return false; }
+          catch (error) { if (error.code === 'ESRCH') return true; throw error; }
+        }, 'OpenCode child remained after closing its owning session');
+      } finally {
+        if (!openCodeClosed) assert.strictEqual(closeOpenCode(heldOpenCode), true);
+      }
+      const openCodeArgs = ['create', '--worker', 'opencode', '--cwd', cwd, '--prompt', 'do not start OpenCode'];
+      const beforeDeniedOpenCode = readTrace().length;
+      for (const host of ['agy', 'manual']) {
+        assert.notStrictEqual(bridge(openCodeArgs, host).status, 0);
+      }
+      for (const extra of [
+        ['--always-approve'], ['--pi-policy', join(home, 'no-policy')], ['--model', openCodeModel + '#variant'],
+      ]) assert.notStrictEqual(bridge([...openCodeArgs, ...extra], 'codex').status, 0);
+      assert.notStrictEqual(bridge(['terminal', '--worker', 'opencode', '--cwd', cwd], 'codex').status, 0);
+      assert.equal(readTrace().length, beforeDeniedOpenCode, 'unsupported host or option must not probe or start OpenCode');
+      for (const variant of ['no-json', 'no-standalone', 'effort']) {
+        const extra = variant === 'effort' ? ['--effort', 'low'] : [];
+        if (!extra.length) writeFileSync(openCodeHelp, variant);
+        try {
+          const before = readTrace().length;
+          const denied = bridge([...openCodeArgs, ...extra], 'codex');
+          assert.notStrictEqual(denied.status, 0);
+          assert.match(denied.stdout + denied.stderr, extra.length ? /effort/i : /headless|json|standalone/i);
+          assert.deepStrictEqual(readTrace().slice(before).map(entry => [entry.worker, entry.argv]),
+            extra.length ? [] : [['opencode', ['--version']], ['opencode', ['run', '--help']]]);
+        } finally {
+          if (!extra.length) rmSync(openCodeHelp);
+        }
+      }
+      // Each override applies to the doctor process only; the Runtime below
+      // still has both fixtures. A missing override must not fall back to the
+      // other installed CLI, and probing must never submit a prompt.
+      const missingAgy = join(home, 'missing-agy');
+      const missingGemini = join(home, 'missing-gemini');
+      for (const [agyBin, geminiBin, expectedAgy, expectedGemini] of [
+        [undefined, undefined, 'available', 'available'],
+        [missingAgy, undefined, 'not_installed', 'available'],
+        [undefined, missingGemini, 'available', 'not_installed'],
+      ]) {
+        const fixtureEnv = {
+          AGY_BIN: agyBin ?? isoEnv.AGY_BIN,
+          GEMINI_BIN: geminiBin ?? isoEnv.GEMINI_BIN,
+        };
+        assert.equal(discover(agyBin, 'agy', fixtureEnv).availability, expectedAgy);
+        const info = discover(geminiBin, 'gemini', fixtureEnv);
+        assert.equal(info.availability, expectedGemini);
+        if (!geminiBin) {
+          assert.equal(info.headless, 'available');
+          assert.equal(info.model, 'available');
+          assert.equal(info.effort, 'unsupported');
+        }
+      }
+      assert.equal(discover(undefined, 'gemini', { GEMINI_BIN: undefined }).headless, 'available');
+      for (const variant of ['no-prompt', 'no-json']) {
+        writeFileSync(geminiHelpVariant, variant);
+        try {
+          const before = readTrace().length;
+          const result = bridge(['create', '--worker', 'gemini', '--cwd', cwd, '--prompt', variant], 'codex');
+          assert.notStrictEqual(result.status, 0);
+          assert.match(result.stderr + result.stdout, /headless|prompt|output-format/i);
+          assert.deepStrictEqual(readTrace().slice(before).map(entry => [entry.worker, entry.argv]),
+            [['gemini', ['--version']], ['gemini', ['--help']]]);
+        } finally {
+          rmSync(geminiHelpVariant);
+        }
+      }
+      const samplePath = join(cwd, 'gemini-sample.txt');
+      const geminiSample = 'Gemini 临时内容 ' + require('node:crypto').randomUUID();
+      writeFileSync(samplePath, geminiSample);
+      const beginGemini = (prompt, model) => success(['create', '--worker', 'gemini', '--cwd', cwd,
+        ...(model ? ['--model', model] : []), '--prompt', prompt], 'codex').session;
+      const waitGemini = (session, timeout = '5000') => success(['wait', '--session', session,
+        '--for', 'exit', '--timeout-ms', timeout], 'codex');
+      const geminiOutput = session => ['output', '--session', session, '--turn', '1'];
+      const assertNoGeminiOutput = session => {
+        const reply = bridge(geminiOutput(session), 'codex');
+        assert.notStrictEqual(reply.status, 0);
+        assert.strictEqual(JSON.parse(reply.stdout).ok, false);
+      };
+      for (const model of [undefined, 'fixture/gemini-v1']) {
+        const prompt = model ? 'Read Gemini file with 中文 spaces & literal' : 'Read Gemini file with default model';
+        const session = beginGemini(prompt, model);
+        try {
+          const proc = await poll(() => readTrace().find(entry => entry.argv.includes('--prompt=' + prompt)),
+            'Gemini CLI was not started');
+          assert.equal(proc.worker, 'gemini');
+          assert.equal(realPath(proc.cwd), expectedCwd);
+          assert.equal(proc.inheritedHost, false);
+          const expected = ['--output-format=json', '--prompt=' + prompt];
+          if (model) expected.push('--model=' + model);
+          assert.deepStrictEqual([...proc.argv].sort(), expected.sort());
+          const state = waitGemini(session);
+          assert(state.satisfied && !state.timed_out && state.exit_code === 0);
+          const report = success(geminiOutput(session), 'codex');
+          assert.equal(report.session, session);
+          assert.equal(report.source, 'gemini_headless_json');
+          assert.equal(report.text, geminiSample);
+          const transcript = success(['read', '--session', session], 'codex');
+          assert(!Buffer.from(transcript.data_base64, 'base64').toString('utf8')
+            .includes(geminiPrivateDiagnostic), 'Gemini diagnostics must not reach the Bridge transcript');
+          assert.equal(report.eof, true);
+          assert.equal(readFileSync(samplePath, 'utf8'), geminiSample);
+          const { launch } = success(['show', '--session', session], 'codex');
+          assert.strictEqual(launch.requested.model ?? null, model ?? null);
+          assert.strictEqual(launch.applied.model ?? null, model ?? null);
+          assert.strictEqual(launch.effective.model ?? null, null);
+        } finally {
+          assert.equal(success(['close', '--session', session], 'codex').accepted, true);
+        }
+      }
+      for (const [absent, installed] of [['agy', 'gemini'], ['gemini', 'agy']]) {
+        const executable = isoEnv[absent.toUpperCase() + '_BIN'];
+        const parked = executable + '.parked';
+        renameSync(executable, parked);
+        try {
+          const before = readTrace().length;
+          const denied = bridge(['create', '--worker', absent, '--cwd', cwd, '--prompt', 'cannot fall back'], 'codex');
+          assert.notEqual(denied.status, 0);
+          assert.equal(readTrace().length, before, 'missing CLI must not start or probe the other CLI');
+          const session = success(['create', '--worker', installed, '--cwd', cwd, '--prompt',
+            'only ' + installed + ' installed'], 'codex').session;
+          try {
+            assert.equal(waitGemini(session).exit_code, 0);
+            const report = success(geminiOutput(session), 'codex');
+            assert.equal(report.source, installed + '_headless_json');
+            assert.equal(report.text, installed === 'gemini' ? geminiSample : agySample);
+            const launched = readTrace().slice(before);
+            assert.ok(launched.length > 0 && launched.every(entry => entry.worker === installed));
+          } finally {
+            assert.equal(success(['close', '--session', session], 'codex').accepted, true);
+          }
+        } finally {
+          renameSync(parked, executable);
+        }
+      }
+      for (const prompt of ['Gemini error envelope fixture', 'Gemini nonzero exit fixture']) {
+        const session = beginGemini(prompt);
+        try {
+          const state = waitGemini(session);
+          assert(state.satisfied && !state.timed_out && Number.isInteger(state.exit_code) && state.exit_code !== 0);
+          assert.equal(state.outcome, 'process_failed');
+          assertNoGeminiOutput(session);
+        } finally {
+          assert.equal(success(['close', '--session', session], 'codex').accepted, true);
+        }
+      }
+      const loginPrompt = 'hold Gemini login fixture';
+      const loginSession = beginGemini(loginPrompt);
+      let geminiClosed = false;
+      try {
+        const proc = await poll(() => readTrace().find(entry => entry.argv.includes('--prompt=' + loginPrompt)),
+          'Gemini login fixture did not start');
+        const state = waitGemini(loginSession, '50');
+        assert(!state.satisfied && state.timed_out, 'login waiting is not a completed result');
+        assertNoGeminiOutput(loginSession);
+        const send = bridge(['send', '--session', loginSession, '--text', 'not a Gemini prompt'], 'codex');
+        assert.notStrictEqual(send.status, 0, 'headless Gemini must not accept PTY input');
+        assert.equal(success(['close', '--session', loginSession], 'codex').accepted, true);
+        geminiClosed = true;
+        await poll(() => {
+          try { process.kill(proc.pid, 0); return false; }
+          catch (error) { if (error.code === 'ESRCH') return true; throw error; }
+        }, 'Gemini child remained after closing its owning session');
+      } finally {
+        if (!geminiClosed) success(['close', '--session', loginSession], 'codex');
+      }
+      const beforeGeminiDenied = readTrace();
+      for (const host of ['agy', 'gemini', 'manual']) {
+        const denied = bridge(['create', '--worker', 'gemini', '--cwd', cwd, '--prompt', 'denied Gemini'], host);
+        assert.notStrictEqual(denied.status, 0);
+      }
+      assert.deepStrictEqual(readTrace(), beforeGeminiDenied, 'forbidden hosts must not probe or launch Gemini');
+      for (const options of [['--always-approve'], ['--pi-policy', join(home, 'no-policy')]]) {
+        const denied = bridge(['create', '--worker', 'gemini', '--cwd', cwd, '--prompt', 'denied option', ...options], 'codex');
+        assert.notStrictEqual(denied.status, 0);
+      }
+      const terminal = bridge(['terminal', '--worker', 'gemini', '--cwd', cwd], 'codex');
+      assert.notStrictEqual(terminal.status, 0);
+      assert.deepStrictEqual(readTrace(), beforeGeminiDenied, 'forbidden Gemini requests must not probe or launch');
+      const noEffort = bridge(['create', '--worker', 'gemini', '--cwd', cwd, '--prompt', 'denied effort', '--effort', 'low'], 'codex');
+      assert.notStrictEqual(noEffort.status, 0);
+      assert.match(noEffort.stderr + noEffort.stdout, /effort/i);
+      assert.ok(readTrace().slice(beforeGeminiDenied.length).every(entry => entry.worker === 'gemini' &&
+        entry.argv.length === 1 && ['--version', '--help'].includes(entry.argv[0])), 'unsupported effort must never dispatch');
+      assert.deepStrictEqual(success(['list']).sessions, [], 'Gemini fixture sessions must be cleaned up');
+      const cursorCaps = discover(undefined, 'cursor-agent');
+      assert.equal(cursorCaps.availability, 'available');
+      assert.equal(cursorCaps.version, '2026.10.22-27dcf5f');
+      assert.equal(cursorCaps.headless, 'available');
+      assert.equal(cursorCaps.effort, 'unsupported');
+      assert.notEqual(discover(cursorEditor, 'cursor-agent').headless, 'available');
+
+      const cursorWork = join(home, 'Cursor project');
+      mkdirSync(cursorWork);
+      const cursorSample = 'Cursor 临时内容:' + require('node:crypto').randomUUID();
+      writeFileSync(join(cursorWork, 'cursor-sample.txt'), cursorSample);
+      const cursorArgs = ['create', '--worker', 'cursor-agent', '--cwd', cursorWork];
+      const startCursor = (prompt, model) => success([...cursorArgs,
+        ...(model ? ['--model', model] : []), '--prompt', prompt], 'codex').session;
+      const cursorOutput = session => ['output', '--session', session, '--turn', '1'];
+      const assertNoCursorOutput = session => {
+        const reply = bridge(cursorOutput(session), 'codex');
+        assert.notStrictEqual(reply.status, 0);
+        assert.strictEqual(JSON.parse(reply.stdout).ok, false);
+      };
+      const cursorWait = (session, ms) => success(['wait', '--session', session, '--for', 'exit',
+        '--timeout-ms', String(ms)], 'codex');
+      const closeCursor = session => {
+        assert.strictEqual(success(['close', '--session', session], 'codex').accepted, true);
+        assert(!success(['list'], 'codex').sessions.some(entry => entry.session === session));
+      };
+
+      const cursorPrompt = 'Cursor & literal 中文\nsecond line';
+      const cursorSession = startCursor(cursorPrompt, cursorModel);
+      try {
+        const proc = await poll(() => readTrace().find(entry => entry.argv.at(-1) === cursorPrompt),
+          'Cursor Agent fixture did not receive the literal prompt');
+        assert.equal(proc.worker, 'cursor-agent');
+        assert.equal(realpathSync.native(proc.cwd), realpathSync.native(cursorWork));
+        assert.strictEqual(proc.inheritedHost, false);
+        assert.deepStrictEqual(proc.argv, ['--print', '--output-format', 'json',
+          '--model', cursorModel, '--', cursorPrompt]);
+        const state = cursorWait(cursorSession, 5000);
+        assert(state.satisfied && !state.timed_out && state.exit_code === 0);
+        const report = success(cursorOutput(cursorSession), 'codex');
+        assert.equal(report.session, cursorSession);
+        assert.equal(report.source, 'cursor_agent_headless_json');
+        assert.equal(report.text, cursorSample);
+        assert.equal(report.eof, true);
+        assert.equal(readFileSync(join(cursorWork, 'cursor-sample.txt'), 'utf8'), cursorSample);
+        const { launch } = success(['show', '--session', cursorSession], 'codex');
+        assert.equal(launch.requested.model, cursorModel);
+        assert.equal(launch.applied.model, cursorModel);
+        assert.equal(launch.effective.model ?? null, null);
+      } finally {
+        closeCursor(cursorSession);
+      }
+      for (const prompt of ['Cursor explicit error', 'Cursor missing association',
+        'Cursor incomplete result', 'Cursor unsuccessful exit']) {
+        const session = startCursor(prompt);
+        try {
+          const state = cursorWait(session, 5000);
+          assert(state.satisfied && !state.timed_out && Number.isInteger(state.exit_code) && state.exit_code !== 0);
+          assert.equal(state.outcome, 'process_failed');
+          assertNoCursorOutput(session);
+          const calls = readTrace().filter(entry => entry.argv.at(-1) === prompt);
+          assert.deepStrictEqual(calls.map(entry => [entry.worker, entry.argv]),
+            [['cursor-agent', ['--print', '--output-format', 'json', '--', prompt]]]);
+        } finally {
+          closeCursor(session);
+        }
+      }
+
+      const waitingCursor = startCursor(cursorBlocked);
+      let cursorClosed = false;
+      try {
+        const proc = await poll(() => readTrace().find(entry => entry.argv.at(-1) === cursorBlocked),
+          'Cursor permission fixture did not start');
+        const state = cursorWait(waitingCursor, 250);
+        assert(!state.satisfied && state.timed_out);
+        assertNoCursorOutput(waitingCursor);
+        closeCursor(waitingCursor);
+        cursorClosed = true;
+        await poll(() => {
+          try { process.kill(proc.pid, 0); return false; }
+          catch (error) { if (error.code === 'ESRCH') return true; throw error; }
+        }, 'Cursor child remained after closing its owning session');
+        assertNoCursorOutput(waitingCursor);
+      } finally {
+        if (!cursorClosed) closeCursor(waitingCursor);
+      }
+      const beforeCursorDenied = readTrace().length;
+      for (const host of ['agy', 'manual']) {
+        assert.notStrictEqual(bridge([...cursorArgs, '--prompt', 'do not start Cursor'], host).status, 0);
+      }
+      for (const extra of [['--always-approve'], ['--pi-policy', join(home, 'no-policy')],
+        ['--effort', 'low'], ['--dangerously-bypass']]) {
+        assert.notStrictEqual(bridge([...cursorArgs, '--prompt', 'do not start Cursor', ...extra], 'codex').status, 0);
+      }
+      assert.notStrictEqual(bridge(['terminal', '--worker', 'cursor-agent', '--cwd', cursorWork], 'codex').status, 0);
+      assert.equal(readTrace().length, beforeCursorDenied, 'denied Cursor host or option must not probe or launch');
 
       const copilotCaps = discover(undefined, 'copilot');
       assert.equal(copilotCaps.availability, 'available');
@@ -1189,7 +1730,7 @@ setTimeout(() => {
   }
 });
 
-  for (const worker of ['agy', 'copilot']) await test(worker + ' native probe requires explicit opt-in and a dedicated temporary directory', () => {
+  for (const worker of ['agy', 'opencode', 'gemini', 'cursor-agent', 'copilot']) await test(worker + ' native probe requires explicit opt-in and a dedicated temporary directory', () => {
     const probe = join(root, 'scripts', worker + '-worker-probe.mjs');
     const call = (args) => spawnSync(process.execPath, [probe, ...args], {
       encoding: 'utf8', windowsHide: true,

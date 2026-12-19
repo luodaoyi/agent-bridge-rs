@@ -19,7 +19,11 @@ pub(crate) enum HookEffect {
 
 pub(crate) fn blocked_reason(worker: WorkerKind, screen: &str) -> Option<&'static str> {
     match worker {
-        WorkerKind::Agy | WorkerKind::Copilot => None,
+        WorkerKind::Agy
+        | WorkerKind::OpenCode
+        | WorkerKind::Gemini
+        | WorkerKind::CursorAgent
+        | WorkerKind::Copilot => None,
         WorkerKind::Grok => {
             if screen.contains("Run Grok Build in a project directory?") {
                 Some("grok-project-directory")
@@ -68,7 +72,13 @@ pub(crate) fn phase_from_title(worker: WorkerKind, title: Option<&str>) -> Optio
     let title = title?.trim();
     let lower = title.to_ascii_lowercase();
     let suffix = match worker {
-        WorkerKind::Agy | WorkerKind::Copilot => return None,
+        WorkerKind::Agy
+        | WorkerKind::OpenCode
+        | WorkerKind::Gemini
+        | WorkerKind::CursorAgent
+        | WorkerKind::Copilot => {
+            return None;
+        }
         WorkerKind::Grok => "grok",
         WorkerKind::Codex => "codex",
         WorkerKind::Pi => {

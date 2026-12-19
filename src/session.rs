@@ -1,6 +1,8 @@
 mod agy;
 mod copilot;
+mod cursor_agent;
 mod io;
+mod opencode;
 mod policy;
 mod process;
 mod registry;

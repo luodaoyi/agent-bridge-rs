@@ -51,6 +51,9 @@ enum DoctorTarget {
     Codex,
     Pi,
     Agy,
+    OpenCode,
+    Gemini,
+    CursorAgent,
     Copilot,
 }
 
@@ -64,9 +67,12 @@ impl std::str::FromStr for DoctorTarget {
             "codex" => Ok(Self::Codex),
             "pi" => Ok(Self::Pi),
             "agy" => Ok(Self::Agy),
+            "opencode" => Ok(Self::OpenCode),
+            "gemini" => Ok(Self::Gemini),
+            "cursor-agent" => Ok(Self::CursorAgent),
             "copilot" => Ok(Self::Copilot),
             other => bail!(
-                "unsupported doctor worker target: {other}; expected 'all', 'grok', 'codex', 'pi', 'agy', or 'copilot'"
+                "unsupported doctor worker target: {other}; expected 'all', 'grok', 'codex', 'pi', 'agy', 'opencode', 'gemini', 'cursor-agent', or 'copilot'"
             ),
         }
     }
@@ -417,15 +423,28 @@ fn doctor(target: DoctorTarget) -> Result<i32> {
             (probe_worker(WorkerKind::Pi)?, None)
         }
         DoctorTarget::Agy => (probe_worker(WorkerKind::Agy)?, None),
+        DoctorTarget::OpenCode => (probe_worker(WorkerKind::OpenCode)?, None),
+        DoctorTarget::Gemini => (probe_worker(WorkerKind::Gemini)?, None),
+        DoctorTarget::CursorAgent => (probe_worker(WorkerKind::CursorAgent)?, None),
         DoctorTarget::Copilot => (probe_worker(WorkerKind::Copilot)?, None),
         DoctorTarget::All => {
             let grok_ok = probe_worker(WorkerKind::Grok)?;
             let codex_ok = probe_worker(WorkerKind::Codex)?;
             let pi_ok = probe_worker(WorkerKind::Pi)?;
             let agy_ok = probe_worker(WorkerKind::Agy)?;
+            let opencode_ok = probe_worker(WorkerKind::OpenCode)?;
+            let gemini_ok = probe_worker(WorkerKind::Gemini)?;
+            let cursor_agent_ok = probe_worker(WorkerKind::CursorAgent)?;
             let copilot_ok = probe_worker(WorkerKind::Copilot)?;
             (
-                grok_ok || codex_ok || pi_ok || agy_ok || copilot_ok,
+                grok_ok
+                    || codex_ok
+                    || pi_ok
+                    || agy_ok
+                    || opencode_ok
+                    || gemini_ok
+                    || cursor_agent_ok
+                    || copilot_ok,
                 Some(HooksTarget::All),
             )
         }
