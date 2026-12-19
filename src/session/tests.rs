@@ -621,7 +621,8 @@ fn builds_only_interactive_grok_arguments() {
         config.dangerously_bypass,
         TEST_PROVIDER_SESSION_ID,
         Some(&grok_home),
-    );
+    )
+    .unwrap();
     assert_eq!(command.get_env("GROK_BRIDGE_SESSION"), None);
     assert_eq!(command.get_env("GROK_BRIDGE_HOOK_TOKEN"), None);
     assert_eq!(command.get_env("GROK_HOME"), Some(grok_home.as_os_str()));
@@ -3861,11 +3862,12 @@ fn turns_read_paginates_utf8_safely_across_multiple_turns() {
 }
 
 #[test]
-fn non_pi_session_rejects_structured_turn_output_with_clear_message() {
+fn terminal_only_worker_rejects_structured_turn_output_with_clear_message() {
     let session = test_session(SessionPhase::Idle);
     let err = session.read_turn_output(None, 0, 4096).unwrap_err();
     let msg = format!("{err:#}");
-    assert!(msg.contains("only available for pi sessions"), "{msg}");
+    let supported = "only available for Pi and AGY sessions";
+    assert!(msg.contains(supported), "{msg}");
     assert!(msg.contains("read"), "{msg}");
 }
 
@@ -4514,7 +4516,8 @@ fn runtime_rejects_codex_worker_for_codex_host_before_opening_a_session() {
     let Err(error) = result else {
         panic!("Runtime unexpectedly created a Codex session for a Codex host");
     };
-    assert!(error.to_string().contains("Codex hosts can use Grok or Pi"));
+    let expected = "Codex hosts can use Grok, Pi, or AGY workers, not a Codex worker";
+    assert!(error.to_string().contains(expected));
     assert!(host.list().unwrap().is_empty());
 }
 

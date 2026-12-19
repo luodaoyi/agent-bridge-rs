@@ -50,6 +50,16 @@ Pi 的 `output --out` 以首个响应锁定轮次，验证同会话、轮次和�
 
 同一任务给 `create` 自己生成的唯一 `--owner` 标签，记录 Runtime 与返回的会话句柄。丢失响应时先 `list` 对照原 owner，只在与原 Runtime 和唯一会话一致时继续；未取得确定结果不要重发创建、输入或采纳输出。对同一会话 `close --session` 后核实结束，再决定是否启动写入者。owner 标签用于关联，不是认证或跨重启的通用去重令牌。
 
+## AGY 单次 Worker（#112）
+
+现有五种宿主调用不变；仅已识别的 Codex 宿主可 `create --worker agy --prompt …`。无标记手工调用、AGY 自派、`terminal --worker agy`、Pi 角色策略和显式自动批准均不支持。不会用 Gemini CLI 代替 AGY。按 `AGY_BIN`、PATH、官方默认位置解析，`doctor --worker agy` 只查本机版本与 `--help`，不登录、不发模型请求。
+
+以独立参数调用官方 [Antigravity CLI](https://antigravity.google/docs/cli/reference/) 的单次 JSON 模式，关闭 slash 扩展、使用嵌入语言服务器，不附加权限绕过。使用会话级 `--settings` 和 `{"agentMode":""}` 固定标准模式，不继承 AGY 无界面启动可能采用的 `auto` 模式，也不写入全局配置；缺少此选项时只探测，不派发任务。既有用户权限规则仍然生效；这不是受限审计模式或 OS 沙箱。AGY 无界面模式可能拒绝需批准的工具后继续完成，因此成功 JSON 只证明收到答复，不证明工具副作用或工程验收。
+
+AGY 跑在现有 Runtime 创建的进程组或 Job Object 里；`close --session` 仍由 Runtime 清理同一范围，不借用其他会话。stdout 单独解析，只有成功退出且返回完整 JSON 才发布一轮结果；stderr、退出码和部分内容不冒充报告。通过 `output --session <handle> --turn 1` 读取，`source=agy_headless_json`。stdout 与所得结果只在本会话内部使用；现有账号/凭据不打印。AGY 不支持在同会话发送第二个提示。已传递参数和实际模型生效仍是两件事，没有证据时保持未知。
+
+默认 CI 只用临时可执行程序检查实际 argv、cwd、stdout/stderr 分离、结果拒绝及取消；不运行真实模型，离线全绿不表示真实验收通过。原生实测需显式执行 `node scripts/agy-worker-probe.mjs --run-live <绝对 Bridge 路径> <绝对 AGY 路径> <系统临时目录下专用空目录的绝对路径> [模型]`。使用待验提交构建的 Bridge、原生已登录的 AGY CLI 和当前用户的正常配置；未指定模型时不传 `--model`，不要求单独的 API Key，也不复制或重写登录配置。受控 Codex 宿主标记只用于桥接，不启动 Codex CLI。Windows 原生管道沿用正常账户身份；如已有 Runtime 正在运行，探针会停止且不会接管它。探针为 Bridge、工作目录和进程临时文件分配自有子目录；校验随机文件内容、同一会话正常退出、关闭及工作目录未改，只输出脱敏证据。探针不是文件系统沙箱。只清理本次创建的探针目录，不修改既有登录配置，也不删除 AGY 自身正常生成的会话历史、缓存或日志。
+
 ## 验证命令
 
 ```sh

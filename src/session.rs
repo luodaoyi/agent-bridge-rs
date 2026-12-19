@@ -1,3 +1,4 @@
+mod agy;
 mod io;
 mod policy;
 mod process;
@@ -11,6 +12,7 @@ mod web_events;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub(crate) use agy::run as run_agy_headless;
 pub(crate) use policy::PiPolicy;
 #[cfg(windows)]
 pub(crate) use process::run_windows_job_child;
@@ -309,37 +311,8 @@ impl Session {
             .take_writer()
             .context("failed to take the PTY writer")?;
         #[cfg(not(windows))]
-        let mut command = worker::build_worker_command(
-            config.worker,
-            &config.bin,
-            &config.cwd,
-            None,
-            config
-                .launch
-                .as_ref()
-                .map_or(config.model.as_deref(), worker::WorkerLaunch::model),
-            config.always_approve,
-            config.sandbox,
-            config.dangerously_bypass,
-            provider_session_id,
-            state_dir.as_deref(),
-        );
-        #[cfg(not(windows))]
-        if let Some(launch) = config.launch.as_ref() {
-            launch.apply(&mut command);
-        }
-        #[cfg(not(windows))]
-        if let Some(prompt) = config.prompt.as_deref() {
-            command.arg(prompt);
-        }
-        #[cfg(not(windows))]
-        if let Some(policy) = config.pi_policy.as_ref() {
-            worker::apply_pi_policy(&mut command, policy.path())?;
-        }
-        #[cfg(not(windows))]
-        if let Some(dir) = config.pi_turns_dir.as_deref() {
-            command.env("AGENT_BRIDGE_TURNS_DIR", dir.as_os_str());
-        }
+        let command =
+            build_unix_worker_command(&config, provider_session_id, state_dir.as_deref())?;
         #[cfg(windows)]
         let (command, launch_gate, scope_job) =
             build_windows_launcher_command(&config, provider_session_id, state_dir.as_deref())?;

@@ -34,6 +34,7 @@ pub(crate) fn resolve_worker_bin(worker: WorkerKind) -> OsString {
         WorkerKind::Grok => ("GROK_BIN", "grok", default_grok_bin()),
         WorkerKind::Codex => ("CODEX_BIN", "codex", default_codex_bin()),
         WorkerKind::Pi => ("PI_BIN", "pi", default_pi_bin()),
+        WorkerKind::Agy => return super::agy::resolve_agy_bin(),
     };
     if let Some(value) = env::var_os(env_key).filter(|value| !value.is_empty()) {
         return value;
@@ -456,7 +457,7 @@ pub(crate) fn build_worker_command(
     dangerously_bypass: bool,
     provider_session_id: &str,
     state_dir: Option<&Path>,
-) -> CommandBuilder {
+) -> Result<CommandBuilder> {
     build_worker_command_with_options(
         worker,
         bin,
@@ -485,7 +486,7 @@ pub(crate) fn build_worker_command_with_options(
     provider_session_id: &str,
     state_dir: Option<&Path>,
     codex_no_daemon: bool,
-) -> CommandBuilder {
+) -> Result<CommandBuilder> {
     let (program, prefix_args) = resolve_launch_target(bin.as_os_str());
     let mut command = CommandBuilder::new(program);
     for arg in prefix_args {
@@ -544,6 +545,7 @@ pub(crate) fn build_worker_command_with_options(
                 command.arg(prompt);
             }
         }
+        WorkerKind::Agy => bail!("AGY worker requires the headless launch path"),
         WorkerKind::Pi => {
             command.env("AGENT_BRIDGE_SESSION_ID", provider_session_id);
             command.env("AGENT_BRIDGE_WORKER", WorkerKind::Pi.as_str());
@@ -569,5 +571,5 @@ pub(crate) fn build_worker_command_with_options(
         }
     }
 
-    command
+    Ok(command)
 }

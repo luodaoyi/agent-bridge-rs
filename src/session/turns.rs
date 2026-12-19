@@ -113,7 +113,7 @@ pub(super) fn read_turn_output_from_dir(
     let available_turns = list_available_turns(dir)?;
     let Some(&latest_turn) = available_turns.last() else {
         bail!(
-            "session {session_handle} has no completed Pi turn transcript yet (show only returns the current screen; raw terminal stream is available via read)"
+            "session {session_handle} has no completed turn transcript yet (show only returns the current screen; raw terminal stream is available via read)"
         );
     };
     let target_turn = match turn {
@@ -257,17 +257,21 @@ impl Session {
                 .map_err(|_| anyhow::anyhow!("session state lock was poisoned"))?;
             (inner.session.clone(), inner.worker)
         };
-        if worker != WorkerKind::Pi {
+        if !matches!(worker, WorkerKind::Pi | WorkerKind::Agy) {
             bail!(
-                "structured turn output is only available for pi sessions (session {handle} is {worker}; show only captures the current screen, use read for raw terminal output)"
+                "structured turn output is only available for Pi and AGY sessions (session {handle} is {worker}; show only captures the current screen, use read for raw terminal output)"
             );
         }
         let Some(dir) = self.turns_dir.as_deref() else {
             bail!(
-                "session {handle} does not have a Pi turns directory configured (use read for raw terminal output)"
+                "session {handle} does not have a turn output directory configured (use read for raw terminal output)"
             );
         };
-        read_turn_output_from_dir(dir, &handle, turn, offset, limit)
+        let mut output = read_turn_output_from_dir(dir, &handle, turn, offset, limit)?;
+        if worker == WorkerKind::Agy {
+            output.source = "agy_headless_json".to_owned();
+        }
+        Ok(output)
     }
 }
 

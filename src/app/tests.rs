@@ -1536,3 +1536,46 @@ fn only_explicit_effort_requires_positive_runtime_advertisement() {
     assert!(error.to_string().contains("does not support --effort"));
     assert!(require_launch_effort(&explicit, Some(&current)).is_ok());
 }
+
+#[test]
+fn agy_is_an_explicit_headless_worker_not_a_gemini_alias() {
+    use std::ffi::OsString;
+
+    let parse = |args: &[&str]| parse_args(args.iter().copied().map(OsString::from).collect());
+    assert!(matches!(
+        parse(&["create", "--worker", "agy", "--prompt", "原样任务"]),
+        Ok(Action::Rpc {
+            request: Request::Create { worker: WorkerKind::Agy, prompt: Some(prompt), .. },
+            ..
+        }) if prompt == "原样任务"
+    ));
+    assert!(matches!(
+        parse(&["doctor", "--worker", "agy"]),
+        Ok(Action::Doctor(DoctorTarget::Agy))
+    ));
+    for args in [
+        &["create", "--worker", "agy"][..],
+        &[
+            "create",
+            "--worker",
+            "agy",
+            "--prompt",
+            "test",
+            "--pi-policy",
+            "role.json",
+        ],
+        &[
+            "create",
+            "--worker",
+            "agy",
+            "--prompt",
+            "test",
+            "--always-approve",
+        ],
+        &["create", "--worker", "gemini", "--prompt", "test"],
+        &["terminal", "--worker", "agy", "--prompt", "test"],
+        &["__hook", "--worker", "agy"],
+    ] {
+        assert!(parse(args).is_err(), "{args:?}");
+    }
+}

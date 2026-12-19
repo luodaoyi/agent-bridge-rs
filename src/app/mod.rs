@@ -50,6 +50,7 @@ enum DoctorTarget {
     Grok,
     Codex,
     Pi,
+    Agy,
 }
 
 impl std::str::FromStr for DoctorTarget {
@@ -61,8 +62,9 @@ impl std::str::FromStr for DoctorTarget {
             "grok" => Ok(Self::Grok),
             "codex" => Ok(Self::Codex),
             "pi" => Ok(Self::Pi),
+            "agy" => Ok(Self::Agy),
             other => bail!(
-                "unsupported doctor worker target: {other}; expected 'all', 'grok', 'codex', or 'pi'"
+                "unsupported doctor worker target: {other}; expected 'all', 'grok', 'codex', 'pi', or 'agy'"
             ),
         }
     }
@@ -392,7 +394,11 @@ fn probe_worker(worker_kind: WorkerKind) -> Result<bool> {
     {
         eprintln!("[pi] {}", worker::pi_missing_install_hint(&bin));
     }
-    let available = capabilities.availability.is_available();
+    let available = capabilities.availability.is_available()
+        && (worker_kind != WorkerKind::Agy
+            || capabilities
+                .headless
+                .is_some_and(worker::CapabilityStatus::is_available));
     write_json(&serde_json::json!({
         "worker": worker_kind,
         "worker_capabilities": capabilities,
@@ -408,11 +414,16 @@ fn doctor(target: DoctorTarget) -> Result<i32> {
             println!("[pi] hooks: session-scoped `-e` extension (local Pi config untouched)");
             (probe_worker(WorkerKind::Pi)?, None)
         }
+        DoctorTarget::Agy => (probe_worker(WorkerKind::Agy)?, None),
         DoctorTarget::All => {
             let grok_ok = probe_worker(WorkerKind::Grok)?;
             let codex_ok = probe_worker(WorkerKind::Codex)?;
             let pi_ok = probe_worker(WorkerKind::Pi)?;
-            (grok_ok || codex_ok || pi_ok, Some(HooksTarget::All))
+            let agy_ok = probe_worker(WorkerKind::Agy)?;
+            (
+                grok_ok || codex_ok || pi_ok || agy_ok,
+                Some(HooksTarget::All),
+            )
         }
     };
     if let Some(hooks_target) = hooks_target

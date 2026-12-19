@@ -38,6 +38,8 @@ pub(crate) struct WorkerCapabilities {
     pub(crate) model: CapabilityStatus,
     pub(crate) effort: CapabilityStatus,
     effort_levels: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) headless: Option<CapabilityStatus>,
     result: WorkerResultCapabilities,
     #[serde(skip)]
     effort_flag: Option<&'static str>,
@@ -85,6 +87,19 @@ pub(crate) fn plan_worker_launch(
     } else {
         None
     };
+    let agy = (worker == WorkerKind::Agy).then(|| probe_worker_capabilities(worker, bin));
+    if let Some(capabilities) = &agy {
+        if capabilities.headless != Some(CapabilityStatus::Available) {
+            bail!(
+                "AGY headless JSON launch capability is unavailable or could not be verified; run doctor --worker agy"
+            );
+        }
+        if model.is_some() && capabilities.model != CapabilityStatus::Available {
+            bail!(
+                "AGY model override is unavailable or could not be verified; run doctor --worker agy"
+            );
+        }
+    }
     let mut applied_effort = existing.map(str::to_owned);
     let mut effort_args = None;
     if let Some(level) = requested {
@@ -93,7 +108,7 @@ pub(crate) fn plan_worker_launch(
         {
             bail!("Pi model thinking suffix {suffix} conflicts with requested effort {level}");
         }
-        let capabilities = probe_worker_capabilities(worker, bin);
+        let capabilities = agy.unwrap_or_else(|| probe_worker_capabilities(worker, bin));
         let Some(flag) = capabilities.effort_flag else {
             bail!(
                 "{} reasoning effort capability is unavailable or could not be verified; run doctor",
@@ -146,7 +161,13 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         model: Unknown,
         effort: Unknown,
         effort_levels: Vec::new(),
+        headless: (worker == WorkerKind::Agy).then_some(Unknown),
         result: match worker {
+            WorkerKind::Agy => WorkerResultCapabilities {
+                completion_evidence: "unverified",
+                output: "unverified",
+                quota: Unknown,
+            },
             WorkerKind::Pi => WorkerResultCapabilities {
                 completion_evidence: "pi_extension",
                 output: "pi_turn_transcript",
@@ -164,6 +185,9 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         result.availability = NotInstalled;
         result.model = NotInstalled;
         result.effort = NotInstalled;
+        if worker == WorkerKind::Agy {
+            result.headless = Some(NotInstalled);
+        }
         return result;
     }
     let Some(version) =
@@ -176,6 +200,26 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
     let Some(help) = probe_text(bin, "--help") else {
         return result;
     };
+    if worker == WorkerKind::Agy {
+        let required = [
+            "--print",
+            "--disable-slash-commands",
+            "--no-server",
+            "--settings",
+        ];
+        let headless = required
+            .iter()
+            .all(|flag| option_line(&help, flag).is_some())
+            && option_line(&help, "--output-format")
+                .is_some_and(|line| words(line).any(|value| value == "json"));
+        if headless {
+            result.headless = Some(Available);
+            result.result.completion_evidence = "agy_headless_json";
+            result.result.output = "agy_headless_json";
+        } else {
+            result.headless = Some(Unsupported);
+        }
+    }
     result.model = if option_line(&help, "--model").is_some() {
         Available
     } else {
@@ -215,6 +259,23 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
             }
             "--thinking"
         }
+        WorkerKind::Agy => {
+            let Some(line) = option_line(&help, "--effort") else {
+                result.effort = Unsupported;
+                return result;
+            };
+            // Local CLI vocabulary only; the selected model can support a subset.
+            for level in LEVELS.iter().copied().filter(|level| *level != "minimal") {
+                let native = if level == "off" { "none" } else { level };
+                if words(line).any(|value| value == native) {
+                    result.effort_levels.push(level);
+                }
+            }
+            if result.effort_levels.is_empty() {
+                return result;
+            }
+            "--effort"
+        }
         WorkerKind::Grok if option_line(&help, "--effort").is_some() => {
             result.effort_levels.extend_from_slice(LEVELS);
             "--effort"
@@ -236,8 +297,25 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
 
 fn option_line<'a>(text: &'a str, flag: &str) -> Option<&'a str> {
     text.lines().map(str::trim_start).find(|line| {
-        line.starts_with('-')
-            && words(line.split('<').next().unwrap_or(line)).any(|word| word == flag)
+        let mut declaration = *line;
+        while declaration.starts_with('-') {
+            let end = declaration
+                .find(|c: char| c.is_ascii_whitespace() || matches!(c, ',' | '<' | '[' | '='))
+                .unwrap_or(declaration.len());
+            let (name, rest) = declaration.split_at(end);
+            if name == flag {
+                return true;
+            }
+            let next = rest.trim_start_matches([' ', '\t']);
+            if let Some(alias) = next.strip_prefix(',') {
+                declaration = alias.trim_start();
+            } else if rest.starts_with(' ') && rest.len() == next.len() + 1 {
+                declaration = next;
+            } else {
+                break;
+            }
+        }
+        false
     })
 }
 
@@ -247,6 +325,7 @@ fn reported_version(worker: WorkerKind, output: &str) -> Option<Version> {
         WorkerKind::Codex => &["codex-cli", "codex"],
         WorkerKind::Grok => &["grok build", "grok-build", "grok-cli", "grok"],
         WorkerKind::Pi => &["pi"],
+        WorkerKind::Agy => &["agy", "Antigravity CLI", "Antigravity"],
     };
     let candidate = product_names
         .iter()

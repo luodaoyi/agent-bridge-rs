@@ -77,29 +77,38 @@ async function runAll() {
   }
 });
 
+  // Help dispatch is stateless; a bare "list" may start a detached normal Runtime.
+  const argvSmoke = [cliJs, 'read', '--help'];
   await test('passes argv to binary', () => {
-  const result = spawnSync(process.execPath, [cliJs, 'list'], {
-    env: { ...process.env, AGENT_BRIDGE_BINARY: binary },
-    encoding: 'utf8',
+    const result = spawnSync(process.execPath, argvSmoke, {
+      env: { ...process.env, AGENT_BRIDGE_BINARY: binary },
+      encoding: 'utf8',
+    });
+    assert.strictEqual(result.status, 0, result.stderr);
+    assert.match(result.stdout, /--cursor/, 'should forward the read subcommand');
   });
-  assert(result.status === 0 || result.stderr.includes('No server'), 'should pass argv to binary');
-});
 
   await test('argv invocation does not block when stdin remains open', () => new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [cliJs, 'list'], {
+    const child = spawn(process.execPath, argvSmoke, {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...process.env, AGENT_BRIDGE_BINARY: binary },
     });
-    let stderr = '';
+    let stdout = '', stderr = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk; });
     child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
     const timeout = setTimeout(() => {
       child.kill();
       reject(new Error('argv invocation blocked while stdin remained open'));
     }, 3000);
-    child.on('exit', (status) => {
+    child.on('error', (error) => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+    child.on('close', (status) => {
       clearTimeout(timeout);
       try {
-        assert(status === 0 || stderr.includes('No server'), `should exit quickly: ${stderr}`);
+        assert.strictEqual(status, 0, `should exit quickly: ${stderr}`);
+        assert.match(stdout, /--cursor/, 'should forward read help with stdin open');
         resolve();
       } catch (err) {
         reject(err);
@@ -264,6 +273,7 @@ async function runAll() {
     const permissionTrace = join(home, 'permission-events');
     const permissionStage = join(home, 'permission-stage');
     const versionOverride = join(home, 'fixture-version');
+    const agyHelpVariant = join(home, 'agy-help-variant');
     const hostKeys = [
       'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_TRAJECTORY_ID', 'ANTIGRAVITY_AGENT',
       'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'AGENT_BRIDGE_CLIENT_KIND', 'AGENT_BRIDGE_CLIENT_SESSION_ID',
@@ -293,6 +303,15 @@ async function runAll() {
         '  console.log("  --model <MODEL>");',
         '  if (' + JSON.stringify(worker) + ' === "codex") console.log("  -c, --config <key=value>");',
         '  if (' + JSON.stringify(worker) + ' === "pi") console.log("  --thinking <level>  Thinking level (off, minimal, low, medium, high, xhigh)");',
+        '  if (' + JSON.stringify(worker) + ' === "agy") {',
+        '    const fs = require("node:fs"), variantPath = ' + JSON.stringify(agyHelpVariant) + ';',
+        '    const variant = fs.existsSync(variantPath) ? fs.readFileSync(variantPath, "utf8") : "";',
+        '    console.error("  --input-format                  Input format: it requires --output-format stream-json (default text)");',
+        '    const formats = variant === "no-json" ? "text, stream-json" : "text, json, stream-json";',
+        '    console.error("  --output-format                 Output format for print mode (" + formats + ") (default text)");',
+        '    for (const option of ["-p, --print <prompt>", "--disable-slash-commands", "--no-server", "--effort <level> (none|low|medium|high|xhigh|max)"]) console.error("  " + option);',
+        '    if (variant !== "no-settings") console.error("  --settings <json>");',
+        '  }',
         '  if (' + JSON.stringify('grok') + ' === ' + JSON.stringify(worker) +
           ' && require("node:fs").existsSync(' + JSON.stringify(grokEffort) + ')) console.log("  --effort <level>  Reasoning effort");',
         '  process.exit(0);',
@@ -318,7 +337,14 @@ async function runAll() {
         '    if (stage === "stopped") { fire("Stop", "permission-1"); clearInterval(stages); }',
         '  }, 25);',
         '}',
-        'setTimeout(() => {}, 20000);',
+        'if (' + JSON.stringify(worker) + ' === "agy") {',
+        '  const prompt = argv[argv.indexOf("--print") + 1];',
+        '  if (prompt === "hold AGY fixture") { setTimeout(() => {}, 20000); } else {',
+        '    const input = require("node:fs").readFileSync("agy-sample.txt", "utf8");',
+        '    console.error(JSON.stringify({ conversation_id: "diagnostic", status: "SUCCESS", response: "stderr only" }));',
+        '    console.log(JSON.stringify({ conversation_id: "fixture-cid", status: prompt === "fail AGY fixture" ? "ERROR" : "SUCCESS", response: input }));',
+        '  }',
+        '} else { setTimeout(() => {}, 20000); }',
       ].join('\n'));
       const win = process.platform === 'win32';
       const stub = join(home, worker + (win ? '.cmd' : ''));
@@ -328,7 +354,8 @@ async function runAll() {
       { mode: 0o700 });
       return stub;
     };
-    for (const worker of ['codex', 'grok', 'pi']) isoEnv[worker.toUpperCase() + '_BIN'] = makeStub(worker);
+    for (const worker of ['codex', 'grok', 'pi', 'agy']) isoEnv[worker.toUpperCase() + '_BIN'] = makeStub(worker);
+    isoEnv.GEMINI_BIN = makeStub('gemini');
     for (const worker of ['claude', 'claude-code', 'anthropic', 'anthropic-agent', 'unknown-worker']) makeStub(worker);
     const hostEnv = {
       codex: { CODEX_THREAD_ID: 'fixture-codex-host' },
@@ -355,7 +382,7 @@ async function runAll() {
         if (value) return value;
         await delay(50);
       }
-      assert.fail(message);
+      assert.fail(typeof message === 'function' ? message() : message);
     };
     const runtime = spawn(binary, ['server', 'run'], { cwd: home, stdio: 'ignore', windowsHide: true,
       env: { ...isoEnv, CODEX_THREAD_ID: 'runtime-host-marker', ANTIGRAVITY_CONVERSATION_ID: 'runtime-host-marker' } });
@@ -376,8 +403,28 @@ async function runAll() {
         try {
           assert.strictEqual(session.worker, worker);
           assert.strictEqual(session.client_kind ?? null, host === 'manual' ? null : host);
-          launch = await poll(() => readTrace().slice(before).find(entry => entry.argv.includes(prompt)),
-            'no recorded ' + host + ' → ' + worker + ' subprocess');
+          // Windows create already waits for the native worker PID. Match that PID
+          // before inspecting argv so a mangled prompt doesn't look like no launch.
+          launch = await poll(() => readTrace().slice(before).find(entry => entry.worker === worker &&
+            (process.platform === 'win32' ? entry.pid === session.process_id : entry.argv.includes(prompt))),
+          () => {
+            const rows = readTrace().slice(before).map(({ worker: name, pid, argv }) => ({ name, pid, argv }));
+            const inspect = (args) => {
+              const output = bridge(args, host);
+              if (output.status !== 0) return { status: output.status, error: output.error?.code };
+              return JSON.parse(output.stdout).result.value;
+            };
+            const status = inspect(['server', 'status']);
+            const state = status.process_id === runtime.pid
+              ? inspect(['show', '--session', session.session]) : {};
+            const read = state.session === session.session
+              ? inspect(['read', '--session', session.session, '--limit', '512']) : {};
+            const pty = read.data_base64 ? Buffer.from(read.data_base64, 'base64').toString('utf8') : null;
+            return 'no recorded ' + host + ' → ' + worker + ' subprocess: ' + JSON.stringify({
+              expectedPid: session.process_id, rows, phase: state.phase, processId: state.process_id,
+              exitCode: state.exit_code, error: state.error, pty,
+            });
+          });
           assert.strictEqual(launch.worker, worker);
           assert.strictEqual(realPath(launch.cwd), expectedCwd);
           assert.strictEqual(launch.argv.at(-1), prompt);
@@ -423,7 +470,7 @@ async function runAll() {
       const discover = (override, worker = 'grok') => {
         const first = readTrace().length;
         const result = spawnSync(binary, ['doctor', '--worker', worker], {
-          cwd: home, env: { ...isoEnv, ...hostEnv.agy, ...(override ? { GROK_BIN: override } : {}) },
+          cwd: home, env: { ...isoEnv, ...hostEnv.agy, ...(override ? { [worker.toUpperCase() + '_BIN']: override } : {}) },
           encoding: 'utf8', timeout: 8000, windowsHide: true,
         });
         assert.strictEqual(result.error, undefined, String(result.error));
@@ -517,6 +564,100 @@ async function runAll() {
         assert.deepStrictEqual(readFileSync(config), configBytes);
       } finally {
         for (const id of active) assert.strictEqual(success(['close', '--session', id], 'agy').accepted, true);
+      }
+
+      const agySample = '实测随机内容 ' + require('node:crypto').randomUUID();
+      writeFileSync(join(cwd, 'agy-sample.txt'), agySample);
+      const agyModel = 'fixture/agy-v1';
+      const beginAgy = (prompt) => success(['create', '--worker', 'agy', '--cwd', cwd,
+        '--prompt', prompt, '--model', agyModel, '--effort', 'low'], 'codex');
+      const awaitAgy = (session) => {
+        const state = success(['wait', '--session', session, '--for', 'exit',
+          '--timeout-ms', '5000'], 'codex');
+        assert.strictEqual(state.satisfied, true);
+        assert.strictEqual(state.timed_out, false);
+        assert.ok(Number.isInteger(state.exit_code), 'AGY process exit was not observed');
+        return state;
+      };
+      const agyOutputArgs = (session) => ['output', '--session', session, '--turn', '1'];
+      const agyDoctor = discover(undefined, 'agy');
+      assert.equal(agyDoctor.availability, 'available');
+      assert.equal(agyDoctor.headless, 'available');
+      assert.notEqual(discover(join(home, 'missing-agy'), 'agy').availability, 'available');
+      for (const variant of ['no-settings', 'no-json']) {
+        writeFileSync(agyHelpVariant, variant);
+        try {
+          const before = readTrace().length;
+          const denied = bridge(['create', '--worker', 'agy', '--cwd', cwd, '--prompt', variant], 'codex');
+          assert.strictEqual(denied.error, undefined, String(denied.error));
+          assert.notStrictEqual(denied.status, 0);
+          assert.match(denied.stderr + denied.stdout, /headless JSON launch capability/);
+          assert.deepStrictEqual(readTrace().slice(before).map(entry => entry.argv), [['--version'], ['--help']]);
+        } finally {
+          rmSync(agyHelpVariant);
+        }
+      }
+      const agyPrompt = 'read local file with 中文 spaces';
+      const agy = beginAgy(agyPrompt);
+      try {
+        const proc = await poll(() => readTrace().find(entry => entry.argv.includes(agyPrompt)),
+          'AGY process did not start');
+        assert.strictEqual(proc.worker, 'agy');
+        assert.strictEqual(realPath(proc.cwd), expectedCwd);
+        assert.strictEqual(proc.inheritedHost, false);
+        assert.deepStrictEqual(proc.argv, ['--model', agyModel, '--effort', 'low',
+          '--output-format', 'json', '--disable-slash-commands', '--no-server',
+          '--settings', '{"agentMode":""}', '--print', agyPrompt]);
+        assert.strictEqual(awaitAgy(agy.session).exit_code, 0);
+        const report = success(agyOutputArgs(agy.session), 'codex');
+        assert.strictEqual(report.session, agy.session);
+        assert.strictEqual(report.source, 'agy_headless_json');
+        assert.strictEqual(report.text, agySample);
+        assert.strictEqual(readFileSync(join(cwd, 'agy-sample.txt'), 'utf8'), agySample);
+        const launch = success(['show', '--session', agy.session], 'codex').launch;
+        assert.strictEqual(launch.effective.model ?? null, null);
+        assert.strictEqual(launch.effective.effort ?? null, null);
+      } finally {
+        assert.strictEqual(success(['close', '--session', agy.session], 'codex').accepted, true);
+      }
+
+      const failedAgy = beginAgy('fail AGY fixture');
+      try {
+        const state = awaitAgy(failedAgy.session);
+        assert.notStrictEqual(state.exit_code, 0, 'ERROR envelope cannot pass on vendor exit 0');
+        assert.strictEqual(state.outcome, 'process_failed');
+        const absent = bridge(agyOutputArgs(failedAgy.session), 'codex');
+        assert.notStrictEqual(absent.status, 0);
+        assert.strictEqual(JSON.parse(absent.stdout).ok, false);
+      } finally {
+        success(['close', '--session', failedAgy.session], 'codex');
+      }
+      const canceledAgy = beginAgy('hold AGY fixture');
+      let agyClosed = false;
+      try {
+        const proc = await poll(() => readTrace().find(entry => entry.argv.includes('hold AGY fixture')),
+          'AGY cancellation fixture did not start');
+        assert.strictEqual(success(['close', '--session', canceledAgy.session], 'codex').accepted, true);
+        agyClosed = true;
+        await poll(() => {
+          try { process.kill(proc.pid, 0); return false; }
+          catch (error) { if (error.code === 'ESRCH') return true; throw error; }
+        }, 'AGY child remained after closing its owning session');
+      } finally {
+        if (!agyClosed) success(['close', '--session', canceledAgy.session], 'codex');
+      }
+      const traceBeforeInvalidModel = readTrace().length;
+      const invalidModel = bridge(['create', '--worker', 'agy', '--cwd', cwd,
+        '--prompt', agyPrompt, '--model', 'fixture agy 中文'], 'codex');
+      assert.notStrictEqual(invalidModel.status, 0);
+      assert.match(JSON.parse(invalidModel.stdout).error.message, /model contains unsupported characters/);
+      assert.strictEqual(readTrace().length, traceBeforeInvalidModel);
+
+      for (const host of ['agy', 'manual']) {
+        const before = readTrace().length;
+        const denied = bridge(['create', '--worker', 'agy', '--cwd', cwd, '--prompt', 'denied AGY'], host);
+        assert.notStrictEqual(denied.status, 0);
+        assert.strictEqual(readTrace().length, before);
       }
 
       const permission = success(['create', '--worker', 'grok', '--cwd', cwd,
@@ -863,6 +1004,19 @@ setTimeout(() => {
     rmSync(workDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 });
+
+  await test('AGY native probe requires explicit opt-in and a dedicated temporary directory', () => {
+    const probe = join(root, 'scripts', 'agy-worker-probe.mjs');
+    const call = (args) => spawnSync(process.execPath, [probe, ...args], {
+      encoding: 'utf8', windowsHide: true,
+    });
+    const missingOptIn = call([]);
+    assert.notStrictEqual(missingOptIn.status, 0);
+    assert.match(missingOptIn.stderr, /--run-live/);
+    const sharedTemp = call(['--run-live', process.execPath, process.execPath, tmpdir()]);
+    assert.notStrictEqual(sharedTemp.status, 0);
+    assert.match(sharedTemp.stderr, /Probe root must be below the system temp directory/);
+  });
 
   await test('live policy probe requires explicit opt-in and configured roles before Runtime launch', () => {
     const workDir = mkdtempSync(join(tmpdir(), 'policy-probe-optin-'));

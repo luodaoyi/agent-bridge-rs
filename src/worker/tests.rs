@@ -17,7 +17,8 @@ fn restricted_pi_launch_disables_discovery_and_preserves_policy_as_one_argument(
         false,
         "session",
         None,
-    );
+    )
+    .unwrap();
     let policy = Path::new("controller files/policy.json");
     let extension = Path::new("runtime files/role-policy.mjs");
     super::command::append_pi_policy_args(&mut command, policy, extension);
@@ -65,7 +66,8 @@ fn builds_codex_command_with_default_workspace_write_approval_and_strips_parent_
         false,
         "01234567-89ab-4def-8123-456789abcdef",
         None,
-    );
+    )
+    .unwrap();
     let argv = command
         .get_argv()
         .iter()
@@ -116,7 +118,8 @@ fn builds_codex_command_with_dangerously_bypass() {
         true,
         "01234567-89ab-4def-8123-456789abcdef",
         None,
-    );
+    )
+    .unwrap();
     let argv = command
         .get_argv()
         .iter()
@@ -234,7 +237,8 @@ fn build_worker_command_unwraps_cmd_shim_on_disk() {
         false,
         "01234567-89ab-4def-8123-456789abcdef",
         None,
-    );
+    )
+    .unwrap();
     let argv = command
         .get_argv()
         .iter()
@@ -305,7 +309,8 @@ fn detects_no_daemon_support_from_codex_help_and_injects_flag_for_codex_only() {
         "01234567-89ab-4def-8123-456789abcdef",
         None,
         true,
-    );
+    )
+    .unwrap();
     let codex_argv = codex_cmd
         .get_argv()
         .iter()
@@ -337,7 +342,8 @@ fn detects_no_daemon_support_from_codex_help_and_injects_flag_for_codex_only() {
         "01234567-89ab-4def-8123-456789abcdef",
         None,
         true,
-    );
+    )
+    .unwrap();
     let grok_argv = grok_cmd
         .get_argv()
         .iter()
@@ -369,7 +375,8 @@ fn builds_pi_command_with_session_extension_and_no_local_state_dir() {
         "01234567-89ab-4def-8123-456789abcdef",
         Some(ext_path),
         false,
-    );
+    )
+    .unwrap();
     let pi_argv = pi_cmd
         .get_argv()
         .iter()
@@ -407,4 +414,108 @@ fn builds_pi_command_with_session_extension_and_no_local_state_dir() {
     std::fs::write(&blocked_dir, b"not-a-dir").unwrap();
     assert!(ensure_pi_bridge_extension_in(&blocked_dir).is_err());
     let _ = std::fs::remove_dir_all(&temp_root);
+}
+
+#[test]
+fn agy_worker_is_only_available_to_codex_hosts() {
+    use crate::protocol::ClientKind;
+
+    let mut approved = 0;
+    for host in [
+        Some(ClientKind::Codex),
+        Some(ClientKind::Agy),
+        Some(ClientKind::Unknown),
+        None,
+    ] {
+        for worker in [
+            WorkerKind::Grok,
+            WorkerKind::Codex,
+            WorkerKind::Pi,
+            WorkerKind::Agy,
+        ] {
+            let expected = match worker {
+                WorkerKind::Agy => host == Some(ClientKind::Codex),
+                WorkerKind::Codex => host != Some(ClientKind::Codex),
+                WorkerKind::Grok | WorkerKind::Pi => true,
+            };
+            assert_eq!(validate_host_worker(host, worker).is_ok(), expected);
+            if matches!(host, Some(ClientKind::Agy | ClientKind::Codex)) && expected {
+                approved += 1;
+            }
+        }
+    }
+    assert_eq!(approved, 6);
+    assert!(worker_state_dir(WorkerKind::Agy, Path::new(".")).is_none());
+    assert_eq!(blocked_reason(WorkerKind::Agy, "Approve command"), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn agy_launch_probes_only_capabilities_and_passes_exact_native_prompt_and_options() {
+    use std::os::unix::fs::PermissionsExt;
+
+    use crate::protocol::LaunchEffort;
+
+    let dir = tempfile::tempdir().unwrap();
+    let cli = dir.path().join("agy");
+    fs::write(
+        &cli,
+        r#"#!/bin/sh
+case "$1" in
+--version) printf 'agy 1.4.4\n' ;;
+--help) printf '%s\n' '  -p, --print <prompt>' '  --output-format <mode> (text, json, stream-json)' '  --disable-slash-commands' '  --no-server' '  --settings <json>' '  --model <name>' '  --effort <level> (none|low|medium|high|xhigh|max)' ;;
+*) exit 23 ;;
+esac
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+    let launch = plan_worker_launch(
+        WorkerKind::Agy,
+        cli.as_os_str(),
+        Some("native/model 中文".into()),
+        Some(LaunchEffort::High),
+    )
+    .unwrap();
+    assert_eq!(launch.receipt.applied.effort.as_deref(), Some("high"));
+    assert_eq!(launch.receipt.effective.model, None);
+    let prompt = "/literal & 中文\nsecond line";
+    assert_eq!(
+        agy_launch_args(prompt, &launch),
+        [
+            "--model",
+            "native/model 中文",
+            "--effort",
+            "high",
+            "--output-format",
+            "json",
+            "--disable-slash-commands",
+            "--no-server",
+            "--settings",
+            r#"{"agentMode":""}"#,
+            "--print",
+            prompt,
+        ]
+        .map(OsString::from)
+    );
+    assert!(
+        plan_worker_launch(
+            WorkerKind::Agy,
+            cli.as_os_str(),
+            None,
+            Some(LaunchEffort::Minimal)
+        )
+        .is_err()
+    );
+    let off = plan_worker_launch(
+        WorkerKind::Agy,
+        cli.as_os_str(),
+        None,
+        Some(LaunchEffort::Off),
+    )
+    .unwrap();
+    assert_eq!(off.receipt.applied.effort.as_deref(), Some("none"));
+
+    fs::write(&cli, "#!/bin/sh\nprintf 'agy 1.4.4\\n'\n").unwrap();
+    assert!(plan_worker_launch(WorkerKind::Agy, cli.as_os_str(), None, None).is_err());
 }
