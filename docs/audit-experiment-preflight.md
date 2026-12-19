@@ -9,6 +9,8 @@
 
 纯合成逻辑测试：`node --test test/audit-experiment-preflight.test.js`。合成通过、材料存在或本工具返回 bounded，都不是实际提供者的成本证明、真实隔离回执或 #98 已冻结。
 
+准备 A/B/C 时，从只含可信基线的本地仓库分别调用同一模块的 `cloneExperimentCheckout(源仓库绝对路径, 新副本绝对路径)`。克隆与检查使用同一份隔离的 Git 配置，固定 `core.autocrlf=false`、`core.eol=lf`，保留版本化 `.gitattributes` 的规则。换行策略只写入新副本本地配置，不改源仓库或用户配置。不要复用按用户 CRLF 策略物化的副本；用专用目录重新准备，检查不会自动改写文件来通过门禁。
+
 同一独立评分方可在派发前向 `scripts/audit-experiment/checkouts.mjs` 的 `checkCheckoutPreflight` 传入三组 `id/root/canaries/tokenBoundsVerified` 和共同 `baseline/wallMs/tokenLimit`。仅用于评分方自己建立并信任的 Git 副本；显式传入额度或以 `null` 选择探索模式。它通过不启用可选锁的 Git 查询读取实际 HEAD、tree 与工作区状态，拒绝相同或嵌套根、别名 Git 目录、共享 Git common-dir（用独立克隆而不是 linked worktree）、脏副本（包括未追踪、忽略文件及可能隐藏更改的索引标志）。摘要只输出组和提交／树哈希，不输出本机路径或 Git 错误原文。Git 结果不证明运行时隔离，也不替代独立评分者的挂载边界证据；调用后到实际派发之间仍由评分方保持独占。
 
 合成 Git 行为测试：`node --test test/audit-experiment-checkouts.test.js`。

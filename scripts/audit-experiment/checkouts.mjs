@@ -1,24 +1,47 @@
 import { spawnSync } from 'node:child_process';
 import { realpathSync, statSync } from 'node:fs';
-import { devNull } from 'node:os';
 import { isAbsolute, relative, sep } from 'node:path';
 import { checkExperimentPreflight } from './preflight.mjs';
 
 const ARMS = ['A', 'B', 'C'];
 const SHA = /^[0-9a-f]{40}$/;
+// Git (including Git for Windows) expects its own POSIX-style null path,
+// not Node's Win32 device pathname.
+const GIT_NULL = '/dev/null';
+const CHECKOUT_CONFIG = ['core.autocrlf=false', 'core.eol=lf'];
 
-function gitInspect(root, args) {
+function runCheckoutGit(root, args, timeout) {
   const env = Object.fromEntries(Object.entries(process.env)
     .filter(([key]) => !key.toUpperCase().startsWith('GIT_')));
   const result = spawnSync('git', [
-    '--no-optional-locks', '-c', 'core.fsmonitor=false', '-C', root, ...args,
+    '--no-optional-locks', '-c', 'core.fsmonitor=false',
+    '-c', `core.attributesFile=${GIT_NULL}`,
+    ...CHECKOUT_CONFIG.flatMap(config => ['-c', config]), '-C', root, ...args,
   ], {
-    env: { ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: devNull,
-      GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1' },
-    encoding: 'utf8', timeout: 10000, maxBuffer: 2 * 1024 * 1024, windowsHide: true,
+    env: { ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: GIT_NULL,
+      GIT_ATTR_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1' },
+    encoding: 'utf8', timeout, maxBuffer: 2 * 1024 * 1024, windowsHide: true,
   });
+  return result;
+}
+
+function gitInspect(root, args) {
+  const result = runCheckoutGit(root, args, 10000);
   if (result.error || result.status !== 0) throw new Error('git_inspection_failed');
   return result.stdout;
+}
+
+// Use a trusted, local baseline repository and an evaluator-owned destination.
+// Store the newline policy only in the new clone, not in the source or user config.
+export function cloneExperimentCheckout(source, destination) {
+  if (![source, destination].every(path => typeof path === 'string' && isAbsolute(path))) {
+    throw new Error('invalid_checkout_root');
+  }
+  const result = runCheckoutGit(source, [
+    'clone', '--no-hardlinks', ...CHECKOUT_CONFIG.flatMap(config => ['--config', config]),
+    '--', source, destination,
+  ]);
+  if (result.error || result.status !== 0) throw new Error('git_clone_failed');
 }
 
 function directoryIdentity(path) {

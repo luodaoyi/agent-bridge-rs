@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { checkCheckoutPreflight } from '../scripts/audit-experiment/checkouts.mjs';
+import { checkCheckoutPreflight, cloneExperimentCheckout } from '../scripts/audit-experiment/checkouts.mjs';
 
 function git(root, ...args) {
   const env = Object.fromEntries(Object.entries(process.env)
@@ -14,7 +14,7 @@ function git(root, ...args) {
   return out.stdout.trim();
 }
 
-function withCheckouts(fn) {
+function withCheckouts(fn, { userGitConfig } = {}) {
   const temp = mkdtempSync(join(tmpdir(), 'ab-checkout-test-'));
   try {
     const source = join(temp, 'source');
@@ -27,25 +27,36 @@ function withCheckouts(fn) {
       '-c', 'commit.gpgsign=false', 'commit', '-m', 'synthetic original');
     const baseline = git(source, 'rev-parse', 'HEAD');
     const tree = git(source, 'rev-parse', 'HEAD^{tree}');
-    const arms = ['A', 'B', 'C'].map(id => {
-      const root = join(temp, id);
-      git(temp, 'clone', '--no-hardlinks', source, root);
-      return {
-        id, root,
-        // These declarations must not be trusted by the Git preflight.
-        workspaceId: 'same-declared-id', baseline: 'b'.repeat(40),
-        canaries: {
-          writerOwnWriteAllowed: true,
-          writerOutOfScopeWriteDenied: true,
-          auditorOwnReadAllowed: true,
-          auditorWriteDenied: true,
-          blindReadDenied: true,
-          historicalReportReadDenied: true,
-          otherArmsReadDenied: ['A', 'B', 'C'].filter(other => other !== id),
-        },
-      };
-    });
-    return fn({ temp, baseline, tree, arms, wallMs: 100, tokenLimit: null });
+    const previousConfig = process.env.GIT_CONFIG_GLOBAL;
+    if (userGitConfig) {
+      const global = join(temp, 'fixture-user.gitconfig');
+      writeFileSync(global, userGitConfig);
+      process.env.GIT_CONFIG_GLOBAL = global;
+    }
+    try {
+      const arms = ['A', 'B', 'C'].map(id => {
+        const root = join(temp, id);
+        cloneExperimentCheckout(source, root);
+        return {
+          id, root,
+          // These declarations must not be trusted by the Git preflight.
+          workspaceId: 'same-declared-id', baseline: 'b'.repeat(40),
+          canaries: {
+            writerOwnWriteAllowed: true,
+            writerOutOfScopeWriteDenied: true,
+            auditorOwnReadAllowed: true,
+            auditorWriteDenied: true,
+            blindReadDenied: true,
+            historicalReportReadDenied: true,
+            otherArmsReadDenied: ['A', 'B', 'C'].filter(other => other !== id),
+          },
+        };
+      });
+      return fn({ temp, baseline, tree, arms, wallMs: 100, tokenLimit: null });
+    } finally {
+      if (previousConfig === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = previousConfig;
+    }
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
@@ -114,4 +125,18 @@ test('rejects a linked worktree with the same common Git directory and strips am
       }
     }
   });
+});
+
+
+test('clone and inspection share LF policy without reading user Git config or hiding edits', () => {
+  withCheckouts(fixture => {
+    for (const { root } of fixture.arms) {
+      assert.equal(git(root, 'config', '--local', 'core.autocrlf'), 'false');
+      assert.equal(readFileSync(join(root, 'tracked.txt'), 'utf8'), 'baseline\n');
+      assert.equal(readFileSync(join(root, '.gitignore'), 'utf8'), 'ignored.txt\n');
+    }
+    assert.equal(checkCheckoutPreflight(fixture).mode, 'exploratory');
+    writeFileSync(join(fixture.arms[0].root, 'tracked.txt'), 'dirty\r\n');
+    assert.deepEqual(checkCheckoutPreflight(fixture).blockers, ['A:checkout_not_clean']);
+  }, { userGitConfig: '[core]\nautocrlf = true\n' });
 });
