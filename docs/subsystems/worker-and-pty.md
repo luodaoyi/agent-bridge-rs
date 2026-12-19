@@ -32,6 +32,16 @@
 - **阻塞与标题启发式**（`blocked_reason`、`phase_from_title`）：
   - 识别 Codex / Grok 的目录信任提示、Hook 审查提示、审批弹窗及标题栏运行/空闲态。
 
+## 单次推理档位与启动回执
+
+`create` 与创建态 `terminal` 支持 `--effort off|minimal|low|medium|high|xhigh|max`；挂接已有会话不能改档位。仅显式指定档位时才要求 Worker 声明可用能力，不改变旧的 `--model` 或缺省调用。按次参数以离散 argv 传给 Worker，不改配置文件、不发模型请求来探测能力。
+
+- Codex：用单次 `-c model_reasoning_effort="…"`（`off` 转 `none`）；先查本机 `--version` 和 `--help`，以已核实的稳定版 v0.100.0 和 v0.179.0 配置源码作为保守下限，后者才纳入 `max`。参数可传不等于具体模型支持该档位。
+- Grok：仅使用本机 `--help` 宣告的 `--effort`（`off` 转 `none`），没有可靠证据时拒绝显式档位。
+- Pi：使用 `--thinking`；保留旧的 `provider/model:档位`，相同档位不重复传，冲突在启动前拒绝。本机帮助宣告该参数后，Pi 1.10.0 已核实原生档位；更早版本以本机列出的档位为准。
+
+`doctor` 的 `worker_capabilities` 记录本机可用性（未安装、未知、可用）、观察到的版本、独立的选项状态和支持档位。启动和查询回执 `launch.requested` 保留请求；`launch.applied` 记实际传递的原生值，包括旧 Pi 后缀；`launch.effective` 无可信 Worker 回报时为未知。不要用版本、命令行或界面回显填补生效值。
+
 ## 验证命令
 
 ```sh

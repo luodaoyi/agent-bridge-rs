@@ -167,6 +167,7 @@ pub(crate) fn build_probe_command(bin: &OsStr) -> std::process::Command {
     let (program, prefix_args) = resolve_launch_target(bin);
     let mut command = std::process::Command::new(program);
     command.args(prefix_args);
+    strip_parent_host_env_std(&mut command);
     command
 }
 
@@ -391,7 +392,6 @@ pub(crate) fn strip_parent_host_env(command: &mut CommandBuilder) {
     }
 }
 
-#[cfg(windows)]
 pub(crate) fn strip_parent_host_env_std(command: &mut std::process::Command) {
     for key in PARENT_HOST_ENV_KEYS {
         command.env_remove(key);
@@ -426,14 +426,11 @@ pub(crate) fn codex_supports_no_daemon(bin: &OsStr) -> bool {
         return supported;
     }
 
-    let (program, prefix_args) = resolve_launch_target(bin);
-    let mut command = std::process::Command::new(&program);
-    command.args(&prefix_args);
+    let mut command = build_probe_command(bin);
     command.arg("--help");
     command.stdin(Stdio::null());
     command.stdout(Stdio::piped());
     command.stderr(Stdio::piped());
-    strip_parent_host_env_std(&mut command);
 
     let supported = command.output().ok().is_some_and(|output| {
         output.status.success()

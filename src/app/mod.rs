@@ -10,7 +10,6 @@ mod tests;
 use std::ffi::OsString;
 use std::{
     env,
-    ffi::OsStr,
     io::{self, Write},
     process::Command,
 };
@@ -22,8 +21,8 @@ use crate::{
     hooks::{self, HooksTarget},
     install::{self, InstallTarget},
     protocol::{
-        CodexSandboxMode, Request, ResponseEnvelope, ResponseResult, ServerInfo, WaitCondition,
-        WorkerKind,
+        CodexSandboxMode, LaunchEffort, Request, ResponseEnvelope, ResponseResult, ServerInfo,
+        WaitCondition, WorkerKind,
     },
     server, terminal_gui, transport, tui, worker,
 };
@@ -38,6 +37,7 @@ struct TerminalOptions {
     cwd: Option<String>,
     prompt: Option<String>,
     model: Option<String>,
+    effort: Option<LaunchEffort>,
     owner: Option<String>,
     always_approve: bool,
     sandbox: Option<CodexSandboxMode>,
@@ -269,8 +269,25 @@ fn start_runtime() -> Result<ResponseEnvelope> {
 }
 
 fn create_session(request: Request) -> Result<ResponseEnvelope> {
-    start_runtime()?;
+    let status = start_runtime()?;
+    require_launch_effort(&request, status.result.as_ref())?;
     transport::call(request, false)
+}
+
+fn require_launch_effort(request: &Request, result: Option<&ResponseResult>) -> Result<()> {
+    if matches!(
+        request,
+        Request::Create {
+            effort: Some(_),
+            ..
+        }
+    ) && !matches!(result, Some(ResponseResult::ServerInfo(info)) if info.launch_effort)
+    {
+        bail!(
+            "running agent-bridge Runtime does not support --effort; update or restart it and retry"
+        );
+    }
+    Ok(())
 }
 
 fn terminal_session(options: TerminalOptions) -> Result<String> {
@@ -301,6 +318,7 @@ fn terminal_session(options: TerminalOptions) -> Result<String> {
         pi_policy: None,
         prompt: options.prompt,
         model: options.model,
+        effort: options.effort,
         owner: options.owner,
         always_approve: options.always_approve,
         sandbox: options.sandbox,
@@ -364,69 +382,36 @@ fn write_json(value: &impl Serialize) -> Result<()> {
         .context("failed to finish JSON response")
 }
 
-fn probe_worker_version(worker_kind: WorkerKind) -> bool {
+fn probe_worker(worker_kind: WorkerKind) -> Result<bool> {
     let bin = worker::resolve_worker_bin(worker_kind);
-    let env_hint = match worker_kind {
-        WorkerKind::Grok => "GROK_BIN",
-        WorkerKind::Codex => "CODEX_BIN",
-        WorkerKind::Pi => "PI_BIN",
-    };
-    let mut probe_command = worker::build_probe_command(OsStr::new(&bin));
-    match probe_command.arg("--version").output() {
-        Ok(output) if output.status.success() => {
-            print!(
-                "[{}] {}",
-                worker_kind.as_str(),
-                String::from_utf8_lossy(&output.stdout)
-            );
-            eprint!("{}", String::from_utf8_lossy(&output.stderr));
-            true
-        }
-        Ok(output) => {
-            eprintln!(
-                "[{}] version check failed with {}: {}",
-                worker_kind.as_str(),
-                output.status,
-                String::from_utf8_lossy(&output.stderr).trim()
-            );
-            false
-        }
-        Err(error) => {
-            if worker_kind == WorkerKind::Pi {
-                eprintln!(
-                    "[pi] unavailable ({error}): {}",
-                    worker::pi_missing_install_hint(OsStr::new(&bin))
-                );
-            } else {
-                eprintln!(
-                    "[{}] unavailable ({}): {error}; set {env_hint} if installed elsewhere",
-                    worker_kind.as_str(),
-                    OsStr::new(&bin).to_string_lossy()
-                );
-            }
-            false
-        }
+    let capabilities = worker::probe_worker_capabilities(worker_kind, &bin);
+    if let Some(version) = capabilities.version.as_deref() {
+        println!("[{}] {version}", worker_kind.as_str());
+    } else if worker_kind == WorkerKind::Pi
+        && capabilities.availability == worker::CapabilityStatus::NotInstalled
+    {
+        eprintln!("[pi] {}", worker::pi_missing_install_hint(&bin));
     }
+    let available = capabilities.availability.is_available();
+    write_json(&serde_json::json!({
+        "worker": worker_kind,
+        "worker_capabilities": capabilities,
+    }))?;
+    Ok(available)
 }
 
 fn doctor(target: DoctorTarget) -> Result<i32> {
     let (ok, hooks_target) = match target {
-        DoctorTarget::Grok => (
-            probe_worker_version(WorkerKind::Grok),
-            Some(HooksTarget::Grok),
-        ),
-        DoctorTarget::Codex => (
-            probe_worker_version(WorkerKind::Codex),
-            Some(HooksTarget::Codex),
-        ),
+        DoctorTarget::Grok => (probe_worker(WorkerKind::Grok)?, Some(HooksTarget::Grok)),
+        DoctorTarget::Codex => (probe_worker(WorkerKind::Codex)?, Some(HooksTarget::Codex)),
         DoctorTarget::Pi => {
             println!("[pi] hooks: session-scoped `-e` extension (local Pi config untouched)");
-            (probe_worker_version(WorkerKind::Pi), None)
+            (probe_worker(WorkerKind::Pi)?, None)
         }
         DoctorTarget::All => {
-            let grok_ok = probe_worker_version(WorkerKind::Grok);
-            let codex_ok = probe_worker_version(WorkerKind::Codex);
-            let pi_ok = probe_worker_version(WorkerKind::Pi);
+            let grok_ok = probe_worker(WorkerKind::Grok)?;
+            let codex_ok = probe_worker(WorkerKind::Codex)?;
+            let pi_ok = probe_worker(WorkerKind::Pi)?;
             (grok_ok || codex_ok || pi_ok, Some(HooksTarget::All))
         }
     };

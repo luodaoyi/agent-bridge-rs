@@ -187,7 +187,7 @@ fn probe_installed_version(path: &Path) -> Result<String> {
     Ok(Version::parse(version)?.to_string())
 }
 
-fn wait_for_probe(child: &mut Child, timeout: Duration) -> Result<ExitStatus> {
+pub(crate) fn wait_for_probe(child: &mut Child, timeout: Duration) -> Result<ExitStatus> {
     let started = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {
@@ -196,7 +196,7 @@ fn wait_for_probe(child: &mut Child, timeout: Duration) -> Result<ExitStatus> {
         if started.elapsed() >= timeout {
             child.kill()?;
             child.wait()?;
-            bail!("version probe timed out after {timeout:?}");
+            bail!("CLI probe timed out after {timeout:?}");
         }
         std::thread::sleep(Duration::from_millis(10));
     }

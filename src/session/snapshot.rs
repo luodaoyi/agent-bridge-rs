@@ -78,6 +78,7 @@ impl SessionInner {
             phase: self.phase,
             cwd: self.cwd.clone(),
             model: self.model.clone(),
+            launch: self.launch.clone(),
             always_approve: self.always_approve,
             sandbox: self.sandbox,
             dangerously_bypass: self.dangerously_bypass,

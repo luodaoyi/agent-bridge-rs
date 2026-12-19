@@ -1,9 +1,11 @@
 mod activity;
 mod command;
+mod launch_options;
 mod state;
 
 pub(crate) use activity::*;
 pub(crate) use command::*;
+pub(crate) use launch_options::*;
 pub(crate) use state::*;
 
 use crate::protocol::{ClientKind, WorkerKind};

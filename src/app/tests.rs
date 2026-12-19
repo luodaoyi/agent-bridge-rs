@@ -467,6 +467,7 @@ fn parse_wait_supports_stall_wall_no_timeout_and_rejects_invalid_combinations() 
 
 fn mock_server_info(instance_id: &str, process_id: u32, started_at_ms: u64) -> ServerInfo {
     ServerInfo {
+        launch_effort: false,
         version: "0.10.0".to_owned(),
         instance_id: instance_id.to_owned(),
         executable_path: None,
@@ -498,6 +499,7 @@ fn mock_session_state(progress_revision: u64) -> crate::protocol::SessionState {
         title: None,
         cwd: "/tmp".to_owned(),
         model: None,
+        launch: None,
         always_approve: false,
         sandbox: None,
         dangerously_bypass: false,
@@ -1352,4 +1354,77 @@ fn execute_wait_distinguishes_args_stall_from_tool_silent_and_valid_delta_resets
         }
         other => panic!("unexpected result: {other:?}"),
     }
+}
+
+#[test]
+fn parses_launch_effort_for_create_and_terminal_creation_only() {
+    for cmd in ["create", "terminal"] {
+        let args = |effort: &str| {
+            [
+                cmd,
+                "--worker",
+                "pi",
+                "--model",
+                "中文 model:low",
+                "--effort",
+                effort,
+            ]
+            .into_iter()
+            .map(std::ffi::OsString::from)
+            .collect()
+        };
+        let action = parse_args(args("low")).unwrap();
+        let (effort, model) = match action {
+            Action::Rpc {
+                request: Request::Create { effort, model, .. },
+                ..
+            } => (effort, model),
+            Action::Terminal(TerminalOptions { effort, model, .. }) => (effort, model),
+            _ => panic!("expected a session creation action"),
+        };
+        assert_eq!(effort, Some(LaunchEffort::Low));
+        assert_eq!(model.as_deref(), Some("中文 model:low"));
+        assert!(parse_args(args("unrecognized")).is_err());
+    }
+    assert!(
+        parse_args(
+            ["terminal", "--session", "gbt-1", "--effort", "high"]
+                .into_iter()
+                .map(std::ffi::OsString::from)
+                .collect()
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn only_explicit_effort_requires_positive_runtime_advertisement() {
+    let legacy_info = serde_json::json!({
+        "version": "0.0.1",
+        "process_id": 1,
+        "started_at_ms": 0,
+        "active_sessions": 1,
+        "stopping": false,
+    });
+    let legacy = ResponseResult::ServerInfo(serde_json::from_value(legacy_info.clone()).unwrap());
+    let mut capable: ServerInfo = serde_json::from_value(legacy_info).unwrap();
+    capable.launch_effort = true;
+    let current = ResponseResult::ServerInfo(capable);
+    let request = |effort| Request::Create {
+        worker: WorkerKind::Pi,
+        cwd: "/workspace".into(),
+        pi_policy: None,
+        prompt: None,
+        model: None,
+        effort,
+        owner: None,
+        always_approve: false,
+        sandbox: None,
+        dangerously_bypass: false,
+    };
+    assert!(require_launch_effort(&request(None), Some(&legacy)).is_ok());
+    let explicit = request(Some(LaunchEffort::High));
+    let error = require_launch_effort(&explicit, Some(&legacy)).unwrap_err();
+    assert!(error.to_string().contains("does not support --effort"));
+    assert!(require_launch_effort(&explicit, Some(&current)).is_ok());
 }
