@@ -1,4 +1,5 @@
 use std::fmt::{self, Display};
+use std::num::NonZeroU32;
 use std::str::FromStr;
 
 use anyhow::{Result, bail};
@@ -13,8 +14,8 @@ mod validation;
 
 pub(crate) use launch::{LaunchEffort, LaunchReceipt, LaunchSelection, ServerInfo};
 pub(crate) use output::{
-    DEFAULT_OUTPUT_LIMIT, ProgressKind, TURN_OUTPUT_SOURCE_PI, TurnOutputExportResult,
-    TurnOutputResult, WaitReason,
+    DEFAULT_OUTPUT_LIMIT, ProgressKind, SessionOutcome, TURN_OUTPUT_SOURCE_PI,
+    TurnOutputExportResult, TurnOutputResult, WaitReason,
 };
 #[cfg(test)]
 pub(crate) use validation::decode_request;
@@ -298,6 +299,8 @@ pub(crate) struct HookEvent {
     pub(crate) progress_kind: Option<ProgressKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) tool_call_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) result_turn: Option<NonZeroU32>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -447,6 +450,10 @@ pub(crate) struct SessionState {
     pub(crate) model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) launch: Option<LaunchReceipt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) outcome: Option<SessionOutcome>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) result_turn: Option<NonZeroU32>,
     pub(crate) always_approve: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) sandbox: Option<CodexSandboxMode>,
@@ -574,6 +581,10 @@ pub(crate) struct WaitResult {
     pub(crate) blocked_reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) wait_reason: Option<WaitReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) outcome: Option<SessionOutcome>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) result_turn: Option<NonZeroU32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) last_progress_kind: Option<ProgressKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

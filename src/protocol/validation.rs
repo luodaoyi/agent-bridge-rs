@@ -5,7 +5,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use serde::{Serialize, de::DeserializeOwned};
 
 use super::{
-    HookEvent, MAX_CLIENT_SESSION_ID_BYTES, MAX_FRAME_BYTES, MAX_HOOK_CWD_BYTES,
+    HookEvent, HookEventKind, MAX_CLIENT_SESSION_ID_BYTES, MAX_FRAME_BYTES, MAX_HOOK_CWD_BYTES,
     MAX_HOOK_MESSAGE_BYTES, MAX_HOOK_SHORT_TEXT_BYTES, MAX_IDENTIFIER_BYTES, MAX_OWNER_BYTES,
     MAX_READ_LIMIT, MAX_TERMINAL_COLS, MAX_TERMINAL_ROWS, MAX_WRITE_BYTES, MIN_TERMINAL_COLS,
     MIN_TERMINAL_ROWS, PROVIDER_SESSION_ID_BYTES, Request, RequestEnvelope, ResponseEnvelope,
@@ -383,6 +383,9 @@ pub(crate) fn validate_provider_session_id(provider_session_id: &str) -> Result<
 }
 
 fn validate_hook_event(event: &HookEvent) -> Result<()> {
+    if event.result_turn.is_some() && event.kind != HookEventKind::Stop {
+        bail!("hook result_turn requires a Stop event");
+    }
     if let Some(cwd) = event.cwd.as_deref()
         && (cwd.len() > MAX_HOOK_CWD_BYTES || cwd.contains('\0'))
     {

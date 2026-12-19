@@ -58,3 +58,22 @@ pub(crate) enum WaitReason {
     WallTimeout,
     RuntimeRestarted,
 }
+
+/// Independent of the legacy wait condition: idle is not proof of a completed turn.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SessionOutcome {
+    TurnCompleted,
+    TurnFailed,
+    TurnInterrupted,
+    SettledUnconfirmed,
+    PtyIdle,
+    PermissionWaiting,
+    InputWaiting,
+    ProcessExited,
+    ProcessFailed,
+    Stopped,
+    Stalled,
+    WallTimeout,
+    RuntimeRestarted,
+}

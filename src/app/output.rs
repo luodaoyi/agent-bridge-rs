@@ -85,13 +85,19 @@ where
         let Some(ResponseResult::TurnOutput(page)) = response.result else {
             bail!("runtime returned an unexpected output response");
         };
-        if resolved_turn.is_none() {
-            resolved_turn = Some(page.turn);
+        if page.session != options.session
+            || resolved_turn.is_some_and(|turn| turn != page.turn)
+            || page.offset != offset
+        {
+            bail!("runtime output page does not match the requested session, turn or offset");
         }
-        if source.is_empty() {
+        if offset == 0 {
+            resolved_turn = Some(page.turn);
             source = page.source;
             available_turns = page.available_turns;
             total_bytes = page.total_bytes;
+        } else if page.source != source || page.total_bytes != total_bytes {
+            bail!("runtime output changed during report export");
         }
         if page.text.is_empty() && !page.eof {
             bail!("runtime output page made no forward progress before eof");

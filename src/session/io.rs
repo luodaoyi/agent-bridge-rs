@@ -200,12 +200,21 @@ impl Session {
             Ok(()) => {
                 let now = now_millis();
                 if starts_turn {
+                    if inner.worker == WorkerKind::Pi {
+                        inner.hook.pi_receipt_state = match inner.hook.pi_receipt_state {
+                            PiReceiptState::Idle | PiReceiptState::AmbiguousSettled => {
+                                PiReceiptState::AwaitingStart
+                            }
+                            _ => PiReceiptState::Ambiguous,
+                        };
+                    }
                     set_phase(&mut inner, SessionPhase::Running, now);
                     inner.hook.activity = HookActivity::Working;
                     inner.hook.tool_name = None;
                     inner.hook.active_tools.clear();
                     inner.hook.waiting_reason = None;
-                    inner.hook.turn_done = false;
+                    inner.hook.turn_end = None;
+                    inner.hook.result_turn = None;
                     inner.last_normalized_screen =
                         normalize_screen_content(&inner.parser.screen().contents());
                     record_progress(&mut inner, ProgressKind::TurnStarted, now);
@@ -304,7 +313,7 @@ impl Session {
             && inner.worker != WorkerKind::Pi
             && !inner.structured_progress_seen
             && inner.phase == SessionPhase::Running
-            && !inner.hook.turn_done
+            && inner.hook.turn_end.is_none()
         {
             let normalized = normalize_screen_content(&inner.parser.screen().contents());
             if !normalized.is_empty() && normalized != inner.last_normalized_screen {

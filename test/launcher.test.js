@@ -260,6 +260,9 @@ async function runAll() {
     const expectedCwd = realPath(cwd);
     const trace = join(home, 'worker-trace.jsonl');
     const grokEffort = join(home, 'fixture-grok-effort');
+    const permissionPrompt = 'fixture structured permission';
+    const permissionTrace = join(home, 'permission-events');
+    const permissionStage = join(home, 'permission-stage');
     const versionOverride = join(home, 'fixture-version');
     const hostKeys = [
       'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_TRAJECTORY_ID', 'ANTIGRAVITY_AGENT',
@@ -293,6 +296,27 @@ async function runAll() {
         '  if (' + JSON.stringify('grok') + ' === ' + JSON.stringify(worker) +
           ' && require("node:fs").existsSync(' + JSON.stringify(grokEffort) + ')) console.log("  --effort <level>  Reasoning effort");',
         '  process.exit(0);',
+        '}',
+        'if (argv.includes(' + JSON.stringify(permissionPrompt) + ')) {',
+        '  const session_id = argv[argv.indexOf("--session-id") + 1];',
+        '  const fire = (kind, tool) => {',
+        '    const result = require("node:child_process").spawnSync(' + JSON.stringify(binary) +
+          ', ["__hook", "--worker", "grok"], { windowsHide: true, input: JSON.stringify({' +
+          ' hook_event_name: kind, session_id, cwd: process.cwd(), tool_name: "fixture-helper", tool_call_id: tool }) });',
+        '    if (result.status !== 0) process.exit(3);',
+        '    appendFileSync(' + JSON.stringify(permissionTrace) + ', kind + ":" + tool + "\\n");',
+        '  };',
+        '  fire("PermissionRequest", "permission-1");',
+        '  let lastStage = "";',
+        '  const fs = require("node:fs"), stagePath = ' + JSON.stringify(permissionStage) + ';',
+        '  const stages = setInterval(() => {',
+        '    const stage = fs.existsSync(stagePath) ? fs.readFileSync(stagePath, "utf8") : "";',
+        '    if (stage === lastStage) return;',
+        '    lastStage = stage;',
+        '    if (stage === "unrelated") fire("PostToolUse", "other-2");',
+        '    if (stage === "resolved") fire("PostToolUse", "permission-1");',
+        '    if (stage === "stopped") { fire("Stop", "permission-1"); clearInterval(stages); }',
+        '  }, 25);',
         '}',
         'setTimeout(() => {}, 20000);',
       ].join('\n'));
@@ -396,9 +420,9 @@ async function runAll() {
       deniedEffort('grok', 'fixture-grok', 'off', true);
       writeFileSync(grokEffort, 'help capability applies only to fixture');
 
-      const discover = (override) => {
+      const discover = (override, worker = 'grok') => {
         const first = readTrace().length;
-        const result = spawnSync(binary, ['doctor', '--worker', 'grok'], {
+        const result = spawnSync(binary, ['doctor', '--worker', worker], {
           cwd: home, env: { ...isoEnv, ...hostEnv.agy, ...(override ? { GROK_BIN: override } : {}) },
           encoding: 'utf8', timeout: 8000, windowsHide: true,
         });
@@ -419,6 +443,10 @@ async function runAll() {
       assert.equal(capabilities.availability, 'available');
       assert.equal(capabilities.version, '1.10.0');
       assert.equal(capabilities.effort, 'available');
+      assert.deepStrictEqual(capabilities.result,
+        { completion_evidence: 'worker_hooks', output: 'terminal_only', quota: 'unknown' });
+      assert.deepStrictEqual(discover(undefined, 'pi').result,
+        { completion_evidence: 'pi_extension', output: 'pi_turn_transcript', quota: 'unknown' });
 
 
       const active = [];
@@ -491,6 +519,30 @@ async function runAll() {
         for (const id of active) assert.strictEqual(success(['close', '--session', id], 'agy').accepted, true);
       }
 
+      const permission = success(['create', '--worker', 'grok', '--cwd', cwd,
+        '--prompt', permissionPrompt], 'agy').session;
+      try {
+        const waiting = success(['wait', '--session', permission, '--for', 'tui-idle',
+          '--timeout-ms', '5000'], 'agy');
+        assert.strictEqual(waiting.outcome, 'permission_waiting');
+        assert.strictEqual(waiting.satisfied, false);
+        const sendStage = (stage, event) => {
+          writeFileSync(permissionStage, stage);
+          return poll(() => existsSync(permissionTrace) &&
+            readFileSync(permissionTrace, 'utf8').split('\n').includes(event), 'fixture did not emit ' + event);
+        };
+        await sendStage('unrelated', 'PostToolUse:other-2');
+        assert.strictEqual(success(['show', '--session', permission], 'agy').outcome, 'permission_waiting');
+        await sendStage('resolved', 'PostToolUse:permission-1');
+        assert.notStrictEqual(success(['show', '--session', permission], 'agy').outcome, 'permission_waiting');
+        await sendStage('stopped', 'Stop:permission-1');
+        assert.strictEqual(success(['show', '--session', permission], 'agy').outcome, 'turn_completed');
+        const ended = success(['wait', '--session', permission, '--for', 'tui-idle', '--timeout-ms', '5000'], 'agy');
+        assert.strictEqual(ended.outcome, 'turn_completed');
+      } finally {
+        assert.strictEqual(success(['close', '--session', permission], 'agy').accepted, true);
+      }
+
       const beforeRejected = readTrace();
       for (const [host, worker] of [
         ['codex', 'codex'], ['codex', 'unknown-worker'], ['agy', 'unknown-worker'],
@@ -521,7 +573,7 @@ async function runAll() {
     }
   });
 
-  await test('binary e2e: Pi extension + PTY Preparing tools redraw triggers stalled and tool_silent accurately', () => {
+  await test('binary e2e: Pi extension + PTY Preparing tools redraw separates tool stalls from complete reports and owns cleanup', async () => {
   const tmpBase = process.platform === 'win32' ? tmpdir() : '/tmp';
   const workDir = mkdtempSync(join(tmpBase, 'ab88-'));
   const homeDir = join(workDir, 'home');
@@ -533,6 +585,10 @@ async function runAll() {
     chmodSync(homeDir, 0o700);
   }
 
+  const failedChecksReport = 'FAIL: independent check failed\n' +
+    Array.from({ length: 1200 }, (_, i) => `[${i}] 分页报告，要完整保留中文、编号与换行。\n`).join('') +
+    'REPORT-END';
+  assert(Buffer.byteLength(failedChecksReport, 'utf8') > 65536);
   const mockPiJs = join(workDir, 'mock-pi.mjs');
   writeFileSync(
     mockPiJs,
@@ -572,6 +628,7 @@ const timer = setInterval(() => {
 }, 40);
 
 let buf = '';
+if (process.stdin.isTTY) process.stdin.setRawMode(true);
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (chunk) => {
   buf += chunk;
@@ -579,12 +636,26 @@ process.stdin.on('data', (chunk) => {
     buf = buf.replace('TOOL_SILENT', '');
     emitExt('tool_execution_start', { toolCallId: 'call-e2e-1', toolName: 'bash' });
   }
+  if (buf.includes('EXIT_NONZERO')) {
+    clearInterval(timer);
+    process.exit(7);
+  }
+  if (buf.includes('BEGIN_EMPTY')) {
+    buf = buf.replace('BEGIN_EMPTY', '');
+    emitExt('input', {});
+    emitExt('agent_start', {});
+  }
+  if (buf.includes('SETTLE_EMPTY')) {
+    buf = buf.replace('SETTLE_EMPTY', '');
+    emitExt('agent_end', { messages: [{ role: 'assistant', content: [] }] });
+    emitExt('agent_settled', { aborted: false });
+  }
   if (buf.includes('FINISH')) {
     buf = buf.replace('FINISH', '');
     clearInterval(timer);
     emitExt('tool_execution_end', { toolCallId: 'call-e2e-1', toolName: 'bash', isError: false });
     emitExt('agent_end', {
-      messages: [{ role: 'assistant', content: [{ type: 'text', text: 'E2E-FINAL-OK' }] }],
+      messages: [{ role: 'assistant', content: [{ type: 'text', text: ${JSON.stringify(failedChecksReport)} }] }],
     });
     emitExt('agent_settled', { aborted: false });
   }
@@ -646,8 +717,12 @@ setTimeout(() => {
     return JSON.parse(res.stdout);
   };
 
+  // These bytes steer the local fixture; they are not new prompts or submissions.
+  const control = (id, signal) => runBridge(['write', '--session', id, '--data-base64',
+    Buffer.from(signal, 'utf8').toString('base64')]);
   try {
-    const created = runBridge(['create', '--worker', 'pi', '--cwd', repoDir]);
+    const owner = 'fixture-111-task-a';
+    const created = runBridge(['create', '--worker', 'pi', '--cwd', repoDir, '--owner', owner]);
     assert.strictEqual(created.ok, true);
     const sessionId = created.result.value.session;
 
@@ -663,12 +738,13 @@ setTimeout(() => {
     ]);
     assert.strictEqual(stalled.ok, true, `stalled not ok: ${JSON.stringify(stalled)}`);
     const stalledVal = stalled.result.value;
+    assert.strictEqual(stalledVal.outcome, 'stalled');
     assert.strictEqual(stalledVal.timed_out, true, `stalled expected timed_out=true: ${JSON.stringify(stalledVal)}`);
     assert.strictEqual(stalledVal.stalled, true, `stalled expected stalled=true: ${JSON.stringify(stalledVal)}`);
     assert.strictEqual(stalledVal.wait_reason, 'stalled', `stalled expected wait_reason=stalled: ${JSON.stringify(stalledVal)}`);
 
     // 2. Trigger tool_execution_start(bash) while PTY keeps redrawing -> must report tool_silent without killing session.
-    runBridge(['send', '--session', sessionId, '--text', 'TOOL_SILENT']);
+    control(sessionId, 'TOOL_SILENT');
     const toolSilent = runBridge([
       'wait',
       '--session',
@@ -686,7 +762,7 @@ setTimeout(() => {
     assert.strictEqual(toolVal.tool_name, 'bash', `toolSilent expected tool_name=bash: ${JSON.stringify(toolVal)}`);
 
     // 3. Finish turn -> wait returns completed and raw read + structured output remain intact.
-    runBridge(['send', '--session', sessionId, '--text', 'FINISH']);
+    control(sessionId, 'FINISH');
     const completed = runBridge([
       'wait',
       '--session',
@@ -708,6 +784,7 @@ setTimeout(() => {
       `completed expected wait_reason=completed: ${JSON.stringify(completed.result.value)}`
     );
 
+    assert.strictEqual(completed.result.value.outcome, 'turn_completed');
     const rawRead = runBridge(['read', '--session', sessionId, '--cursor', '0', '--limit', '65536']);
     assert(rawRead.result.value.next_cursor > 0, 'expected non-empty raw PTY bytes');
     assert(
@@ -715,10 +792,66 @@ setTimeout(() => {
       `expected rendered screen to contain Preparing tools..., got: ${rawRead.result.value.screen}`
     );
 
-    const turnOutput = runBridge(['output', '--session', sessionId, '--turn', 'latest']);
-    assert.strictEqual(turnOutput.result.value.text, 'E2E-FINAL-OK');
+    const reportTurn = completed.result.value.result_turn;
+    assert.strictEqual(reportTurn, 1);
+    const first = runBridge(['output', '--session', sessionId, '--turn', String(reportTurn)]).result.value;
+    assert.strictEqual(first.session, sessionId);
+    assert.strictEqual(first.eof, false);
+    assert(first.next_offset > 0);
 
-    runBridge(['close', '--session', sessionId]);
+    const sibling = runBridge(['create', '--worker', 'pi', '--cwd', repoDir,
+      '--owner', 'fixture-111-task-b']).result.value;
+    const wrongSession = runBridge(['output', '--session', sibling.session, '--turn', String(first.turn)], true);
+    assert.strictEqual(wrongSession.ok, false, 'unfinished sibling cannot supply task A report');
+    const exportPath = join(workDir, 'paged-report.txt');
+    const report = runBridge(['output', '--session', sessionId, '--turn', String(first.turn),
+      '--out', exportPath]).result.value;
+    assert.strictEqual(report.session, sessionId);
+    assert.strictEqual(report.turn, first.turn);
+    assert.strictEqual(report.truncated, false);
+    assert.strictEqual(report.total_bytes, Buffer.byteLength(failedChecksReport));
+    assert.strictEqual(readFileSync(exportPath, 'utf8'), failedChecksReport);
+    const { setTimeout: delay } = require('node:timers/promises');
+    runBridge(['send', '--session', sessionId, '--text', 'BEGIN_EMPTY']);
+    for (let i = 0; i < 60; i++) {
+      const restarted = runBridge(['show', '--session', sessionId]).result.value;
+      if (restarted.phase === 'running' && restarted.result_turn == null) break;
+      assert(i < 59, 'new Pi turn did not clear its old receipt');
+      await delay(50);
+    }
+    control(sessionId, 'SETTLE_EMPTY');
+    const empty = runBridge(['wait', '--session', sessionId, '--for', 'tui-idle',
+      '--timeout-ms', '5000']).result.value;
+    assert.strictEqual(empty.outcome, 'turn_completed');
+    assert.strictEqual(empty.result_turn ?? null, null, 'an empty turn must not inherit the previous report');
+    const historical = runBridge(['output', '--session', sessionId, '--turn', String(reportTurn)]).result.value;
+    assert.strictEqual(historical.turn, reportTurn);
+    assert.strictEqual(historical.text, first.text);
+
+    // A fresh client can reconcile the original handle after losing its create response.
+    const listed = runBridge(['list']).result.value.sessions;
+    assert.deepStrictEqual(listed.filter(s => s.owner === owner).map(s => s.session), [sessionId]);
+    const aPid = runBridge(['show', '--session', sessionId]).result.value.process_id;
+    assert(Number.isInteger(aPid) && aPid > 0);
+    assert.strictEqual(runBridge(['close', '--session', sessionId]).result.value.accepted, true);
+    for (let i = 0; i < 60; i++) {
+      try {
+        process.kill(aPid, 0);
+      } catch (error) {
+        if (error.code !== 'ESRCH') throw error;
+        break;
+      }
+      assert(i < 59, 'owned task A process survived close');
+      await delay(50);
+    }
+    assert.strictEqual(runBridge(['close', '--session', sessionId]).result.value.accepted, true);
+    assert.strictEqual(runBridge(['show', '--session', sibling.session]).ok, true);
+    control(sibling.session, 'EXIT_NONZERO');
+    const exit = runBridge(['wait', '--session', sibling.session, '--for', 'exit',
+      '--timeout-ms', '5000']).result.value;
+    assert.strictEqual(exit.exit_code, 7);
+    assert.strictEqual(exit.outcome, 'process_failed');
+    runBridge(['close', '--session', sibling.session]);
   } finally {
     spawnSync(binary, ['server', 'stop'], {
       cwd: repoDir,

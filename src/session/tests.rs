@@ -216,6 +216,7 @@ fn hook_event(kind: HookEventKind) -> HookEvent {
         message: None,
         notification_type: None,
         level: None,
+        result_turn: None,
         progress_kind: None,
         tool_call_id: None,
     }
@@ -3787,6 +3788,7 @@ fn progress_revision_advances_on_output_phase_change_and_hook_events() {
             message: None,
             notification_type: None,
             level: None,
+            result_turn: None,
             progress_kind: None,
             tool_call_id: None,
         })
@@ -4024,6 +4026,7 @@ fn long_silent_tool_keeps_session_alive_and_completes_on_post_tool_use_and_stop(
     let done = session.wait(WaitCondition::TuiIdle, 10).unwrap();
     assert!(done.satisfied);
     assert_eq!(done.wait_reason, Some(WaitReason::Completed));
+    assert_eq!(done.outcome, Some(SessionOutcome::TurnCompleted));
 }
 
 #[test]
@@ -4052,6 +4055,10 @@ fn blocking_prompt_returns_waiting_for_input_reason() {
         .unwrap();
     let still_waiting = session.wait(WaitCondition::TuiIdle, 50).unwrap();
     assert_eq!(still_waiting.wait_reason, Some(WaitReason::WaitingForInput));
+    assert_eq!(
+        still_waiting.outcome,
+        Some(SessionOutcome::PermissionWaiting)
+    );
     assert_eq!(
         still_waiting.blocked_reason.as_deref(),
         Some("Approve command")
@@ -4406,20 +4413,14 @@ fn simulated_pty_preparing_tools_redraw_triggers_stall_while_raw_read_remains_in
         );
         assert_eq!(before_wait.progress_revision, initial_rev);
 
-        // Redraw bytes keep arriving without earning progress or satisfying wait.
-        let mut wait_slices = 0_usize;
-        let started = Instant::now();
-        loop {
+        // Exercise three independent 60 ms slices rather than inferring the
+        // number of calls from wall time when the guest is descheduled.
+        for _ in 0..3 {
             let res = session.wait(WaitCondition::TuiIdle, 60).unwrap();
-            wait_slices += 1;
             assert_eq!(res.progress_revision, initial_rev);
-            if started.elapsed() >= Duration::from_millis(180) {
-                assert!(res.timed_out);
-                assert!(!res.satisfied);
-                break;
-            }
+            assert!(res.timed_out);
+            assert!(!res.satisfied);
         }
-        assert!(wait_slices >= 2);
         assert!(session.state().unwrap().last_cursor > before_wait.last_cursor);
 
         let raw = session.read(0, 65_536, 0).unwrap();
@@ -4515,4 +4516,157 @@ fn runtime_rejects_codex_worker_for_codex_host_before_opening_a_session() {
     };
     assert!(error.to_string().contains("Codex hosts can use Grok or Pi"));
     assert!(host.list().unwrap().is_empty());
+}
+
+#[test]
+fn outcome_distinguishes_pty_idle_terminal_hooks_and_process_failure() {
+    let session = test_session(SessionPhase::Idle);
+    let idle = session.wait(WaitCondition::TuiIdle, 50).unwrap();
+    assert!(idle.satisfied);
+    assert_eq!(idle.outcome, Some(SessionOutcome::PtyIdle));
+
+    for (event, outcome) in [
+        (HookEventKind::Stop, SessionOutcome::TurnCompleted),
+        (HookEventKind::StopFailure, SessionOutcome::TurnFailed),
+        (HookEventKind::Interrupt, SessionOutcome::TurnInterrupted),
+        (
+            HookEventKind::SessionEnd,
+            SessionOutcome::SettledUnconfirmed,
+        ),
+    ] {
+        session
+            .apply_hook_event(hook_event(HookEventKind::UserPromptSubmit))
+            .unwrap();
+        assert_eq!(session.state().unwrap().outcome, None);
+        session.apply_hook_event(hook_event(event)).unwrap();
+        let result = session.wait(WaitCondition::TuiIdle, 50).unwrap();
+        assert!(
+            result.satisfied,
+            "legacy idle semantics must remain unchanged"
+        );
+        assert_eq!(result.outcome, Some(outcome));
+        assert_eq!(session.state().unwrap().outcome, Some(outcome));
+    }
+
+    session.mark_exit(7);
+    let result = session.wait(WaitCondition::TuiIdle, 50).unwrap();
+    assert!(!result.satisfied);
+    assert_eq!(result.exit_code, Some(7));
+    assert_eq!(result.outcome, Some(SessionOutcome::ProcessFailed));
+}
+
+#[test]
+fn permission_wait_survives_unrelated_tool_event_and_clears_for_exact_resolution() {
+    let session = test_session(SessionPhase::Running);
+    session
+        .apply_hook_event(HookEvent {
+            tool_call_id: Some("permission-tool".to_owned()),
+            ..hook_event(HookEventKind::PermissionRequest)
+        })
+        .unwrap();
+    for (tool, expected) in [
+        ("unrelated-tool", Some(SessionOutcome::PermissionWaiting)),
+        ("permission-tool", None),
+    ] {
+        session
+            .apply_hook_event(HookEvent {
+                tool_call_id: Some(tool.to_owned()),
+                ..hook_event(HookEventKind::PermissionDenied)
+            })
+            .unwrap();
+        assert_eq!(session.state().unwrap().outcome, expected);
+    }
+}
+
+#[test]
+fn pi_result_turn_is_current_and_cannot_be_replayed_into_a_new_turn() {
+    let session = test_session(SessionPhase::Running);
+    session.inner.lock().unwrap().worker = WorkerKind::Pi;
+    let stop = |turn| HookEvent {
+        result_turn: NonZeroU32::new(turn),
+        ..hook_event(HookEventKind::Stop)
+    };
+    session
+        .apply_hook_event(hook_event(HookEventKind::UserPromptSubmit))
+        .unwrap();
+    session.apply_hook_event(stop(1)).unwrap();
+    assert_eq!(session.state().unwrap().result_turn, NonZeroU32::new(1));
+    assert_eq!(
+        session
+            .wait(WaitCondition::TuiIdle, 50)
+            .unwrap()
+            .result_turn,
+        NonZeroU32::new(1)
+    );
+
+    session
+        .apply_hook_event(hook_event(HookEventKind::UserPromptSubmit))
+        .unwrap();
+    assert_eq!(session.state().unwrap().result_turn, None);
+    session.apply_hook_event(stop(1)).unwrap();
+    let replay = session.state().unwrap();
+    assert_eq!(replay.result_turn, None);
+    assert_eq!(replay.outcome, None);
+    assert_eq!(replay.phase, SessionPhase::Running);
+
+    session
+        .apply_hook_event(hook_event(HookEventKind::Stop))
+        .unwrap();
+    let empty = session.wait(WaitCondition::TuiIdle, 50).unwrap();
+    assert_eq!(empty.outcome, Some(SessionOutcome::TurnCompleted));
+    assert_eq!(empty.result_turn, None);
+
+    session
+        .apply_hook_event(hook_event(HookEventKind::UserPromptSubmit))
+        .unwrap();
+    session.apply_hook_event(stop(2)).unwrap();
+    assert_eq!(session.state().unwrap().result_turn, NonZeroU32::new(2));
+
+    let other_worker = test_session(SessionPhase::Running);
+    other_worker.apply_hook_event(stop(1)).unwrap();
+    assert_eq!(other_worker.state().unwrap().result_turn, None);
+}
+
+#[test]
+fn pi_queued_and_overlapped_input_do_not_adopt_a_prior_stop() {
+    let session = test_session(SessionPhase::Running);
+    let stop = |turn| HookEvent {
+        result_turn: NonZeroU32::new(turn),
+        ..hook_event(HookEventKind::Stop)
+    };
+    session.inner.lock().unwrap().worker = WorkerKind::Pi;
+    let (writer, _commands) = sync_channel(4);
+    *session.writer_tx.lock().unwrap() = Some(writer);
+    session.send("first prompt".to_owned()).unwrap();
+    session.apply_hook_event(stop(1)).unwrap();
+    let pending = session.state().unwrap();
+    assert_eq!(pending.result_turn, None);
+    assert_eq!(pending.phase, SessionPhase::Running);
+
+    session
+        .apply_hook_event(hook_event(HookEventKind::UserPromptSubmit))
+        .unwrap();
+    session.apply_hook_event(stop(2)).unwrap();
+    assert_eq!(session.state().unwrap().result_turn, NonZeroU32::new(2));
+
+    session.send("/help".to_owned()).unwrap(); // No agent_start for an interface command.
+    session.send("overlapping prompt".to_owned()).unwrap();
+    session
+        .apply_hook_event(hook_event(HookEventKind::UserPromptSubmit))
+        .unwrap();
+    session.apply_hook_event(stop(3)).unwrap();
+    let ambiguous = session.state().unwrap();
+    assert_eq!(ambiguous.result_turn, None);
+    assert_eq!(ambiguous.outcome, Some(SessionOutcome::SettledUnconfirmed));
+
+    session.send("next serial prompt".to_owned()).unwrap();
+    session
+        .apply_hook_event(hook_event(HookEventKind::UserPromptSubmit))
+        .unwrap();
+    session.apply_hook_event(stop(3)).unwrap();
+    assert_eq!(session.state().unwrap().result_turn, None);
+    session.apply_hook_event(stop(4)).unwrap();
+    let next = session.wait(WaitCondition::TuiIdle, 50).unwrap();
+    assert_eq!(next.result_turn, NonZeroU32::new(4));
+    assert_eq!(next.outcome, Some(SessionOutcome::TurnCompleted));
 }

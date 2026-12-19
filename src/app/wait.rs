@@ -4,7 +4,7 @@ use anyhow::{Result, bail};
 
 use crate::protocol::{
     HookActivity, ProgressKind, Request, ResponseEnvelope, ResponseResult, ServerInfo,
-    SessionPhase, WaitCondition, WaitReason, WaitResult,
+    SessionOutcome, SessionPhase, WaitCondition, WaitReason, WaitResult,
 };
 use crate::transport;
 
@@ -75,6 +75,13 @@ fn wait_outcome_response(
             exit_code,
             blocked_reason,
             wait_reason,
+            outcome: match wait_reason {
+                Some(WaitReason::Stalled | WaitReason::ToolSilent) => Some(SessionOutcome::Stalled),
+                Some(WaitReason::WallTimeout) => Some(SessionOutcome::WallTimeout),
+                Some(WaitReason::RuntimeRestarted) => Some(SessionOutcome::RuntimeRestarted),
+                _ => None,
+            },
+            result_turn: None,
             last_progress_kind,
             since_last_progress_ms,
             tool_name,

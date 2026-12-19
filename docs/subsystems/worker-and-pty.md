@@ -27,7 +27,7 @@
 - **Pi Agent 仅调用模式与会话级 `-e` 扩展桥接**（`ensure_pi_bridge_extension`、`worker_bin_exists_for_launch`、`pi_missing_install_hint`）：
   - `worker_state_dir(WorkerKind::Pi, _)` 返回 `None`，不读写任何用户本地 `~/.pi/` 配置或环境。
   - 若本机未安装 `pi` 且未设置有效 `PI_BIN`，`create --worker pi` 与 `doctor --worker pi` 快速失败并提示用户本机安装 Pi Agent。
-  - 启动时将内嵌的 [hooks/pi/agent-bridge-pi.mjs](../../hooks/pi/agent-bridge-pi.mjs) 物化到系统临时运行时目录，并通过 `-e <path>` 按会话注入，将 Pi 原生生命周期事件转发给 `agent-bridge __hook --worker pi`。同时为每个 Pi 会话分配独占的轮次输出目录（`AGENT_BRIDGE_TURNS_DIR`，随会话 `Drop` 清理），在 `agent_settled` 原子落盘 `turn-<N>.txt` 后再发送 `Stop` Hook，供 `agent-bridge output` 按轮次完整导出（`--out <path>`）或 UTF-8 安全分页取回。
+  - 启动时将内嵌的 [hooks/pi/agent-bridge-pi.mjs](../../hooks/pi/agent-bridge-pi.mjs) 物化到系统临时运行时目录，并通过 `-e <path>` 按会话注入，将 Pi 原生生命周期事件转发给 `agent-bridge __hook --worker pi`。同时为每个 Pi 会话分配独占的轮次输出目录（`AGENT_BRIDGE_TURNS_DIR`，随会话 `Drop` 清理），正常 `agent_settled` 原子落盘 `turn-<N>.txt` 后再发送 `Stop` Hook；明确失败或中断分别转发为 `StopFailure` 或 `Interrupt`，供 `agent-bridge output` 按轮次完整导出（`--out <path>`）或 UTF-8 安全分页取回。
   - Windows ConPTY 下子进程自然快速退出时，`mark_exit` 须立即关闭 writer 并释放 `master` 句柄触发 `ClosePseudoConsole`，使 reader 排空剩余输出并到达 EOF；`WaitCondition::TuiIdle` 在 `process_done` 置位后即刻结束等待，避免无意义的 180 秒阻塞。
 - **阻塞与标题启发式**（`blocked_reason`、`phase_from_title`）：
   - 识别 Codex / Grok 的目录信任提示、Hook 审查提示、审批弹窗及标题栏运行/空闲态。
@@ -41,6 +41,14 @@
 - Pi：使用 `--thinking`；保留旧的 `provider/model:档位`，相同档位不重复传，冲突在启动前拒绝。本机帮助宣告该参数后，Pi 1.10.0 已核实原生档位；更早版本以本机列出的档位为准。
 
 `doctor` 的 `worker_capabilities` 记录本机可用性（未安装、未知、可用）、观察到的版本、独立的选项状态和支持档位。启动和查询回执 `launch.requested` 保留请求；`launch.applied` 记实际传递的原生值，包括旧 Pi 后缀；`launch.effective` 无可信 Worker 回报时为未知。不要用版本、命令行或界面回显填补生效值。
+
+## 结果、恢复与停止
+
+`wait` 和 `show` 的可选 `outcome` 独立于旧的等待字段。仅 PTY 启发式空闲为 `pty_idle`；结构化 Hook 区分 `turn_completed`、`turn_failed`、`turn_interrupted` 与未确认结束 `settled_unconfirmed`。明确的权限等待为 `permission_waiting`，无法确认类型的输入等待为 `input_waiting`。进程停止、非零退出、停滞和 Runtime 重启也各有结果。旧 `satisfied` 仅表示等待条件达成。完成 Hook 不是完整报告或工程验收；只有 Pi 本轮已落盘时 Wait/Show 才同时给出 `result_turn`。采纳新报告时须用此轮次读取；没有回执不能将历史 `latest` 当作当前结果。 Pi 按实际开始和结束的顺序转发生命周期事件；同会话重叠提交时不声称该轮结果可归属；观察到该轮结束后，新的串行轮次可正常取得回执。需要重试时先核对原会话并确认停止。没有可信结构化额度错误时不报告额度不足，也不切换模型。 `doctor` 的 `worker_capabilities.result` 给出 Worker 类型能提供的证据来源、完整输出通道和额度支持；它不是本次调用的回执，不能覆盖可用性或版本未知。
+
+Pi 的 `output --out` 以首个响应锁定轮次，验证同会话、轮次和连续偏移；若来源或总长度改变，不覆盖现有报告。其他 Worker 未提供完整轮次导出时只能读取终端，不能将屏幕内容等同于完整结果。
+
+同一任务给 `create` 自己生成的唯一 `--owner` 标签，记录 Runtime 与返回的会话句柄。丢失响应时先 `list` 对照原 owner，只在与原 Runtime 和唯一会话一致时继续；未取得确定结果不要重发创建、输入或采纳输出。对同一会话 `close --session` 后核实结束，再决定是否启动写入者。owner 标签用于关联，不是认证或跨重启的通用去重令牌。
 
 ## 验证命令
 

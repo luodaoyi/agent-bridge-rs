@@ -24,18 +24,14 @@ export function extractAssistantText(message) {
   return parts.join('');
 }
 
+function latestAssistantMessage(messages) {
+  return Array.isArray(messages)
+    ? messages.findLast((message) => message?.role === 'assistant')
+    : undefined;
+}
+
 export function extractLatestAssistantText(messages) {
-  if (!Array.isArray(messages)) {
-    return '';
-  }
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const msg = messages[i];
-    if (!msg || msg.role !== 'assistant') {
-      continue;
-    }
-    return extractAssistantText(msg);
-  }
-  return '';
+  return extractAssistantText(latestAssistantMessage(messages));
 }
 
 function nextTurnNumber(turnsDir) {
@@ -152,6 +148,7 @@ export function createAgentBridgePiExtension(pi, deps = {}) {
   }
 
   let pendingText = '';
+  let assistantStopReason;
   let lastProgressKind = null;
   let lastProgressTool = null;
   let lastProgressAt = -PROGRESS_THROTTLE_MS;
@@ -170,6 +167,7 @@ export function createAgentBridgePiExtension(pi, deps = {}) {
       const finalPath = join(turnsDir, `turn-${turnNumber}.txt`);
       writeFileSync(tmpPath, pendingText, 'utf8');
       renameSync(tmpPath, finalPath);
+      return turnNumber;
     } catch {
       // Strictly fail-open: never disrupt the Pi worker session.
     } finally {
@@ -177,32 +175,45 @@ export function createAgentBridgePiExtension(pi, deps = {}) {
     }
   };
 
-  const emitPayload =
-    deps.emitPayload ??
-    ((payloadObj) => {
-      try {
-        const payload = JSON.stringify(payloadObj);
-        const child = spawn(bridgeBin, ['__hook', '--worker', 'pi'], {
-          stdio: ['pipe', 'ignore', 'ignore'],
-          windowsHide: true,
-          detached: true,
-        });
-        child.on('error', () => {});
-        child.stdin.on('error', () => {});
-        child.stdin.end(payload);
-        child.unref();
-      } catch {
-        // Strictly fail-open: never disrupt the Pi worker session.
+  const spawnHelper = deps.spawnHelper ?? spawn;
+  let stateQueue = Promise.resolve();
+  const sendHook = (payloadObj, onComplete) => {
+    try {
+      const payload = JSON.stringify(payloadObj);
+      const child = spawnHelper(bridgeBin, ['__hook', '--worker', 'pi'], {
+        stdio: ['pipe', 'ignore', 'ignore'],
+        windowsHide: true,
+        detached: true,
+      });
+      child.on('error', () => {});
+      if (onComplete) {
+        child.once('close', onComplete);
       }
-    });
+      child.stdin.on('error', () => {});
+      child.stdin.end(payload);
+      child.unref();
+    } catch {
+      // Strictly fail-open: never disrupt the Pi worker session.
+      onComplete?.();
+    }
+  };
 
   const emit = (hookEventName, extra = {}) => {
-    emitPayload({
+    const payload = {
       hook_event_name: hookEventName,
       session_id: sessionId,
       cwd: cwd(),
       ...extra,
-    });
+    };
+    if (deps.emitPayload) {
+      deps.emitPayload(payload);
+    } else if (hookEventName === 'Progress') {
+      // Throttled telemetry does not manage tool identities or turn receipts.
+      sendHook(payload);
+    } else {
+      // State-changing hooks must not overtake the start or settlement of a turn.
+      stateQueue = stateQueue.then(() => new Promise((resolve) => sendHook(payload, resolve)));
+    }
   };
 
   const resetProgressThrottle = (clearTools = false) => {
@@ -237,13 +248,13 @@ export function createAgentBridgePiExtension(pi, deps = {}) {
     resetProgressThrottle(true);
     emit('SessionStart');
   });
-  pi.on('input', () => {
-    resetProgressThrottle(true);
-    emit('UserPromptSubmit');
-  });
   pi.on('agent_start', () => {
     pendingText = '';
+    assistantStopReason = undefined;
     resetProgressThrottle(true);
+    // Startup prompts do not require an input event, and input alone may
+    // be a UI command. A real agent start defines the turn boundary.
+    emit('UserPromptSubmit');
   });
   pi.on('turn_start', (event) => {
     if (typeof event?.turnIndex === 'number') {
@@ -268,7 +279,9 @@ export function createAgentBridgePiExtension(pi, deps = {}) {
     }
   });
   pi.on('agent_end', (event) => {
-    pendingText = extractLatestAssistantText(event?.messages);
+    const message = latestAssistantMessage(event?.messages);
+    pendingText = extractAssistantText(message);
+    assistantStopReason = message?.stopReason;
   });
   pi.on('tool_execution_start', (event) => {
     resetProgressThrottle();
@@ -323,12 +336,18 @@ export function createAgentBridgePiExtension(pi, deps = {}) {
   });
   pi.on('agent_settled', (event) => {
     resetProgressThrottle(true);
-    if (event?.aborted) {
+    if (event?.aborted || assistantStopReason === 'aborted') {
       pendingText = '';
-    } else {
-      flushTurnOutput();
+      emit('Interrupt');
+      return;
     }
-    emit('Stop');
+    if (assistantStopReason === 'error') {
+      pendingText = '';
+      emit('StopFailure');
+      return;
+    }
+    const resultTurn = flushTurnOutput();
+    emit('Stop', resultTurn === undefined ? {} : { result_turn: resultTurn });
   });
   pi.on('session_before_compact', () => emit('PreCompact'));
   pi.on('session_compact', () => emit('PostCompact'));

@@ -410,6 +410,11 @@ fn parse_event(
                 .get("level")
                 .and_then(Value::as_str)
                 .and_then(|value| sanitize_text(value, MAX_SHORT_TEXT_BYTES)),
+            result_turn: object
+                .get("result_turn")
+                .and_then(Value::as_u64)
+                .and_then(|turn| u32::try_from(turn).ok())
+                .and_then(std::num::NonZeroU32::new),
             progress_kind: string_field(object, "progressKind", "progress_kind")
                 .and_then(parse_progress_kind),
             tool_call_id: string_field(object, "toolCallId", "tool_call_id")

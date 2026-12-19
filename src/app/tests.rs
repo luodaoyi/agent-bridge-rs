@@ -500,6 +500,8 @@ fn mock_session_state(progress_revision: u64) -> crate::protocol::SessionState {
         cwd: "/tmp".to_owned(),
         model: None,
         launch: None,
+        outcome: None,
+        result_turn: None,
         always_approve: false,
         sandbox: None,
         dangerously_bypass: false,
@@ -565,6 +567,8 @@ fn execute_wait_fires_stall_timeout_when_progress_revision_does_not_advance() {
                         exit_code: None,
                         blocked_reason: None,
                         wait_reason: None,
+                        outcome: None,
+                        result_turn: None,
                         last_progress_kind: None,
                         since_last_progress_ms: None,
                         tool_name: None,
@@ -632,6 +636,8 @@ fn execute_wait_resets_stall_clock_when_progress_revision_advances() {
                             exit_code: None,
                             blocked_reason: None,
                             wait_reason: None,
+                            outcome: None,
+                            result_turn: None,
                             last_progress_kind: None,
                             since_last_progress_ms: None,
                             tool_name: None,
@@ -653,6 +659,8 @@ fn execute_wait_resets_stall_clock_when_progress_revision_advances() {
                             exit_code: None,
                             blocked_reason: None,
                             wait_reason: Some(crate::protocol::WaitReason::Completed),
+                            outcome: None,
+                            result_turn: None,
                             last_progress_kind: Some(crate::protocol::ProgressKind::TurnCompleted),
                             since_last_progress_ms: Some(0),
                             tool_name: None,
@@ -726,6 +734,8 @@ fn execute_wait_no_timeout_continues_beyond_default_stall_limit() {
                         exit_code: if done { Some(0) } else { None },
                         blocked_reason: None,
                         wait_reason: done.then_some(crate::protocol::WaitReason::ProcessExited),
+                        outcome: None,
+                        result_turn: None,
                         last_progress_kind: None,
                         since_last_progress_ms: None,
                         tool_name: None,
@@ -883,6 +893,8 @@ fn execute_wait_fires_wall_timeout_even_when_progress_revision_advances() {
                         exit_code: None,
                         blocked_reason: None,
                         wait_reason: None,
+                        outcome: None,
+                        result_turn: None,
                         last_progress_kind: None,
                         since_last_progress_ms: None,
                         tool_name: None,
@@ -973,6 +985,8 @@ fn execute_wait_returns_immediately_on_non_timeout_early_server_result() {
                         exit_code: None,
                         blocked_reason: None,
                         wait_reason: Some(crate::protocol::WaitReason::ProcessExited),
+                        outcome: None,
+                        result_turn: None,
                         last_progress_kind: None,
                         since_last_progress_ms: None,
                         tool_name: None,
@@ -1196,6 +1210,92 @@ fn output_export_assembles_multipage_utf8_report_with_compact_stdout_summary() {
 }
 
 #[test]
+fn output_export_rejects_unrelated_or_incomplete_pages_without_replacing_a_report() {
+    use crate::protocol::{TURN_OUTPUT_SOURCE_PI, TurnOutputResult, decode_response, encode_frame};
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("report.txt");
+    std::fs::write(&path, "keep the previous result").unwrap();
+    let first = TurnOutputResult {
+        session: "gbt-1".to_owned(),
+        turn: 7,
+        available_turns: vec![7],
+        source: TURN_OUTPUT_SOURCE_PI.to_owned(),
+        offset: 0,
+        next_offset: 3,
+        total_bytes: 6,
+        text: "第".to_owned(),
+        eof: false,
+    };
+    let last = TurnOutputResult {
+        offset: 3,
+        next_offset: 6,
+        text: "一".to_owned(),
+        eof: true,
+        ..first.clone()
+    };
+    let bad_pages = [
+        TurnOutputResult {
+            session: "gbt-2".to_owned(),
+            ..last.clone()
+        },
+        TurnOutputResult {
+            turn: 8,
+            ..last.clone()
+        },
+        first.clone(),
+        TurnOutputResult {
+            next_offset: 3,
+            text: String::new(),
+            ..last.clone()
+        },
+        TurnOutputResult {
+            text: String::new(),
+            ..last.clone()
+        },
+        TurnOutputResult {
+            offset: 6,
+            text: String::new(),
+            ..last.clone()
+        },
+        TurnOutputResult {
+            source: "another_source".to_owned(),
+            ..last.clone()
+        },
+        TurnOutputResult {
+            text: String::new(),
+            next_offset: 3,
+            total_bytes: 3,
+            ..last
+        },
+    ];
+    for bad_page in bad_pages {
+        let mut pages = [first.clone(), bad_page].into_iter();
+        let result = output::execute_output_with(
+            OutputCommandOptions {
+                session: "gbt-1".to_owned(),
+                turn: None,
+                offset: None,
+                limit: None,
+                out_path: Some(path.to_string_lossy().into_owned()),
+            },
+            |_| {
+                let response = ResponseEnvelope::success(
+                    "output-request",
+                    ResponseResult::TurnOutput(pages.next().unwrap()),
+                );
+                decode_response(&encode_frame(&response)?)
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "keep the previous result"
+        );
+    }
+}
+
+#[test]
 fn execute_wait_reports_tool_silent_when_working_tool_stalls_and_keeps_lease_calls_flowing() {
     use std::cell::{Cell, RefCell};
     use std::time::{Duration, Instant};
@@ -1241,6 +1341,8 @@ fn execute_wait_reports_tool_silent_when_working_tool_stalls_and_keeps_lease_cal
                         exit_code: None,
                         blocked_reason: None,
                         wait_reason: None,
+                        outcome: None,
+                        result_turn: None,
                         last_progress_kind: Some(crate::protocol::ProgressKind::ToolStarted),
                         since_last_progress_ms: Some(5_000),
                         tool_name: Some("bash".to_owned()),
@@ -1263,6 +1365,10 @@ fn execute_wait_reports_tool_silent_when_working_tool_stalls_and_keeps_lease_cal
             assert_eq!(
                 result.wait_reason,
                 Some(crate::protocol::WaitReason::ToolSilent)
+            );
+            assert_eq!(
+                result.outcome,
+                Some(crate::protocol::SessionOutcome::Stalled)
             );
             assert_eq!(
                 result.last_progress_kind,
@@ -1323,6 +1429,8 @@ fn execute_wait_distinguishes_args_stall_from_tool_silent_and_valid_delta_resets
                         exit_code: None,
                         blocked_reason: None,
                         wait_reason: None,
+                        outcome: None,
+                        result_turn: None,
                         last_progress_kind: Some(crate::protocol::ProgressKind::ToolArgsDelta),
                         since_last_progress_ms: Some(0),
                         tool_name: None,
