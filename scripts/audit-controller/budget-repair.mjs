@@ -1,6 +1,5 @@
 import {
   clone,
-  loadRecordState,
   nowIso,
   resultError,
   saveRecordState,
@@ -11,11 +10,11 @@ import {
   TERMINAL_REQUEST_STATUSES,
   alternateEvidenceFor,
   classifyGain,
-  createBudgetState,
   ensureRoot,
   getBudgetFile,
   hasContent,
   isBudgetState,
+  readBudget,
   resolveRootId,
   validateAlternateEvidence,
 } from './budget-state.mjs';
@@ -35,10 +34,7 @@ export async function dispatchRepair({
   if (rawRootIds.length === 0) return resultError('ROOT_IDS_REQUIRED');
   const reservation = withTaskLock(stateDir, taskId, () => {
     const filePath = getBudgetFile(stateDir, taskId);
-    const read = loadRecordState(filePath, {
-      validator: isBudgetState,
-      create: () => createBudgetState(taskId),
-    });
+    const read = readBudget(stateDir, taskId);
     if (!read.ok) return read;
     const state = read.state;
     const at = nowIso(now);
@@ -73,7 +69,7 @@ export async function dispatchRepair({
     const review = state.audits.designReview;
     const reviewResult = state.audits.requests[review.requestId];
     const reviewCompleted = reviewResult?.status === 'completed' && reviewResult.result?.valid === true;
-    const alternateByRoot = {};
+    const alternateByRoot = Object.create(null);
     for (const rootId of rootIdsResolved) {
       const account = ensureRoot(state, rootId, at);
       const needsAlternate = account.localAttempts >= state.limits.maxFixAttemptsPerRootCause;
@@ -143,10 +139,7 @@ export async function dispatchRepair({
   const markInterrupted = (reason) =>
     withTaskLock(stateDir, taskId, () => {
       const filePath = getBudgetFile(stateDir, taskId);
-      const read = loadRecordState(filePath, {
-        validator: isBudgetState,
-        create: () => createBudgetState(taskId),
-      });
+      const read = readBudget(stateDir, taskId);
       if (!read.ok) return read;
       const state = read.state;
       const batch = state.batches[batchId];
@@ -203,10 +196,7 @@ export function completeRepairValidation({
 }) {
   return withTaskLock(stateDir, taskId, () => {
     const filePath = getBudgetFile(stateDir, taskId);
-    const read = loadRecordState(filePath, {
-      validator: isBudgetState,
-      create: () => createBudgetState(taskId),
-    });
+    const read = readBudget(stateDir, taskId);
     if (!read.ok) return read;
     const state = read.state;
     const batch = state.batches[batchId];
@@ -263,7 +253,7 @@ export function completeRepairValidation({
       const isAlternate = (batch.alternateRoots || []).includes(rootId);
       if (
         isAlternate &&
-        (regression || !effectiveGain || outcome.resolved === false)
+        (regression || !effectiveGain || outcome.resolved !== true)
       ) {
         account.locked = true;
         account.lockReason = `alternate_design_failed:${batchId}`;
@@ -319,10 +309,7 @@ export function mergeRootAccounts({
 }) {
   return withTaskLock(stateDir, taskId, () => {
     const filePath = getBudgetFile(stateDir, taskId);
-    const read = loadRecordState(filePath, {
-      validator: isBudgetState,
-      create: () => createBudgetState(taskId),
-    });
+    const read = readBudget(stateDir, taskId);
     if (!read.ok) return read;
     const state = read.state;
     const at = nowIso(now);

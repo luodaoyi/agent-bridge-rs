@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
@@ -913,5 +913,54 @@ test('reserving or invalidating a required review does not authorize repairs or 
     }
     assert.equal(reserveAudit({ ...key, requestId: 'repeat', kind: 'design_review' }).errorCode,
       'DESIGN_REVIEW_ALREADY_USED');
+  });
+});
+
+test('budget gates reject incomplete persisted limits without dispatch or mutation', async () => {
+  await withSandbox(async (stateDir) => {
+    const key = { stateDir, taskId: TASK_ID };
+    const file = join(stateDir, 'tasks', TASK_ID, 'budget.json');
+    assert.equal(initBudget({ ...key, limits: { maxTotalAudits: 1.5 } }).errorCode, 'INVALID_BUDGET_LIMITS');
+    assert.equal(existsSync(file), false);
+    assert.equal(initBudget(key).ok, true);
+    const complete = readFileSync(file, 'utf8');
+    for (const name of Object.keys(JSON.parse(complete).limits)) {
+      const state = JSON.parse(complete);
+      delete state.limits[name];
+      const partial = JSON.stringify(state);
+      writeFileSync(file, partial);
+      const stopped = await dispatchAudit({
+        ...key, requestId: 'final-check', kind: 'final',
+        dispatch: async () => assert.fail('incomplete budget must not dispatch'),
+      });
+      assert.equal(stopped.errorCode, 'CORRUPTED_STATE');
+      assert.equal(readFileSync(file, 'utf8'), partial);
+    }
+    writeFileSync(file, complete);
+    const reserved = reserveAudit({ ...key, requestId: 'final-check', kind: 'final' });
+    assert.equal(reserved.reserved, true);
+    assert.equal(getBudgetStatus(key).remaining.totalAudits, 4);
+  });
+});
+
+test('a claimed alternate with observed gain but no confirmed resolution still locks the root', async () => {
+  await withSandbox(async (stateDir) => {
+    const key = { stateDir, taskId: TASK_ID };
+    const rootId = 'root-example';
+    assert.equal(initBudget({ ...key, limits: { maxFixAttemptsPerRootCause: 1 } }).ok, true);
+    assert.equal((await dispatchRepair({ ...key, batchId: 'initial', rootIds: [rootId] })).ok, true);
+    assert.equal(completeRepairValidation({ ...key, batchId: 'initial', outcomes: [{ rootId }] }).ok, true);
+    assert.equal(reserveAudit({ ...key, requestId: 'review', kind: 'design_review' }).ok, true);
+    assert.equal(completeAudit({ ...key, requestId: 'review', valid: true }).adopted, true);
+    assert.equal((await dispatchRepair({
+      ...key, batchId: 'alternate', rootIds: [rootId],
+      alternateEvidence: { oldAssumption: 'old behavior', deletedLogic: 'remove duplicate step', validation: 'compare expected output' },
+    })).ok, true);
+    assert.equal(completeRepairValidation({
+      ...key, batchId: 'alternate', outcomes: [{ rootId, gain: gainEvidence() }],
+    }).ok, true);
+    const account = getBudgetStatus(key).state.roots[rootId];
+    assert.equal(account.locked, true);
+    assert.equal(account.alternate.failed, true);
   });
 });
