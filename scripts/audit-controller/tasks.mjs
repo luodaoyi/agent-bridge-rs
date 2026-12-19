@@ -7,11 +7,12 @@ import {
   exportDeliverableDiff,
   inspectGitRepo,
   normalizeScopeList,
+  scopesOverlap,
 } from './git-baseline.mjs';
 import {
   acquireLock,
   ensureDir,
-  inspectJsonWithBackup,
+  inspectJsonWithBackup, readManagedHost,
   newId,
   readJsonStrict,
   readJsonWithBackup,
@@ -32,8 +33,8 @@ const DEFAULT_LIMITS = {
 
 const DEFAULT_ROLES = {
   host: { role: 'agy-host' },
-  implementer: { worker: 'pi', model: 'deepseek', reasoning: null },
-  auditor: { worker: 'pi', model: 'astra', reasoning: 'low' },
+  implementer: { worker: 'pi', model: null, reasoning: null },
+  auditor: { worker: 'pi', model: null, reasoning: null },
 };
 
 export function resolveDefaultStateDir() {
@@ -83,6 +84,15 @@ function computeIdentityKey({ canonicalRoot, goal, scope }) {
     writePaths: scope.writePaths,
   });
   return createHash('sha256').update(payload).digest('hex');
+}
+
+function applyTitle(task, title) {
+  const clean = String(title || '').trim();
+  const history = Array.isArray(task.titleHistory) ? task.titleHistory : [task.title];
+  if (!clean || clean === task.title) return false;
+  if (!history.includes(clean)) history.push(clean);
+  Object.assign(task, { title: clean, titleHistory: history, updatedAt: new Date().toISOString() });
+  return true;
 }
 
 export function isValidTaskSchema(obj) {
@@ -163,15 +173,14 @@ function scanAllTasks(stateDir) {
       results.push({ taskId, ok: false, reason: 'invalid_task_id', task: null, repoRoot: null });
       continue;
     }
-    const { taskFile } = getTaskPaths(stateDir, taskId);
+    const { taskDir, taskFile } = getTaskPaths(stateDir, taskId);
     const inspected = inspectJsonWithBackup(taskFile, isValidTaskSchema);
     if (inspected.ok) {
-      results.push({
-        taskId,
-        ok: true,
-        task: inspected.data,
-        repoRoot: inspected.data.repo.canonicalRoot,
-      });
+      const task = inspected.data;
+      const host = task.managed ? readManagedHost(taskDir, taskId) : null;
+      // Unknown managed state never frees its scope or budget.
+      results.push({ taskId, task, host, ok: true, repoRoot: task.repo.canonicalRoot,
+        active: host ? host.data?.phase !== 'terminal' : !TERMINAL_PHASES.has(task.phase) });
     } else {
       results.push({
         taskId,
@@ -218,6 +227,8 @@ export function createTask({
   writePaths = [],
   limits = {},
   roles = {},
+  identityDecision = null,
+  hostPlan = null,
 }) {
   if (!goal || !String(goal).trim()) {
     throw new Error('Task goal is required');
@@ -233,6 +244,8 @@ export function createTask({
     scope,
   });
 
+  const decision = identityDecision == null ? null : { reason: typeof identityDecision === 'object' ? String(identityDecision.reason || '').trim() : '' };
+  if (identityDecision != null && !decision.reason) throw new Error('Identity decision requires a reason');
   const lockKey = createHash('sha256').update(sourceInfo.canonicalRoot).digest('hex').slice(0, 16);
   const repoLockPath = join(stateDir, 'locks', `repo-${lockKey}.lock`);
   const releaseRepoLock = acquireLock(repoLockPath);
@@ -244,18 +257,21 @@ export function createTask({
       (item) => !item.ok && (!item.repoRoot || item.repoRoot === sourceInfo.canonicalRoot)
     );
     const activeMatch = existingList.find(
-      (item) => item.ok && item.task.identityKey === identityKey && !TERMINAL_PHASES.has(item.task.phase)
+      (item) => item.ok && item.active && item.task.identityKey === identityKey
     );
+    const overlapping = activeMatch ? [] : existingList.filter((item) => item.ok && item.active && item.task.repo.canonicalRoot === sourceInfo.canonicalRoot && scopesOverlap(item.task.scope, scope));
 
     if (activeMatch) {
       matchedTaskId = activeMatch.taskId;
     } else if (corruptedForRepo) {
       return {
-        ok: false,
-        command: 'create',
-        errorCode: 'CORRUPTED_STATE',
-        taskId: corruptedForRepo.taskId,
+        ok: false, command: 'create', errorCode: 'CORRUPTED_STATE', taskId: corruptedForRepo.taskId,
         message: `Existing task state is corrupted (${corruptedForRepo.taskId}); refusing to create a duplicate or reset state.`,
+      };
+    } else if (overlapping.length && !decision) {
+      return {
+        ok: false, command: 'create', errorCode: 'AMBIGUOUS_ACTIVE_TASK', taskId: overlapping[0].taskId,
+        message: `Active task ${overlapping[0].taskId} may overlap this scope; provide identityDecision.reason to create a separate task.`,
       };
     } else {
       const taskId = newId('task');
@@ -306,6 +322,8 @@ export function createTask({
             implementer: { ...DEFAULT_ROLES.implementer, ...(roles.implementer || {}) },
             auditor: { ...DEFAULT_ROLES.auditor, ...(roles.auditor || {}) },
           },
+          ...(hostPlan && { managed: true }),
+          ...(decision && overlapping.length ? { identityDecision: { ...decision, priorTaskId: overlapping[0].taskId } } : {}),
           phase: 'initialized',
           currentSnapshotId: replicaInfo.baselineSnapshotId,
           activeRequestId: null,
@@ -318,6 +336,12 @@ export function createTask({
           updatedAt: now,
         };
 
+        if (hostPlan) {
+          writeJsonAtomic(join(stagingDir, 'host.json'), {
+            taskId, revision: 0, phase: 'freeze', plan: hostPlan, history: [], reports: [],
+            snapshotId: task.currentSnapshotId, intent: null,
+          });
+        }
         writeJsonAtomic(stagingTaskFile, task, isValidTaskSchema);
         ensureDir(join(stateDir, 'tasks'));
         renameSync(stagingDir, finalPaths.taskDir);
@@ -347,15 +371,7 @@ export function createTask({
       };
     }
     const existing = readRes.data;
-    const cleanTitle = String(title || '').trim();
-    if (cleanTitle && cleanTitle !== existing.title) {
-      const history = Array.isArray(existing.titleHistory) ? existing.titleHistory : [existing.title];
-      if (!history.includes(cleanTitle)) {
-        history.push(cleanTitle);
-      }
-      existing.title = cleanTitle;
-      existing.titleHistory = history;
-      existing.updatedAt = new Date().toISOString();
+    if (applyTitle(existing, title)) {
       writeJsonAtomic(paths.taskFile, existing, isValidTaskSchema);
     }
     return formatHostEnvelope('create', existing, { stateDir, reused: true });
@@ -415,7 +431,7 @@ export function resumeTask({
       scope,
     });
     const found = scanAllTasks(stateDir).find(
-      (item) => item.ok && item.task.identityKey === identityKey && !TERMINAL_PHASES.has(item.task.phase)
+      (item) => item.ok && item.active && item.task.identityKey === identityKey
     );
     if (!found) {
       return {
@@ -460,17 +476,9 @@ export function resumeTask({
       };
     }
 
-    const cleanTitle = String(title || '').trim();
-    if (cleanTitle && cleanTitle !== task.title) {
-      const history = Array.isArray(task.titleHistory) ? task.titleHistory : [task.title];
-      if (!history.includes(cleanTitle)) {
-        history.push(cleanTitle);
-      }
-      task.title = cleanTitle;
-      task.titleHistory = history;
-    }
-
-    if (recoveredFromBackup || cleanTitle) {
+    const hadTitle = Boolean(String(title || '').trim());
+    applyTitle(task, title);
+    if (recoveredFromBackup || hadTitle) {
       task.updatedAt = new Date().toISOString();
       writeJsonAtomic(paths.taskFile, task, isValidTaskSchema);
     }
@@ -565,20 +573,20 @@ export function listTasks({ stateDir = resolveDefaultStateDir() } = {}) {
     command: 'list',
     stateDir,
     tasks: entries.map((entry) =>
-      entry.ok
+      entry.ok && (!entry.host || entry.host.ok)
         ? {
             taskId: entry.taskId,
             corrupted: false,
             title: entry.task.title,
-            phase: entry.task.phase,
+            phase: entry.host?.data.phase ?? entry.task.phase,
             repoRoot: entry.task.repo.canonicalRoot,
-            currentSnapshotId: entry.task.currentSnapshotId,
-            updatedAt: entry.task.updatedAt,
+            currentSnapshotId: entry.host?.data.snapshotId ?? entry.task.currentSnapshotId,
+            updatedAt: entry.host?.data.updatedAt ?? entry.task.updatedAt,
           }
         : {
             taskId: entry.taskId,
             corrupted: true,
-            reason: entry.reason,
+            reason: entry.reason ?? entry.host.reason,
           }
     ),
   };

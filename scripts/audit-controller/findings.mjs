@@ -1,6 +1,5 @@
 import {
   clone,
-  loadRecordState,
   nowIso,
   resultError,
   saveRecordState,
@@ -11,11 +10,12 @@ import {
   FINDING_STATUSES,
   applyRecordFinding,
   caseKey,
-  createFindingsState,
   followRoot,
   getFindingsFile,
   hasText,
   isFindingsState,
+  loadFindingsRecord,
+  normalizeFindingsMaps,
   registerCase,
   rootHistorySummary,
   rootIsSignificant,
@@ -30,10 +30,7 @@ const BLOCKING_TERMINAL = new Set(['resolved', 'rejected', 'out_of_scope']);
 export function recordFinding({ stateDir, taskId, finding, now = null }) {
   return withTaskLock(stateDir, taskId, () => {
     const filePath = getFindingsFile(stateDir, taskId);
-    const loaded = loadRecordState(filePath, {
-      validator: isFindingsState,
-      create: () => createFindingsState(taskId),
-    });
+    const loaded = loadFindingsRecord(filePath, taskId);
     if (!loaded.ok) return loaded;
     const state = loaded.state;
     const result = applyRecordFinding(state, finding || {}, nowIso(now));
@@ -44,10 +41,7 @@ export function recordFinding({ stateDir, taskId, finding, now = null }) {
 
 export function lookupFindingHistory({ stateDir, taskId, caseId = '', title = '', requirementIds = [] }) {
   const filePath = getFindingsFile(stateDir, taskId);
-  const loaded = loadRecordState(filePath, {
-    validator: isFindingsState,
-    create: () => createFindingsState(taskId),
-  });
+  const loaded = loadFindingsRecord(filePath, taskId);
   if (!loaded.ok) return loaded;
   const state = loaded.state;
   const matches = new Map();
@@ -100,10 +94,7 @@ export function mergeRoots({
   if (!hasText(reason)) return resultError('REASON_REQUIRED');
   return withTaskLock(stateDir, taskId, () => {
     const filePath = getFindingsFile(stateDir, taskId);
-    const loaded = loadRecordState(filePath, {
-      validator: isFindingsState,
-      create: () => createFindingsState(taskId),
-    });
+    const loaded = loadFindingsRecord(filePath, taskId);
     if (!loaded.ok) return loaded;
     const state = loaded.state;
     const at = nowIso(now);
@@ -245,10 +236,7 @@ export function reopenRoot({ stateDir, taskId, rootId, reason, finding = null, n
   }
   return withTaskLock(stateDir, taskId, () => {
     const filePath = getFindingsFile(stateDir, taskId);
-    const loaded = loadRecordState(filePath, {
-      validator: isFindingsState,
-      create: () => createFindingsState(taskId),
-    });
+    const loaded = loadFindingsRecord(filePath, taskId);
     if (!loaded.ok) return loaded;
     const state = loaded.state;
     const id = followRoot(state, rootId);
@@ -294,10 +282,7 @@ export function beginRepairBatch({
   if (uniqueRootIds.length === 0) return resultError('ROOT_IDS_REQUIRED');
   return withTaskLock(stateDir, taskId, () => {
     const filePath = getFindingsFile(stateDir, taskId);
-    const loaded = loadRecordState(filePath, {
-      validator: isFindingsState,
-      create: () => createFindingsState(taskId),
-    });
+    const loaded = loadFindingsRecord(filePath, taskId);
     if (!loaded.ok) return loaded;
     const state = loaded.state;
     const at = nowIso(now);
@@ -360,10 +345,7 @@ export function beginRepairBatch({
 export function markRepairBatchInterrupted({ stateDir, taskId, batchId, reason = '', now = null }) {
   return withTaskLock(stateDir, taskId, () => {
     const filePath = getFindingsFile(stateDir, taskId);
-    const loaded = loadRecordState(filePath, {
-      validator: isFindingsState,
-      create: () => createFindingsState(taskId),
-    });
+    const loaded = loadFindingsRecord(filePath, taskId);
     if (!loaded.ok) return loaded;
     const state = loaded.state;
     const batch = state.batches[batchId];
@@ -390,10 +372,7 @@ export function completeRepairBatchValidation({
 }) {
   return withTaskLock(stateDir, taskId, () => {
     const filePath = getFindingsFile(stateDir, taskId);
-    const loaded = loadRecordState(filePath, {
-      validator: isFindingsState,
-      create: () => createFindingsState(taskId),
-    });
+    const loaded = loadFindingsRecord(filePath, taskId);
     if (!loaded.ok) return loaded;
     const state = loaded.state;
     const batch = state.batches[batchId];
@@ -445,14 +424,11 @@ export function evaluateFindingsPassGate(state) {
 
 export function getFindingsState({ stateDir, taskId }) {
   const filePath = getFindingsFile(stateDir, taskId);
-  const loaded = loadRecordState(filePath, {
-    validator: isFindingsState,
-    create: () => createFindingsState(taskId),
-  });
+  const loaded = loadFindingsRecord(filePath, taskId);
   if (!loaded.ok) return loaded;
   return {
     ok: true,
-    state: clone(loaded.state),
+    state: normalizeFindingsMaps(clone(loaded.state)),
     passGate: evaluateFindingsPassGate(loaded.state),
   };
 }

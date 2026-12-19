@@ -462,9 +462,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p packages/agent-bridge-rs/bin
-          cp bin/cli.js packages/agent-bridge-rs/bin/cli.js
-          cp README.md README-CN.md LICENSE packages/agent-bridge-rs/
+          node scripts/stage-npm-alias.mjs
 
       - name: Publish platform npm packages
         id: publish-platform

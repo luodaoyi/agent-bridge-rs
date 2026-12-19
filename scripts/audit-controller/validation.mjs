@@ -7,6 +7,7 @@ export {
   checkValidationPass,
   compareValidationEvidence,
   listValidationEvidence,
+  observedValidationCase,
   probeSafeExecution,
   runValidation,
   VALIDATION_RUNTIME_BOUNDARY,

@@ -8,11 +8,15 @@
     "registry": "https://registry.npmjs.org"
   },
   "bin": {
+    "agent-bridge-audit": "bin/audit-controller.mjs",
     "agent-bridge": "bin/cli.js",
     "agent-bridge-rs": "bin/cli.js"
   },
   "files": [
     "bin",
+    "scripts/audit-controller.mjs",
+    "scripts/audit-controller/*.mjs",
+    "docs/audit-controller.md",
     "README.md",
     "README-CN.md",
     "LICENSE"
