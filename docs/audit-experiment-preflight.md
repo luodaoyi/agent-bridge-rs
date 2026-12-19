@@ -14,3 +14,11 @@
 同一独立评分方可在派发前向 `scripts/audit-experiment/checkouts.mjs` 的 `checkCheckoutPreflight` 传入三组 `id/root/canaries/tokenBoundsVerified` 和共同 `baseline/wallMs/tokenLimit`。仅用于评分方自己建立并信任的 Git 副本；显式传入额度或以 `null` 选择探索模式。它通过不启用可选锁的 Git 查询读取实际 HEAD、tree 与工作区状态，拒绝相同或嵌套根、别名 Git 目录、共享 Git common-dir（用独立克隆而不是 linked worktree）、脏副本（包括未追踪、忽略文件及可能隐藏更改的索引标志）。摘要只输出组和提交／树哈希，不输出本机路径或 Git 错误原文。Git 结果不证明运行时隔离，也不替代独立评分者的挂载边界证据；调用后到实际派发之间仍由评分方保持独占。
 
 合成 Git 行为测试：`node --test test/audit-experiment-checkouts.test.js`。
+
+## Pi 使用量回执（独立评分侧）
+
+`scripts/audit-experiment/pi-usage.mjs` 只接收已核对版本的 Pi v1.10.0 `openai-completions` 执行器。评分方用自己的监听器随每次预留记录 Pi 的最终 [`message_end` 事件](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/docs/json.md)，并从受控的 Provider 传输侧收集同一请求最后包含 `usage` 的结构化分片。不要读取模型答复正文来提取用量，也不要把凭据、原始事件或请求内容写入公开报告。评分方负责将唯一假名尝试 ID 与该真实调用和两个捕获源绑定，固定 `selection.role/provider/model/responseModel`，每组账本只创建一次 `createPiUsageReconciler(budget)`。每个实际 Provider 请求都要各自预留、对应回执，工具调用后的继续生成和真实重试也不能漏计；一次 Worker 派发的最后一条助手消息不能代表全程耗用。账本的审计次数仍按实质审计派发计，不把同次审计内部的每个请求重复计为一次审计。调用后仅保留脱敏计数和状态标签；缺少原始分片、响应 ID 或实际模型不匹配时，保留预留量且标未验证。普通 CLI 的 JSON 输出本身不提供受控 Provider 传输分片；当前工具不自动采集、鉴别采集端或调用 Provider。
+
+[Pi 的该适配器](https://github.com/earendil-works/pi/blob/v1.10.0/packages/ai/src/api/openai-completions.ts) 将读／写缓存从输入中拆开，外层仍按完整输入加完整输出计总量；若 Provider 另给推理 Token，它是输出子集，不再相加。未给出的明细保留为未知，而非零。本步不覆盖 Gemini/AGY 主会话用量、不推断其他 Pi 适配器或模型的账单口径、不证明派发前硬上限或真实隔离。若无法同口径、可靠地覆盖所有角色及每次真实调用，不能通过严格同预算预检。
+
+合成用量行为测试：`node --test test/audit-experiment-pi-usage.test.js`。
