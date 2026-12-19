@@ -81,6 +81,9 @@ fn call_with_client_session(
     client_kind: Option<ClientKind>,
     client_session_id: Option<String>,
 ) -> Result<ResponseEnvelope> {
+    if let Request::Create { worker, .. } = &request {
+        crate::worker::validate_host_worker(client_kind, *worker)?;
+    }
     let envelope = RequestEnvelope {
         id: next_request_id(),
         client_kind,

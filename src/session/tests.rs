@@ -4486,3 +4486,29 @@ fn lease_stays_connected_during_stalled_wait_slices_without_progress() {
         ClientLeaseState::Connected
     );
 }
+
+#[test]
+fn runtime_rejects_codex_worker_for_codex_host_before_opening_a_session() {
+    let host = SessionHost::new(OrphanPolicy {
+        lease_ms: 10_000,
+        grace_ms: 10_000,
+    });
+    let result = host.create(
+        WorkerKind::Codex,
+        "",
+        None,
+        None,
+        None,
+        false,
+        None,
+        false,
+        Some(ClientKind::Codex),
+        Some("codex:matrix-test".to_owned()),
+        None,
+    );
+    let Err(error) = result else {
+        panic!("Runtime unexpectedly created a Codex session for a Codex host");
+    };
+    assert!(error.to_string().contains("Codex hosts can use Grok or Pi"));
+    assert!(host.list().unwrap().is_empty());
+}

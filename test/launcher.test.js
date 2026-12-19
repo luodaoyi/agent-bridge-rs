@@ -247,6 +247,154 @@ async function runAll() {
   );
 });
 
+
+  await test('binary e2e: existing host and Worker matrix starts only synthetic subprocesses', async () => {
+    const { realpathSync: { native: realPath } } = require('node:fs');
+    const { delimiter } = require('node:path');
+    const { once } = require('node:events');
+    const { setTimeout: delay } = require('node:timers/promises');
+    const home = mkdtempSync(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'ab-matrix-'));
+    const cwd = join(home, 'worker cwd');
+    mkdirSync(cwd);
+    // The Windows runner may spell the same directory using a DOS 8.3 alias.
+    const expectedCwd = realPath(cwd);
+    const trace = join(home, 'worker-trace.jsonl');
+    const hostKeys = [
+      'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_TRAJECTORY_ID', 'ANTIGRAVITY_AGENT',
+      'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'AGENT_BRIDGE_CLIENT_KIND', 'AGENT_BRIDGE_CLIENT_SESSION_ID',
+    ];
+    const isoEnv = {
+      ...process.env,
+      HOME: home, USERPROFILE: home, LOCALAPPDATA: home, CODEX_HOME: join(home, 'codex-state'),
+      GROK_HOME: join(home, 'grok-state'), AGENT_BRIDGE_HOME: join(home, 'bridge'),
+      XDG_RUNTIME_DIR: home, USERNAME: 'ab-matrix-' + process.pid, USERDOMAIN: 'local',
+      AGENT_BRIDGE_WEB_ADDR: '127.0.0.1:0',
+      PATH: home + delimiter + process.env.PATH,
+    };
+    for (const name of [...hostKeys, 'AGENT_BRIDGE_SESSION_ID', 'AGENT_BRIDGE_WORKER']) delete isoEnv[name];
+    mkdirSync(join(home, 'node_modules'));
+    const makeStub = (worker) => {
+      const script = join('node_modules', worker + '-stub.cjs');
+      writeFileSync(join(home, script), [
+        "const { appendFileSync } = require('node:fs');",
+        'const argv = process.argv.slice(2);',
+        'appendFileSync(' + JSON.stringify(trace) + ', JSON.stringify({ worker: ' + JSON.stringify(worker) +
+          ', argv, cwd: process.cwd(), pid: process.pid, marker: process.env.AGENT_BRIDGE_WORKER ?? null,' +
+          ' session: process.env.AGENT_BRIDGE_SESSION_ID ?? null, inheritedHost: ' + JSON.stringify(hostKeys) +
+          '.some(key => Object.hasOwn(process.env, key)) }) + "\\n");',
+        "if (argv.includes('--help') || argv.includes('--version')) process.exit(0);",
+        'setTimeout(() => {}, 20000);',
+      ].join('\n'));
+      const win = process.platform === 'win32';
+      const stub = join(home, worker + (win ? '.cmd' : ''));
+      writeFileSync(stub, win
+        ? '@echo off\r\n"' + process.execPath + '" "%~dp0' + script + '" %*\r\n'
+        : '#!/usr/bin/env sh\nexec "' + process.execPath + '" "' + join(home, script) + '" "$@"\n',
+      { mode: 0o700 });
+      return stub;
+    };
+    for (const worker of ['codex', 'grok', 'pi']) isoEnv[worker.toUpperCase() + '_BIN'] = makeStub(worker);
+    for (const worker of ['claude', 'claude-code', 'anthropic', 'anthropic-agent', 'unknown-worker']) makeStub(worker);
+    const hostEnv = {
+      codex: { CODEX_THREAD_ID: 'fixture-codex-host' },
+      agy: { ANTIGRAVITY_CONVERSATION_ID: 'fixture-agy-host' },
+      claude: { AGENT_BRIDGE_CLIENT_KIND: 'claude', AGENT_BRIDGE_CLIENT_SESSION_ID: 'fixture-unsupported' },
+      anthropic: { AGENT_BRIDGE_CLIENT_KIND: 'anthropic', AGENT_BRIDGE_CLIENT_SESSION_ID: 'fixture-unsupported' },
+    };
+    const readTrace = () => existsSync(trace)
+      ? readFileSync(trace, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
+      : [];
+    const bridge = (args, host) => spawnSync(binary, args, {
+      cwd: home, env: { ...isoEnv, ...hostEnv[host] }, encoding: 'utf8', timeout: 8000, windowsHide: true,
+    });
+    const success = (args, host) => {
+      const result = bridge(args, host);
+      assert.strictEqual(result.status, 0, result.stdout || result.stderr || String(result.error));
+      const body = JSON.parse(result.stdout);
+      assert.strictEqual(body.ok, true, result.stdout);
+      return body.result.value;
+    };
+    const poll = async (fn, message) => {
+      for (let i = 0; i < 60; i++) {
+        const value = fn();
+        if (value) return value;
+        await delay(50);
+      }
+      assert.fail(message);
+    };
+    const runtime = spawn(binary, ['server', 'run'], { cwd: home, stdio: 'ignore', windowsHide: true,
+      env: { ...isoEnv, CODEX_THREAD_ID: 'runtime-host-marker', ANTIGRAVITY_CONVERSATION_ID: 'runtime-host-marker' } });
+    const stopped = once(runtime, 'close');
+    let owned = false;
+    try {
+      await poll(() => {
+        const status = bridge(['server', 'status']);
+        return (owned = status.status === 0 && JSON.parse(status.stdout).result.value.process_id === runtime.pid);
+      }, 'isolated fixture Runtime did not start');
+      for (const [host, worker] of [['codex', 'grok'], ['codex', 'pi'], ['agy', 'codex'], ['agy', 'grok'],
+        ['agy', 'pi'], ['manual', 'codex']]) {
+        const model = worker === 'pi' ? 'fixture/pi:low' : 'fixture-' + worker;
+        const prompt = 'fixture ' + host + ' to ' + worker + ' & literal\nsecond line';
+        const before = readTrace().length;
+        const session = success(['create', '--worker', worker, '--cwd', cwd, '--model', model, '--prompt', prompt], host);
+        let launch;
+        try {
+          assert.strictEqual(session.worker, worker);
+          assert.strictEqual(session.client_kind ?? null, host === 'manual' ? null : host);
+          launch = await poll(() => readTrace().slice(before).find(entry => entry.argv.includes(prompt)),
+            'no recorded ' + host + ' → ' + worker + ' subprocess');
+          assert.strictEqual(launch.worker, worker);
+          assert.strictEqual(realPath(launch.cwd), expectedCwd);
+          assert.strictEqual(launch.argv.at(-1), prompt);
+          assert.strictEqual(launch.argv[launch.argv.indexOf(worker === 'codex' ? '-m' : '--model') + 1], model);
+          if (worker === 'codex') {
+            assert.strictEqual(realPath(launch.argv[launch.argv.indexOf('-C') + 1]), expectedCwd);
+          } else {
+            assert.match(launch.argv[launch.argv.indexOf('--session-id') + 1], /^[a-f0-9-]{36}$/i);
+          }
+          if (worker !== 'grok') {
+            assert.strictEqual(launch.marker, worker);
+            assert.match(launch.session, /^[a-f0-9-]{36}$/i);
+          }
+          assert.strictEqual(launch.inheritedHost, false);
+        } finally {
+          assert.strictEqual(success(['close', '--session', session.session], host).accepted, true);
+          if (launch) await poll(() => {
+            try { process.kill(launch.pid, 0); return false; }
+            catch (error) { if (error.code === 'ESRCH') return true; throw error; }
+          }, 'owned synthetic Worker did not exit after close');
+        }
+      }
+      const beforeRejected = readTrace();
+      for (const [host, worker] of [
+        ['codex', 'codex'], ['codex', 'unknown-worker'], ['agy', 'unknown-worker'],
+        ['claude', 'pi'], ['anthropic', 'pi'],
+        ...['claude', 'claude-code', 'anthropic', 'anthropic-agent', '@anthropic-ai/claude-code']
+          .map(worker => ['agy', worker]),
+      ]) {
+        const result = bridge(['create', '--worker', worker, '--cwd', cwd], host);
+        assert.strictEqual(result.error, undefined, String(result.error));
+        assert.notStrictEqual(result.status, 0, host + ' → ' + worker + ' unexpectedly succeeded');
+        assert.match(result.stderr + result.stdout, /worker|unsupported|not allowed|forbidden/i);
+        assert.deepStrictEqual(readTrace(), beforeRejected, 'unexpected Worker/probe process for ' + worker);
+      }
+      const deniedTerminal = bridge(['terminal', '--worker', 'codex', '--cwd', cwd], 'codex');
+      assert.strictEqual(deniedTerminal.error, undefined, String(deniedTerminal.error));
+      assert.notStrictEqual(deniedTerminal.status, 0, 'forbidden terminal creation unexpectedly succeeded');
+      assert.match(deniedTerminal.stderr + deniedTerminal.stdout, /worker|unsupported|not allowed|forbidden/i);
+      assert.deepStrictEqual(success(['list']).sessions, []);
+      assert.deepStrictEqual(readTrace(), beforeRejected, 'forbidden terminal must not launch or probe a Worker');
+    } finally {
+      if (owned) bridge(['server', 'stop']);
+      await Promise.race([stopped, delay(2000)]);
+      if (runtime.exitCode === null && runtime.signalCode === null) {
+        runtime.kill();
+        await stopped;
+      }
+      rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    }
+  });
+
   await test('binary e2e: Pi extension + PTY Preparing tools redraw triggers stalled and tool_silent accurately', () => {
   const tmpBase = process.platform === 'win32' ? tmpdir() : '/tmp';
   const workDir = mkdtempSync(join(tmpBase, 'ab88-'));
