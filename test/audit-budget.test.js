@@ -219,7 +219,7 @@ test('concurrent processes reserve at most three normal audits atomically with f
   });
 });
 
-test('atomic reservation precedes external dispatch and retries/restart invoke the callback exactly once', async () => {
+test('first-pass audit dispatches and adopts once across retries and restart without repairs', async () => {
   await withSandbox(async (stateDir) => {
     let calls = 0;
     let reservationVisibleInCallback = false;
@@ -238,7 +238,7 @@ test('atomic reservation precedes external dispatch and retries/restart invoke t
           raw.audits.requests[request.requestId] &&
             raw.audits.requests[request.requestId].dispatchedAt
         );
-        return { accepted: true };
+        return { valid: true, reportRef: 'fixture-audit-report' };
       },
     });
     assert.equal(first.ok, true);
@@ -281,9 +281,23 @@ console.log(JSON.stringify(result));`;
     assert.equal(restarted.ok, true);
     assert.equal(restarted.dispatched, false);
     assert.equal(existsSync(marker), false);
+    const completed = completeAudit({
+      stateDir, taskId: TASK_ID, requestId: 'req-once', ...first.dispatchResult,
+    });
+    assert.equal(completed.adopted, true);
+    assert.equal(completed.request.result.valid, true);
+    assert.equal(completed.request.result.reportRef, 'fixture-audit-report');
     const status = getBudgetStatus({ stateDir, taskId: TASK_ID });
     assert.equal(status.state.audits.usedTotal, 1);
     assert.equal(status.state.audits.order.length, 1);
+    assert.equal(status.remaining.totalAudits, 4);
+    assert.equal(status.remaining.normalAudits, 2);
+    assert.deepEqual(Object.keys(status.state.batches), []);
+    const verificationGaps = status.state.audits.requests['req-once'].result.valid
+      ? [] : ['no valid audit report'];
+    assert.equal(deriveTerminalStatus({
+      openUnresolved: status.unresolved, verificationGaps,
+    }).status, 'PASSED');
   });
 });
 
@@ -543,17 +557,36 @@ test('two failed local batches block third repair dispatch and interrupted batch
     const blockedNext = await dispatchRepair({
       stateDir,
       taskId: TASK_ID,
-      batchId: 'batch-next-root-2',
-      rootIds: ['root-2'],
+      batchId: 'batch-next-root-3',
+      rootIds: ['root-3'],
       dispatch: callback,
     });
     assert.equal(blockedNext.ok, false);
     assert.equal(blockedNext.errorCode, 'PENDING_VALIDATION');
+    assert.deepEqual(blockedNext.blockingBatches, ['batch-interrupted']);
     assert.equal(dispatchCalls, 2);
     assert.equal(
       getBudgetStatus({ stateDir, taskId: TASK_ID }).state.roots['root-2'].localAttempts,
       0
     );
+    const resumed = await dispatchRepair({
+      stateDir, taskId: TASK_ID, batchId: 'batch-interrupted',
+      rootIds: ['root-2'], dispatch: callback,
+    });
+    assert.equal(resumed.reused, true);
+    assert.equal(resumed.dispatched, false);
+    assert.equal(dispatchCalls, 2);
+    const settled = completeRepairValidation({
+      stateDir, taskId: TASK_ID, batchId: 'batch-interrupted',
+      outcomes: [{ rootId: 'root-2', gain: gainEvidence(), resolved: true }],
+    });
+    assert.equal(settled.ok, true);
+    const newRepair = await dispatchRepair({
+      stateDir, taskId: TASK_ID, batchId: 'batch-next-root-3',
+      rootIds: ['root-3'], dispatch: callback,
+    });
+    assert.equal(newRepair.dispatched, true);
+    assert.equal(dispatchCalls, 3);
   });
 });
 

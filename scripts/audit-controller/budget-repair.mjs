@@ -50,11 +50,7 @@ export async function dispatchRepair({
       return { ok: true, reused: true, shouldDispatch: true, batch: clone(existing) };
     }
     const rootIdsResolved = uniqStrings(rawRootIds.map((id) => resolveRootId(state, id)));
-    const pending = Object.values(state.batches).filter(
-      (b) =>
-        b.status === 'pending_validation' &&
-        b.rootIds.some((id) => rootIdsResolved.includes(resolveRootId(state, id)))
-    );
+    const pending = Object.values(state.batches).filter((batch) => batch.status === 'pending_validation');
     if (pending.length > 0) {
       return resultError('PENDING_VALIDATION', {
         blockingBatches: pending.map((b) => b.batchId),
