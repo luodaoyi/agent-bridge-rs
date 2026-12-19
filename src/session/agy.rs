@@ -9,6 +9,8 @@ use anyhow::{Context, Result, bail};
 use portable_pty::CommandBuilder;
 use serde::Deserialize;
 
+use crate::protocol::WorkerKind;
+
 const MAX_REPLY_BYTES: u64 = 4 * 1024 * 1024;
 
 #[derive(Deserialize)]
@@ -29,6 +31,23 @@ fn parse_reply(stdout: &[u8]) -> Result<AgYReply> {
     Ok(reply)
 }
 
+#[derive(Deserialize)]
+struct GeminiReply {
+    response: String,
+    #[serde(rename = "stats")]
+    _stats: serde_json::Map<String, serde_json::Value>,
+    error: Option<serde_json::Value>,
+}
+
+fn parse_gemini_reply(stdout: &[u8]) -> Result<String> {
+    let reply: GeminiReply =
+        serde_json::from_slice(stdout).context("invalid Gemini result envelope")?;
+    if reply.error.is_some() || reply.response.trim().is_empty() {
+        bail!("Gemini did not return a complete response");
+    }
+    Ok(reply.response)
+}
+
 pub(super) fn wrap(config: &super::LaunchConfig) -> Result<CommandBuilder> {
     let dir = config
         .pi_turns_dir
@@ -38,43 +57,83 @@ pub(super) fn wrap(config: &super::LaunchConfig) -> Result<CommandBuilder> {
     let launch = config.launch.as_ref().context("missing AGY launch plan")?;
     let mut command = CommandBuilder::new(std::env::current_exe()?);
     command.cwd(config.cwd.as_os_str());
-    command.arg("__agy-headless");
+    command.arg(match config.worker {
+        WorkerKind::Agy => "__agy-headless",
+        WorkerKind::OpenCode => "__opencode-headless",
+        WorkerKind::Gemini => "__gemini-headless",
+        _ => bail!("worker does not use the headless launch path"),
+    });
     command.arg(dir.as_os_str());
     command.arg(&config.bin);
-    command.args(crate::worker::agy_launch_args(prompt, launch));
+    match config.worker {
+        WorkerKind::OpenCode => command.args(crate::worker::opencode::launch_args(prompt, launch)),
+        WorkerKind::Gemini => {
+            if let Some(model) = launch.model() {
+                command.arg(format!("--model={model}"));
+            }
+            command.arg("--output-format=json");
+            command.arg(format!("--prompt={prompt}"));
+        }
+        WorkerKind::Agy => command.args(crate::worker::agy_launch_args(prompt, launch)),
+        _ => bail!("worker does not use the headless launch path"),
+    }
     crate::worker::strip_parent_host_env(&mut command);
     Ok(command)
 }
 
-pub(crate) fn run(mut args: impl Iterator<Item = OsString>) -> Result<()> {
+pub(crate) fn run(worker: WorkerKind, mut args: impl Iterator<Item = OsString>) -> Result<()> {
     let dir = args.next().context("missing AGY result directory")?;
     let program = args.next().context("missing AGY executable")?;
-    let mut command = crate::worker::build_probe_command(program.as_os_str());
+    let mut command = match worker {
+        WorkerKind::OpenCode => crate::worker::opencode::build_command(program.as_os_str())?,
+        WorkerKind::Gemini => crate::worker::build_gemini_command(&program)?,
+        WorkerKind::Agy => crate::worker::build_probe_command(program.as_os_str()),
+        _ => bail!("worker does not use the headless launch path"),
+    };
     command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit());
-    let mut child = command.spawn().context("could not start AGY")?;
+        .stderr(
+            if matches!(worker, WorkerKind::OpenCode | WorkerKind::Gemini) {
+                // Native diagnostic payloads may include provider URLs or details.
+                // Only sanitized wrapper errors are exposed through the Bridge.
+                Stdio::null()
+            } else {
+                Stdio::inherit()
+            },
+        );
+    let mut child = command
+        .spawn()
+        .with_context(|| format!("could not start {worker}"))?;
     let mut stdout = Vec::new();
     let read = child
         .stdout
         .take()
-        .context("AGY stdout pipe is unavailable")?
+        .context("headless worker stdout pipe is unavailable")?
         .take(MAX_REPLY_BYTES + 1)
         .read_to_end(&mut stdout);
     if read.is_err() || stdout.len() as u64 > MAX_REPLY_BYTES {
         let _ = child.kill();
         let _ = child.wait();
-        bail!("AGY response could not be read within the output limit");
+        bail!("{worker} response could not be read within the output limit");
     }
-    if !child.wait().context("could not wait for AGY")?.success() {
-        bail!("AGY exited unsuccessfully; no report was published");
+    if !child
+        .wait()
+        .with_context(|| format!("could not wait for {worker}"))?
+        .success()
+    {
+        bail!("{worker} exited unsuccessfully; no report was published");
     }
-    let reply = parse_reply(&stdout)?;
+    let response = match worker {
+        WorkerKind::Agy => parse_reply(&stdout)?.response,
+        WorkerKind::OpenCode => super::opencode::parse_reply(&stdout)?,
+        WorkerKind::Gemini => parse_gemini_reply(&stdout)?,
+        _ => bail!("worker does not use the headless launch path"),
+    };
     let dir = Path::new(&dir);
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
-    file.write_all(reply.response.as_bytes())?;
+    file.write_all(response.as_bytes())?;
     file.persist_noclobber(dir.join("turn-1.txt"))?;
     Ok(())
 }
@@ -98,6 +157,23 @@ mod tests {
             r#"{"conversation_id":"id","status":"SUCCESS","response":"first"} {}"#,
         ] {
             assert!(parse_reply(bad.as_bytes()).is_err());
+        }
+    }
+
+    #[test]
+    fn gemini_requires_a_single_success_envelope() {
+        let reply = parse_gemini_reply(br#"{"response":"complete result","stats":{}}"#).unwrap();
+        assert_eq!(reply, "complete result");
+        for bad in [
+            "Please sign in",
+            r#"{"error":{"code":429,"message":"quota exceeded"}}"#,
+            r#"{"response":"must not publish","stats":{},"error":{"code":429}}"#,
+            r#"{"response":"missing stats"}"#,
+            r#"{"response":" ","stats":{}}"#,
+            r#"{"response":"first","stats":{}} {}"#,
+            r#"{"conversation_id":"agy","status":"SUCCESS","response":"not Gemini"}"#,
+        ] {
+            assert!(parse_gemini_reply(bad.as_bytes()).is_err(), "{bad}");
         }
     }
 }

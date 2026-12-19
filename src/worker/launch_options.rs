@@ -87,16 +87,21 @@ pub(crate) fn plan_worker_launch(
     } else {
         None
     };
-    let agy = (worker == WorkerKind::Agy).then(|| probe_worker_capabilities(worker, bin));
-    if let Some(capabilities) = &agy {
+    if worker == WorkerKind::OpenCode {
+        super::opencode::validate_selection(model.as_deref(), effort.is_some())?;
+    }
+    let headless = worker
+        .is_headless()
+        .then(|| probe_worker_capabilities(worker, bin));
+    if let Some(capabilities) = &headless {
         if capabilities.headless != Some(CapabilityStatus::Available) {
             bail!(
-                "AGY headless JSON launch capability is unavailable or could not be verified; run doctor --worker agy"
+                "{worker} headless JSON launch capability is unavailable or could not be verified; run doctor --worker {worker}"
             );
         }
         if model.is_some() && capabilities.model != CapabilityStatus::Available {
             bail!(
-                "AGY model override is unavailable or could not be verified; run doctor --worker agy"
+                "{worker} model override is unavailable or could not be verified; run doctor --worker {worker}"
             );
         }
     }
@@ -108,7 +113,7 @@ pub(crate) fn plan_worker_launch(
         {
             bail!("Pi model thinking suffix {suffix} conflicts with requested effort {level}");
         }
-        let capabilities = agy.unwrap_or_else(|| probe_worker_capabilities(worker, bin));
+        let capabilities = headless.unwrap_or_else(|| probe_worker_capabilities(worker, bin));
         let Some(flag) = capabilities.effort_flag else {
             bail!(
                 "{} reasoning effort capability is unavailable or could not be verified; run doctor",
@@ -161,13 +166,15 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         model: Unknown,
         effort: Unknown,
         effort_levels: Vec::new(),
-        headless: (worker == WorkerKind::Agy).then_some(Unknown),
+        headless: worker.is_headless().then_some(Unknown),
         result: match worker {
-            WorkerKind::Agy => WorkerResultCapabilities {
-                completion_evidence: "unverified",
-                output: "unverified",
-                quota: Unknown,
-            },
+            WorkerKind::Agy | WorkerKind::OpenCode | WorkerKind::Gemini => {
+                WorkerResultCapabilities {
+                    completion_evidence: "unverified",
+                    output: "unverified",
+                    quota: Unknown,
+                }
+            }
             WorkerKind::Pi => WorkerResultCapabilities {
                 completion_evidence: "pi_extension",
                 output: "pi_turn_transcript",
@@ -185,37 +192,51 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         result.availability = NotInstalled;
         result.model = NotInstalled;
         result.effort = NotInstalled;
-        if worker == WorkerKind::Agy {
+        if worker.is_headless() {
             result.headless = Some(NotInstalled);
         }
         return result;
     }
     let Some(version) =
-        probe_text(bin, "--version").and_then(|text| reported_version(worker, &text))
+        probe_text(worker, bin, &["--version"]).and_then(|text| reported_version(worker, &text))
     else {
         return result;
     };
     result.availability = Available;
     result.version = Some(version.to_string());
-    let Some(help) = probe_text(bin, "--help") else {
+    let help_args: &[&str] = if worker == WorkerKind::OpenCode {
+        &["run", "--help"]
+    } else {
+        &["--help"]
+    };
+    let Some(help) = probe_text(worker, bin, help_args) else {
         return result;
     };
-    if worker == WorkerKind::Agy {
-        let required = [
-            "--print",
-            "--disable-slash-commands",
-            "--no-server",
-            "--settings",
-        ];
-        let headless = required
+    if let Some(source) = worker.headless_result_source() {
+        let headless = if worker == WorkerKind::Agy {
+            [
+                "--print",
+                "--disable-slash-commands",
+                "--no-server",
+                "--settings",
+            ]
             .iter()
             .all(|flag| option_line(&help, flag).is_some())
-            && option_line(&help, "--output-format")
-                .is_some_and(|line| words(line).any(|value| value == "json"));
+                && option_line(&help, "--output-format")
+                    .is_some_and(|line| words(line).any(|value| value == "json"))
+        } else if worker == WorkerKind::Gemini {
+            option_line(&help, "--prompt").is_some() && gemini_json_output(&help)
+        } else {
+            version.major == 2
+                && version.pre.is_empty()
+                && version >= Version::new(2, 0, 22)
+                && option_line(&help, "--standalone").is_some()
+                && opencode_json_format(&help)
+        };
         if headless {
             result.headless = Some(Available);
-            result.result.completion_evidence = "agy_headless_json";
-            result.result.output = "agy_headless_json";
+            result.result.completion_evidence = source;
+            result.result.output = source;
         } else {
             result.headless = Some(Unsupported);
         }
@@ -319,6 +340,49 @@ fn option_line<'a>(text: &'a str, flag: &str) -> Option<&'a str> {
     })
 }
 
+// The OpenCode help renderer can put format choices on an indented
+// continuation. Never infer support from an unrelated option's JSON choices.
+fn opencode_json_format(help: &str) -> bool {
+    let mut lines = help.lines();
+    let Some(line) = lines.find(|line| option_line(line, "--format").is_some()) else {
+        return false;
+    };
+    let indent = line.len() - line.trim_start().len();
+    std::iter::once(line)
+        .chain(lines.take_while(|line| {
+            let trimmed = line.trim_start();
+            !trimmed.is_empty() && !trimmed.starts_with('-') && line.len() - trimmed.len() > indent
+        }))
+        .flat_map(words)
+        .any(|word| word == "json")
+}
+
+// Gemini's yargs help places choices on the declaration or on an
+// indented continuation. Only inspect the output-format option's own block.
+fn gemini_json_output(help: &str) -> bool {
+    let mut lines = help.lines();
+    let Some(line) = lines.find(|line| option_line(line, "--output-format").is_some()) else {
+        return false;
+    };
+    let indent = line.len() - line.trim_start().len();
+    let mut block = line.to_owned();
+    for line in lines {
+        let trimmed = line.trim_start();
+        if trimmed.is_empty() || trimmed.starts_with('-') || line.len() - trimmed.len() <= indent {
+            break;
+        }
+        block.push(' ');
+        block.push_str(trimmed);
+    }
+    block.split_once("[choices:").is_some_and(|(_, tail)| {
+        tail.split_once(']').is_some_and(|(choices, _)| {
+            choices
+                .split(',')
+                .any(|value| value.trim().trim_matches('"') == "json")
+        })
+    })
+}
+
 fn reported_version(worker: WorkerKind, output: &str) -> Option<Version> {
     let output = output.trim();
     let product_names: &[&str] = match worker {
@@ -326,6 +390,8 @@ fn reported_version(worker: WorkerKind, output: &str) -> Option<Version> {
         WorkerKind::Grok => &["grok build", "grok-build", "grok-cli", "grok"],
         WorkerKind::Pi => &["pi"],
         WorkerKind::Agy => &["agy", "Antigravity CLI", "Antigravity"],
+        WorkerKind::OpenCode => &["opencode", "OpenCode"],
+        WorkerKind::Gemini => &["gemini", "Gemini CLI"],
     };
     let candidate = product_names
         .iter()
@@ -339,16 +405,20 @@ fn reported_version(worker: WorkerKind, output: &str) -> Option<Version> {
     Version::parse(candidate.strip_prefix('v').unwrap_or(candidate)).ok()
 }
 
-fn probe_text(bin: &OsStr, arg: &str) -> Option<String> {
+fn probe_text(worker: WorkerKind, bin: &OsStr, args: &[&str]) -> Option<String> {
     let mut output = tempfile::tempfile().ok()?;
-    let mut command = build_probe_command(bin);
+    let mut command = match worker {
+        WorkerKind::OpenCode => super::opencode::build_command(bin).ok()?,
+        WorkerKind::Gemini => super::build_gemini_command(bin).ok()?,
+        _ => build_probe_command(bin),
+    };
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
     }
     let mut child = command
-        .arg(arg)
+        .args(args)
         .stdin(Stdio::null())
         .stdout(output.try_clone().ok()?)
         .stderr(output.try_clone().ok()?)
