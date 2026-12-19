@@ -5,12 +5,13 @@ import { acquireLock, newId, readManagedHost, writeJsonAtomic } from './store.mj
 import { exportTaskDiff, showTask, resolveDefaultStateDir } from './tasks.mjs';
 import { createBridgeController, createCliTransport, createTaskBridgePersistence, parseStructuredReport } from './bridge.mjs';
 import { normalizeCases } from './validation-contracts.mjs';
+import { dispatchProvenance } from './bridge-support.mjs';
 import * as budget from './budget.mjs';
 import * as findings from './findings.mjs';
 import { appendAcceptanceCases, freezeAcceptanceContract, loadLatestContract, runValidation } from './validation.mjs';
 import { actions, canExempt, checked, checkConflict, checkSource, createManaged, initLedger, ledgers, outcome,
   pendingItems, reconcileMerge, requireThat, resolveBridgeBin, text, validateDecision, validationPassed,
-  workerReplayBlocker } from './host-gates.mjs';
+  workerReplayBlocker, workerSelection } from './host-gates.mjs';
 
 function freeze(ctx) {
   const { key, task, h } = ctx;
@@ -123,11 +124,12 @@ function request(ctx, action) {
   const { type, alternateEvidence } = action;
   const write = type === 'repair' || type === 'implement';
   const role = write ? 'implementer' : 'auditor';
+  const selection = Object.hasOwn(action, 'selection') ? workerSelection(role, action.selection) : task.roles[role];
   const requestId = newId('req'), snapshotId = h.snapshotId;
   const kind = write ? type : type === 'review' ? 'design_review' : ledger.remaining.normalAudits ? 'normal' : 'final';
   const prompt = { requestId, snapshotId, kind, goal: task.goal, requirements: task.acceptance.items,
-    instruction: write ? 'Implement only the assigned work within write scope.' :
-      'Independently inspect all requirements, cumulative changes and affected paths. Read only. For design_review reassess assumptions and propose simplification.',
+    instruction: write ? 'Implement only the assigned work within write scope. Do not delegate or start other workers.' :
+      'Independently inspect all requirements, cumulative changes and affected paths. Read only; do not delegate or start other workers. For design_review reassess assumptions and propose simplification.',
     output: `Return <<<AGENT_BRIDGE_REPORT_BEGIN>>> followed by JSON ${JSON.stringify({ schemaVersion: 1,
       kind: 'bridge_report', requestId, snapshotId, role, status: 'completed', summary: 'describe results', findings: [] })} followed by <<<AGENT_BRIDGE_REPORT_END>>>. Use blocked or failed if incomplete. Each finding needs unique id, severity, summary, expected behavior, basis, trigger, actual result, impact and evidence.` };
   if (type === 'review' || kind === 'final') {
@@ -161,13 +163,13 @@ function request(ctx, action) {
       }
     }
   }
-  return { type, kind, batch, reason: action.reason, params: { role, requestId, snapshotId, cwd: task.replicaDir,
+  return { type, kind, batch, selection, reason: action.reason, params: { role, requestId, snapshotId, cwd: task.replicaDir,
     read: task.scope.readPaths, write: write ? task.scope.writePaths : [], prompt: JSON.stringify(prompt) } };
 }
 
 function reserveHostRecovery(ctx, { classification, reason }, audit) {
   if (classification !== 'communication_error' ||
-      (reason !== 'create_outcome_unknown' && reason !== 'request_busy')) return null;
+      !['create_outcome_unknown', 'request_busy', 'owned_close_pending'].includes(reason)) return null;
   const { h, key } = ctx;
   if (audit) {
     const recovery = budget.recordAuditCommunicationFailure({
@@ -204,7 +206,8 @@ async function dispatch(ctx) {
   }
   const bridgeBin = h.plan.bridgeBin ?? resolveBridgeBin();
   const cli = transport ?? createCliTransport({ bin: bridgeBin });
-  const bridge = createBridgeController({ persistence, config: { roles: task.roles }, transport: async (...args) => {
+  const bridge = createBridgeController({ persistence,
+    config: { roles: { ...task.roles, [role]: h.intent.selection ?? task.roles[role] } }, transport: async (...args) => {
     // Bridge has persisted its logical request before the first external command.
     if (!h.intent.started) { h.intent.started = true; ctx.save(); }
     const raw = await (typeof cli === 'function' ? cli(...args) : cli.run(...args));
@@ -212,9 +215,16 @@ async function dispatch(ctx) {
     return raw;
   } });
   const result = await bridge.executeRequest(params);
-  const recovery = reserveHostRecovery(ctx, result, audit);
+  let recovery = reserveHostRecovery(ctx, result, audit);
   if (recovery === 'reserved') return;
-  if (result.ok && !result.closed) result.closed = (await bridge.closeOwnedSession(requestId)).closed;
+  if (!result.closed && (result.ok || result.sessionId)) {
+    const close = await bridge.closeOwnedSession(requestId);
+    result.closed = close.closed || close.alreadyClosed || false;
+    if (!result.closed && !['not_owned', 'owner_mismatch', 'session_mismatch'].includes(close.reason)) {
+      recovery = reserveHostRecovery(ctx, { classification: 'communication_error', reason: 'owned_close_pending' }, audit);
+      if (recovery === 'reserved') return;
+    }
+  }
   const record = persistence.read().requests[requestId];
   const diff = checkSource(checked(exportTaskDiff(key)));
   const parsed = result.report?.parsed;
@@ -222,7 +232,10 @@ async function dispatch(ctx) {
     (!audit || diff.snapshotId === snapshotId) && new Set(parsed.findings.map(f => f.id)).size === parsed.findings.length);
   if (audit) checked(budget.completeAudit({ ...key, requestId, valid, reportRef: requestId }));
   h.reports.push({ requestId, role, kind, snapshotId, after: diff.snapshotId, valid, contractHash: h.contractHash,
-    verification: h.validation.evidenceId, model: record?.model, reasoning: record?.reasoning,
+    verification: h.validation.evidenceId, verificationVerdict: h.validation.verdict, launch: dispatchProvenance(record),
+    execution: { status: result.status ?? null, classification: result.classification ?? null,
+      reason: result.reason ?? null, workerExited: record?.workerExited === true },
+    reportStatus: parsed?.status ?? null,
     bridgeBin, failureDetail: result.detail, sessionId: record?.sessionId, closed: result.closed,
     items: valid && audit ? parsed.findings.map(({ id, severity, summary }) => ({ id, severity, summary })) : [] });
   h.intent = null;
@@ -246,6 +259,8 @@ async function advance(ctx, action) {
   requireThat(action && action.phase === h.phase && action.snapshotId === diff.snapshotId && action.revision === h.revision,
     'Stale phase, revision or snapshot');
   requireThat(actions(ctx).includes(action.type), 'Action unavailable');
+  requireThat(!Object.hasOwn(action, 'selection') || ['implement', 'audit', 'review', 'repair'].includes(action.type),
+    'A worker selection is allowed only for a fresh dispatch');
   if (action.type === 'recover' && h.phase === 'freeze') return freeze(ctx);
   if (action.type === 'validate') return h.settling ? adoptValidation(ctx, h.settling) : validate(ctx);
   if (action.type === 'finish') {
@@ -301,7 +316,9 @@ function missingReports(h, persistence, ledger) {
   return h.reports.some(report => {
     if (!report.valid) return false;
     const r = requests[report.requestId];
-    if (!r?.adopted || !r.closed || r.model !== report.model || r.reasoning !== report.reasoning ||
+    const cli = report.launch?.cli;
+    if (!r?.adopted || !r.closed || r.model !== (cli?.modelSelector ?? report.model) ||
+      r.reasoning !== (cli ? cli.reasoningFromSelector : report.reasoning) ||
       (report.role === 'auditor' && ledger.state.audits.requests[report.requestId]?.status !== 'completed')) return true;
     try {
       const parsed = parseStructuredReport(r.reportRaw, report);

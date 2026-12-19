@@ -41,6 +41,7 @@ function printUsage() {
       'Common options:',
       '  --state-dir <dir>         Override state directory (or AGENT_BRIDGE_AUDIT_STATE_DIR)',
       '  --bridge-bin <path>       Native Runtime CLI for create --config',
+      '  --full                    Include details in managed create / show / continue',
       '  --task-id <id>            Task ID for show / continue / report / resume / export-diff',
       '  --repo <dir>              Source Git repository path (default: .)',
       '  --title <text>            Human-readable title (does not alter task identity)',
@@ -95,6 +96,7 @@ function parseArgs(argv) {
     else if (arg === '--read') opts.readPaths.push(takeValue(arg, i++));
     else if (arg === '--write') opts.writePaths.push(takeValue(arg, i++));
     else if (arg === '--no-recover-backup') opts.recoverBackup = false;
+    else if (arg === '--full') opts.full = true;
     else if (arg === '--max-audit-rounds') opts.limits.maxAuditRounds = Number(takeValue(arg, i++));
     else if (arg === '--max-total-rounds') opts.limits.maxTotalRounds = Number(takeValue(arg, i++));
     else if (arg === '--max-fix-attempts')
@@ -109,6 +111,23 @@ function parseArgs(argv) {
   return opts;
 }
 
+function compactHostView(result) {
+  const { ok, command, taskId, phase, revision, snapshotId, allowedActions, activeRequestId,
+    status, message, failure, proofMissing, decision, conflict, pendingItems, remaining, validation,
+    evidenceRefs } = result;
+  return {
+    ok, command, taskId, phase, revision, snapshotId, allowedActions, activeRequestId,
+    status, message, failure, proofMissing, decision: decision ?? conflict?.impact,
+    pendingItems, remaining,
+    validation: validation && {
+      verdict: validation.verdict,
+      denominator: validation.denominator,
+      evidenceId: validation.evidenceId,
+    },
+    evidenceRefs: { patchFile: evidenceRefs.patchFile, validation: evidenceRefs.validation },
+  };
+}
+
 export async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.command === 'help' || opts.command === '--help' || opts.command === '-h') {
@@ -119,6 +138,10 @@ export async function main() {
   let result;
   if (['continue', 'report', 'show'].includes(opts.command) || (opts.command === 'create' && 'config' in opts)) {
     result = await hostCommand(opts);
+    // Keep unmanaged baseline output and errors unchanged. Report explicitly requests detail.
+    if (!opts.full && opts.command !== 'report' && result.ok && Array.isArray(result.allowedActions)) {
+      result = compactHostView(result);
+    }
   } else if (opts.command === 'create') {
     result = createTask(opts);
   } else if (opts.command === 'resume') {

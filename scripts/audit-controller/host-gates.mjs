@@ -32,6 +32,14 @@ export function resolveBridgeBin(configured, env = process.env, home = homedir()
   return statSync(native, { throwIfNoEntry: false })?.isFile() ? native : name;
 }
 
+export function workerSelection(role, selection) {
+  const info = checked(validateRoleConfig({ [role]: selection }, role));
+  requireThat(Object.keys(selection).every(k => ['model', 'reasoning', 'worker'].includes(k)),
+    'Unsupported worker selection field');
+  requireThat(/^[^\s/]+(?:\/[^\s/]+)+$/.test(info.configuredModel.trim()), 'Require explicit provider/model selector');
+  return { model: info.configuredModel, reasoning: info.configuredReasoning };
+}
+
 export function createManaged({ config, stateDir, repoDir, title, roles = {}, limits = {}, bridgeBin = config.bridgeBin,
   identityDecision = config.identityDecision }) {
   const { goal, acceptance, readPaths, writePaths = [], cases } = config;
@@ -41,9 +49,7 @@ export function createManaged({ config, stateDir, repoDir, title, roles = {}, li
   const selectors = {};
   for (const role of ['implementer', 'auditor']) {
     const selection = { ...config.roles?.[role], ...roles[role] };
-    const info = checked(validateRoleConfig({ [role]: selection }, role));
-    requireThat(/^[^\s/]+(?:\/[^\s/]+)+$/.test(info.configuredModel.trim()), 'Require explicit provider/model selector');
-    selectors[role] = { model: info.configuredModel, reasoning: info.reasoning };
+    selectors[role] = workerSelection(role, selection);
   }
   const caps = { maxTotalRounds: 5, maxAuditRounds: 3, maxFixAttemptsPerRootCause: 2 };
   const frozen = { ...caps, ...config.limits, ...limits };

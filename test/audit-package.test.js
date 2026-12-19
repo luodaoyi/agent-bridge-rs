@@ -46,6 +46,28 @@ test('root and staged alias packages install offline and execute frozen behavior
     assert.equal(created.ok, true);
     assert.equal(created.validation.verdict, 'PASSED');
     assert.equal(created.validation.denominator, 2);
-    assert.equal(call(['report', '--task-id', created.taskId]).status, 'INCOMPLETE', 'package validation alone cannot bypass audit');
+    assert.equal(created.validation.cases, undefined);
+    assert.equal(created.reports, undefined);
+    assert.equal(typeof created.validation.evidenceId, 'string');
+
+    const task = ['--task-id', created.taskId];
+    const shown = call(['show', ...task]);
+    assert.equal(shown.snapshotId, created.snapshotId);
+    assert.equal(shown.revision, created.revision);
+    assert.ok(shown.allowedActions.includes('finish'));
+    assert.equal(shown.roots, undefined);
+    const detailed = call(['show', ...task, '--full']);
+    assert.deepEqual(detailed.allowedActions, shown.allowedActions);
+    assert.deepEqual(detailed.validation.cases.map(c => c.status), ['passed', 'passed']);
+    assert.deepEqual(detailed.reports, []);
+
+    const action = join(directory, 'finish.json');
+    const { phase, revision, snapshotId } = shown;
+    writeFileSync(action, JSON.stringify({ type: 'finish', phase, revision, snapshotId, reason: '未执行独立审计' }));
+    const finished = call(['continue', ...task, '--action', action]);
+    assert.equal(finished.phase, 'terminal');
+    assert.equal(finished.status, 'INCOMPLETE', 'package validation alone cannot bypass audit');
+    assert.equal(finished.reports, undefined);
+    assert.equal(call(['report', ...task]).validation.cases.length, 2);
   }
 });

@@ -45,7 +45,7 @@ function fixture(t, initial = bad) {
       assert.equal(arg('worker'), 'pi');
       assert.deepEqual(policy.write, role === 'auditor' ? [] : active.writePaths);
       const reasoning = roleConfig.reasoning && !roleConfig.model.endsWith(`:${roleConfig.reasoning}`) ? `:${roleConfig.reasoning}` : '';
-      assert.equal(arg('model'), `${roleConfig.model}${reasoning}`);
+      assert.equal(arg('model'), ctx.expectedModel ?? `${roleConfig.model}${reasoning}`);
       writeFileSync(arg('pi-policy') + '.ready', JSON.stringify({ version: 1, session, role, root }));
       const s = { session, worker: 'pi', model: arg('model'), owner: arg('owner'), role, root, cwd: root };
       sessions.set(session, s);
@@ -75,7 +75,11 @@ function fixture(t, initial = bad) {
         offset: 0, next_offset: n, total_bytes: n, eof: true });
     }
     if (cmd === 'show') return reply('session', s);
-    if (cmd === 'close') { sessions.delete(session); return reply('accepted', { accepted: true }); }
+    if (cmd === 'close') {
+      if (ctx.pendingCloses > 0) { ctx.pendingCloses--; throw Error('fixture: close reply missing'); }
+      sessions.delete(session);
+      return reply('accepted', { accepted: true });
+    }
     throw Error(cmd);
   }
   ctx.raw = opts => hostCommand({ stateDir, repoDir, taskId: ctx.view?.taskId, ...opts }, transport);
@@ -353,6 +357,36 @@ test('host recovers a lost create response without another create or audit reser
   assert.equal((await f.finish()).status, 'PASSED');
 });
 
+test('per-dispatch selection is bound before creation and a pending writer is never started again', async t => {
+  const f = fixture(t);
+  const { evidenceRefs: refs } = await f.start();
+  const worker = { model: 'local/alternate:low', reasoning: 'high' };
+  await assert.rejects(f.step('implement', { selection: worker }), /reasoning_model_conflict/);
+  assert.deepEqual(f.commands, []);
+  assert.equal((await f.run('show')).activeRequestId, undefined);
+
+  f.expectedModel = 'local/alternate:high';
+  f.change(good);
+  f.pendingCloses = 5;
+  const waiting = await f.step('implement', { selection: { model: 'local/alternate', reasoning: 'high' } });
+  assert.equal(waiting.failure, 'owned_close_pending');
+  assert.deepEqual(waiting.allowedActions, ['recover']);
+  await assert.rejects(f.step('recover', { selection: { model: 'local/other' } }), /fresh dispatch/);
+  f.pendingCloses = 0;
+  const recovered = await f.step('recover');
+  assert.equal(recovered.validation.verdict, 'PASSED');
+  assert.equal(recovered.reports[0].requestId, waiting.activeRequestId);
+  assert.equal(recovered.reports[0].reportStatus, 'completed');
+  assert.deepEqual(recovered.reports[0].launch.requested, { model: 'local/alternate', reasoning: 'high' });
+  assert.equal(recovered.reports[0].launch.cli.modelSelector, f.expectedModel);
+  assert.equal(recovered.reports[0].launch.effective.status, 'unverified');
+  assert.equal(recovered.reports[0].launch.permissionReceipt.role, 'implementer');
+  assert.equal(f.commands.filter(cmd => cmd === 'create').length, 1);
+  assert.equal(f.commands.filter(cmd => cmd === 'send').length, 1);
+  assert.equal(json(refs.host).intent, null);
+  assert.equal((await f.run('report')).status, 'INCOMPLETE');
+});
+
 test('source changes let a pending audit finish incomplete without retrying the worker', async t => {
   const f = fixture(t, good);
   await f.start();
@@ -487,13 +521,13 @@ test('packed local install runs managed create and report offline outside source
   const path = join(dir, 'config.json');
   writeFileSync(path, JSON.stringify(config));
   const bridgeBin = join(dir, 'missing native', 'agent-bridge.exe');
-  const start = cli('create', '--repo', f.repoDir, '--config', path, '--bridge-bin', bridgeBin);
+  const start = cli('create', '--repo', f.repoDir, '--config', path, '--bridge-bin', bridgeBin, '--full');
   assert.equal(start.bridgeBin, bridgeBin);
   assert.equal(start.validation.verdict, 'PASSED');
   const { phase, revision, snapshotId } = start;
   const action = join(dir, 'action.json');
   writeFileSync(action, JSON.stringify({ phase, revision, snapshotId, type: 'audit' }));
-  const blocked = cli('continue', '--task-id', start.taskId, '--action', action);
+  const blocked = cli('continue', '--task-id', start.taskId, '--action', action, '--full');
   assert.equal(blocked.failure, 'spawn_failed');
   assert.equal(blocked.reports[0].sessionId, null);
   assert.equal(cli('report', '--task-id', start.taskId).status, 'INCOMPLETE');

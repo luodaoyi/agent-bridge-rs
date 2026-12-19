@@ -129,6 +129,8 @@ export function createBridgeController({
             existing.snapshotId !== snapshotId ||
             existing.model !== roleInfo.model ||
             existing.reasoning !== roleInfo.reasoning ||
+            (existing.configuredReasoning !== undefined &&
+              existing.configuredReasoning !== roleInfo.configuredReasoning) ||
             (existing.configuredModel ?? existing.model) !== roleInfo.configuredModel ||
             existing.cwd !== cwd ||
             existing.prompt !== prompt ||
@@ -158,6 +160,7 @@ export function createBridgeController({
           snapshotId,
           model: roleInfo.model,
           configuredModel: roleInfo.configuredModel,
+          configuredReasoning: roleInfo.configuredReasoning,
           reasoning: roleInfo.reasoning,
           prompt,
           cwd,
@@ -401,6 +404,9 @@ export function createBridgeController({
             // A later resume may find the original session, but must not launch again.
             return unknownCreate(sanitizeError(error));
           }
+          await updateState((state) => {
+            state.requests[requestId].createResponseReceived = true;
+          });
           if (!createEnv.ok) {
             return terminalFailure(
               record,
