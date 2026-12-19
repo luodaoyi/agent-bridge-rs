@@ -474,20 +474,20 @@ test('snapshot drift blocks recovery of an interrupted append without losing its
   const f = fixture(t);
   const { evidenceRefs: refs } = await f.start();
   await f.step('audit'); await f.step('decide', { finding: failing });
-  const extra = { ...config.cases[1], id: 'missing', args: [] };
-  const before = json(refs.host);
+  const extra = { ...config.cases[1], id: 'missing', args: [] }, before = json(refs.host);
   await f.step('append', { rootId: 'root-1', cases: [extra] });
   const intent = { type: 'append', rootId: 'root-1', cases: [extra] };
   writeFileSync(refs.host, JSON.stringify({ ...before, intent }));
   writeFileSync(join(refs.replicaDir, 'view.css'), 'body {color:blue}\n');
   assert.deepEqual((await f.run('show')).allowedActions, ['finish']);
   await assert.rejects(f.step('recover'), /Action unavailable/);
-  assert.equal((await f.finish()).status, 'INCOMPLETE');
+  const result = await f.finish();
+  assert.equal(result.status, 'UNRESOLVED');
+  assert.ok(result.gaps.includes('存在未完成请求或验证'));
   assert.deepEqual(json(refs.host).intent, intent);
   assert.equal(json(refs.host).finish.validated, false);
   assert.deepEqual(f.calls, ['normal']);
 });
-
 test('3+1+1 reserves re-audit before repair and never dispatches a sixth review', async t => {
   const f = fixture(t);
   await f.start();
