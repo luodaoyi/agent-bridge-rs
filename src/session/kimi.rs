@@ -13,6 +13,9 @@ const MAX_ACP_BYTES: usize = 4 * 1024 * 1024;
 pub(super) fn run(dir: &Path, binary: &OsStr, model: Option<OsString>) -> Result<String> {
     let input = dir.join("kimi-input.txt");
     let prompt = std::fs::read_to_string(&input).context("could not read Kimi task input")?;
+    if prompt.trim_start().starts_with('/') {
+        bail!("Kimi ACP rejects slash-command prompts");
+    }
     std::fs::remove_file(input).context("could not remove Kimi task input")?;
     let cwd = std::env::current_dir()?;
     let cwd = cwd
