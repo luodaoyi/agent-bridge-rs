@@ -27,7 +27,11 @@ pub(crate) fn worker_state_dir(worker: WorkerKind, cwd: &Path) -> Option<PathBuf
     let (env_name, default_dir) = match worker {
         WorkerKind::Grok => ("GROK_HOME", ".grok"),
         WorkerKind::Codex => ("CODEX_HOME", ".codex"),
-        WorkerKind::Pi | WorkerKind::Agy | WorkerKind::OpenCode | WorkerKind::CursorAgent => {
+        WorkerKind::Pi
+        | WorkerKind::Agy
+        | WorkerKind::OpenCode
+        | WorkerKind::Gemini
+        | WorkerKind::CursorAgent => {
             return None;
         }
     };
@@ -81,6 +85,7 @@ pub(crate) fn ensure_worker_state_dir_writable_at(
         WorkerKind::Pi => "Pi",
         WorkerKind::Agy => "AGY",
         WorkerKind::OpenCode => "OpenCode",
+        WorkerKind::Gemini => "Gemini",
         WorkerKind::CursorAgent => "Cursor Agent",
     };
     let context = format!(
