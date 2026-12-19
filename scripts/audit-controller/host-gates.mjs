@@ -182,6 +182,9 @@ export function actions(ctx) {
   if (h.phase === 'terminal') return [];
   if (h.intent) {
     if (ctx.proofMissing) return ['finish'];
+    if (h.intent.type === 'append') {
+      return diff.safeToApply && diff.snapshotId === h.snapshotId ? ['recover', 'finish'] : ['finish'];
+    }
     if (h.intent.params) {
       const previous = ctx.persistence.read().requests[h.intent.params.requestId];
       if (workerReplayBlocker(ctx, previous)) return ['finish'];
