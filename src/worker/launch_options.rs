@@ -1,0 +1,263 @@
+use std::{
+    ffi::OsStr,
+    io::{Read, Seek},
+    process::Stdio,
+    time::Duration,
+};
+
+use anyhow::{Result, bail};
+use portable_pty::CommandBuilder;
+use semver::Version;
+use serde::Serialize;
+
+use super::{build_probe_command, worker_bin_exists_for_launch};
+use crate::{
+    protocol::{LaunchEffort, LaunchReceipt, LaunchSelection, WorkerKind},
+    version_check::wait_for_probe,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CapabilityStatus {
+    NotInstalled,
+    Unknown,
+    Unsupported,
+    Available,
+}
+
+impl CapabilityStatus {
+    pub(crate) fn is_available(self) -> bool {
+        self == Self::Available
+    }
+}
+
+#[derive(Serialize)]
+pub(crate) struct WorkerCapabilities {
+    pub(crate) availability: CapabilityStatus,
+    pub(crate) version: Option<String>,
+    pub(crate) model: CapabilityStatus,
+    pub(crate) effort: CapabilityStatus,
+    effort_levels: Vec<&'static str>,
+    #[serde(skip)]
+    effort_flag: Option<&'static str>,
+}
+
+pub(crate) struct WorkerLaunch {
+    pub(crate) receipt: LaunchReceipt,
+    effort_args: Option<(&'static str, String)>,
+}
+
+impl WorkerLaunch {
+    pub(crate) fn model(&self) -> Option<&str> {
+        self.receipt.applied.model.as_deref()
+    }
+
+    pub(crate) fn apply(&self, command: &mut CommandBuilder) {
+        if let Some((flag, value)) = &self.effort_args {
+            command.arg(flag);
+            command.arg(value);
+        }
+    }
+}
+
+const LEVELS: &[&str] = &["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+pub(crate) fn plan_worker_launch(
+    worker: WorkerKind,
+    bin: &OsStr,
+    model: Option<String>,
+    effort: Option<LaunchEffort>,
+) -> Result<WorkerLaunch> {
+    let requested = effort.map(|value| value.as_str());
+    let existing = if worker == WorkerKind::Pi {
+        model
+            .as_deref()
+            .and_then(|value| value.rsplit_once(':'))
+            .and_then(|(base, tail)| (!base.is_empty() && LEVELS.contains(&tail)).then_some(tail))
+    } else {
+        None
+    };
+    let mut applied_effort = existing.map(str::to_owned);
+    let mut effort_args = None;
+    if let Some(level) = requested {
+        if let Some(suffix) = existing
+            && suffix != level
+        {
+            bail!("Pi model thinking suffix {suffix} conflicts with requested effort {level}");
+        }
+        // Reuse the legacy suffix rather than adding an overriding flag.
+        if existing.is_none() {
+            let capabilities = probe_worker_capabilities(worker, bin);
+            let Some(flag) = capabilities.effort_flag else {
+                bail!(
+                    "{} reasoning effort capability is unavailable or could not be verified; run doctor",
+                    worker.as_str()
+                );
+            };
+            if !capabilities.effort_levels.contains(&level) {
+                bail!(
+                    "{} installed version does not have verified support for effort {level}",
+                    worker.as_str()
+                );
+            }
+            let native = if level == "off" && worker != WorkerKind::Pi {
+                "none"
+            } else {
+                level
+            };
+            let value = if worker == WorkerKind::Codex {
+                format!("model_reasoning_effort=\"{native}\"")
+            } else {
+                native.to_owned()
+            };
+            applied_effort = Some(native.to_owned());
+            effort_args = Some((flag, value));
+        }
+    }
+    Ok(WorkerLaunch {
+        receipt: LaunchReceipt {
+            requested: LaunchSelection {
+                model: model.clone(),
+                effort: requested.map(str::to_owned),
+            },
+            applied: LaunchSelection {
+                model,
+                effort: applied_effort,
+            },
+            effective: LaunchSelection::default(),
+        },
+        effort_args,
+    })
+}
+
+pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> WorkerCapabilities {
+    use CapabilityStatus::{Available, NotInstalled, Unknown, Unsupported};
+    let mut result = WorkerCapabilities {
+        availability: Unknown,
+        version: None,
+        model: Unknown,
+        effort: Unknown,
+        effort_levels: Vec::new(),
+        effort_flag: None,
+    };
+    if !worker_bin_exists_for_launch(bin) {
+        result.availability = NotInstalled;
+        result.model = NotInstalled;
+        result.effort = NotInstalled;
+        return result;
+    }
+    let Some(version) = probe_text(bin, "--version").and_then(|text| reported_version(worker, &text))
+    else {
+        return result;
+    };
+    result.availability = Available;
+    result.version = Some(version.to_string());
+    let Some(help) = probe_text(bin, "--help") else {
+        return result;
+    };
+    result.model = if option_line(&help, "--model").is_some() {
+        Available
+    } else {
+        Unsupported
+    };
+    let flag = match worker {
+        WorkerKind::Codex if option_line(&help, "--config").is_some() => {
+            // Tagged config + protocol: 0.100.0 has the first six levels; 0.179.0 also has max.
+            if !version.pre.is_empty() || version < Version::new(0, 100, 0) {
+                return result;
+            }
+            let count = if version >= Version::new(0, 179, 0) {
+                LEVELS.len()
+            } else {
+                LEVELS.len() - 1
+            };
+            result.effort_levels.extend_from_slice(&LEVELS[..count]);
+            "-c"
+        }
+        WorkerKind::Pi => {
+            let Some(line) = option_line(&help, "--thinking") else {
+                result.effort = Unsupported;
+                return result;
+            };
+            if version.pre.is_empty() && version >= Version::new(1, 10, 0) {
+                result.effort_levels.extend_from_slice(LEVELS);
+            } else {
+                result.effort_levels.extend(
+                    LEVELS
+                        .iter()
+                        .copied()
+                        .filter(|level| words(line).any(|word| word == *level)),
+                );
+                if result.effort_levels.is_empty() {
+                    return result;
+                }
+            }
+            "--thinking"
+        }
+        WorkerKind::Grok if option_line(&help, "--effort").is_some() => {
+            result.effort_levels.extend_from_slice(LEVELS);
+            "--effort"
+        }
+        _ => {
+            result.effort = Unsupported;
+            return result;
+        }
+    };
+    result.effort = Available;
+    result.effort_flag = Some(flag);
+    result
+}
+
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_')
+        .filter(|word| !word.is_empty())
+}
+
+fn option_line<'a>(text: &'a str, flag: &str) -> Option<&'a str> {
+    text.lines().map(str::trim_start).find(|line| {
+        line.starts_with('-') && words(line.split('<').next().unwrap_or(line)).any(|word| word == flag)
+    })
+}
+
+fn reported_version(worker: WorkerKind, output: &str) -> Option<Version> {
+    let output = output.trim();
+    let product_names: &[&str] = match worker {
+        WorkerKind::Codex => &["codex-cli", "codex"],
+        WorkerKind::Grok => &["grok build", "grok-build", "grok-cli", "grok"],
+        WorkerKind::Pi => &["pi"],
+    };
+    let candidate = product_names
+        .iter()
+        .find_map(|name| {
+            output
+                .strip_prefix(name)
+                .and_then(|rest| rest.strip_prefix(' '))
+                .map(str::trim)
+        })
+        .unwrap_or(output);
+    Version::parse(candidate.strip_prefix('v').unwrap_or(candidate)).ok()
+}
+
+fn probe_text(bin: &OsStr, arg: &str) -> Option<String> {
+    let mut output = tempfile::tempfile().ok()?;
+    let mut command = build_probe_command(bin);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    }
+    let mut child = command
+        .arg(arg)
+        .stdin(Stdio::null())
+        .stdout(output.try_clone().ok()?)
+        .stderr(output.try_clone().ok()?)
+        .spawn()
+        .ok()?;
+    if !wait_for_probe(&mut child, Duration::from_secs(2)).ok()?.success() {
+        return None;
+    }
+    output.rewind().ok()?;
+    let mut text = String::new();
+    output.take(128 * 1024).read_to_string(&mut text).ok()?;
+    Some(text)
+}

@@ -259,6 +259,8 @@ async function runAll() {
     // The Windows runner may spell the same directory using a DOS 8.3 alias.
     const expectedCwd = realPath(cwd);
     const trace = join(home, 'worker-trace.jsonl');
+    const grokEffort = join(home, 'fixture-grok-effort');
+    const unknownVersion = join(home, 'fixture-unknown-version');
     const hostKeys = [
       'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_TRAJECTORY_ID', 'ANTIGRAVITY_AGENT',
       'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'AGENT_BRIDGE_CLIENT_KIND', 'AGENT_BRIDGE_CLIENT_SESSION_ID',
@@ -282,7 +284,16 @@ async function runAll() {
           ', argv, cwd: process.cwd(), pid: process.pid, marker: process.env.AGENT_BRIDGE_WORKER ?? null,' +
           ' session: process.env.AGENT_BRIDGE_SESSION_ID ?? null, inheritedHost: ' + JSON.stringify(hostKeys) +
           '.some(key => Object.hasOwn(process.env, key)) }) + "\\n");',
-        "if (argv.includes('--help') || argv.includes('--version')) process.exit(0);",
+        'if (argv.includes("--version")) { console.log(require("node:fs").existsSync(' +
+          JSON.stringify(unknownVersion) + ') ? "fixture without a version" : "1.10.0"); process.exit(0); }',
+        "if (argv.includes('--help')) {",
+        '  console.log("  --model <MODEL>");',
+        '  if (' + JSON.stringify(worker) + ' === "codex") console.log("  -c, --config <key=value>");',
+        '  if (' + JSON.stringify(worker) + ' === "pi") console.log("  --thinking <level>");',
+        '  if (' + JSON.stringify('grok') + ' === ' + JSON.stringify(worker) +
+          ' && require("node:fs").existsSync(' + JSON.stringify(grokEffort) + ')) console.log("  --effort <level>  Reasoning effort");',
+        '  process.exit(0);',
+        '}',
         'setTimeout(() => {}, 20000);',
       ].join('\n'));
       const win = process.platform === 'win32';
@@ -365,6 +376,97 @@ async function runAll() {
           }, 'owned synthetic Worker did not exit after close');
         }
       }
+      // Change only a fixture help flag; the actual global configuration stays byte-identical.
+      const config = join(isoEnv.CODEX_HOME, 'config.toml');
+      mkdirSync(isoEnv.CODEX_HOME, { recursive: true });
+      const configBytes = Buffer.from('# isolated fixture config\nmodel_reasoning_effort = "medium"\n');
+      writeFileSync(config, configBytes);
+      const deniedEffort = (worker, model, effort, allowHelp = false) => {
+        const before = readTrace().length;
+        const result = bridge(['create', '--worker', worker, '--cwd', cwd, '--model', model, '--effort', effort], 'agy');
+        assert.strictEqual(result.error, undefined, String(result.error));
+        assert.notStrictEqual(result.status, 0);
+        assert.match(result.stderr + result.stdout, /effort|thinking|reasoning/i);
+        const started = readTrace().slice(before);
+        assert.ok(started.every(entry => allowHelp && entry.argv.every(arg => arg === '--help' || arg === '--version')),
+          'denied effort must not launch the target Worker');
+      };
+      deniedEffort('pi', 'fixture/pi:low', 'high');
+      deniedEffort('codex', 'fixture-codex', 'nonsense');
+      deniedEffort('grok', 'fixture-grok', 'off', true);
+      writeFileSync(grokEffort, 'help capability applies only to fixture');
+
+      const discover = (override) => {
+        const first = readTrace().length;
+        const result = spawnSync(binary, ['doctor', '--worker', 'grok'], {
+          cwd: home, env: { ...isoEnv, ...(override ? { GROK_BIN: override } : {}) },
+          encoding: 'utf8', timeout: 8000, windowsHide: true,
+        });
+        assert.strictEqual(result.error, undefined, String(result.error));
+        assert.ok(readTrace().slice(first).every(entry => entry.argv.length === 1 &&
+          ['--version', '--help'].includes(entry.argv[0])));
+        return result.stdout.split('\n').filter(line => line.trim().startsWith('{'))
+          .map(line => JSON.parse(line)).find(entry => entry.worker_capabilities)
+          .worker_capabilities;
+      };
+      assert.equal(discover(join(home, 'missing-grok')).availability, 'not_installed');
+      writeFileSync(unknownVersion, 'fixture version missing');
+      assert.equal(discover().availability, 'unknown');
+      rmSync(unknownVersion);
+      const capabilities = discover();
+      assert.equal(capabilities.availability, 'available');
+      assert.equal(capabilities.version, '1.10.0');
+      assert.equal(capabilities.effort, 'available');
+
+
+      const active = [];
+      async function launchEffort(worker, model, effort, nativeEffort) {
+        const before = readTrace().length;
+        const prompt = 'fixture 中文 with spaces ' + worker + ' / ' + effort;
+        const s = success(['create', '--worker', worker, '--cwd', cwd, '--model', model,
+          '--effort', effort, '--prompt', prompt], 'agy');
+        active.push(s.session);
+        const actual = await poll(() => readTrace().slice(before).find(entry => entry.argv.includes(prompt)),
+          'missing launched effort fixture');
+        assert.strictEqual(actual.argv.at(-1), prompt);
+        const value = flag => {
+          assert.strictEqual(actual.argv.filter(arg => arg === flag).length, 1, 'expected exactly one ' + flag);
+          return actual.argv[actual.argv.indexOf(flag) + 1];
+        };
+        assert.strictEqual(value(worker === 'codex' ? '-m' : '--model'), model);
+        if (worker === 'codex') assert.strictEqual(value('-c'), 'model_reasoning_effort="' + nativeEffort + '"');
+        if (worker === 'grok') assert.strictEqual(value('--effort'), nativeEffort);
+        if (worker === 'pi') {
+          if (model.endsWith(':' + nativeEffort)) assert.ok(!actual.argv.includes('--thinking'));
+          else assert.strictEqual(value('--thinking'), nativeEffort);
+        }
+        const show = success(['show', '--session', s.session], 'agy');
+        assert.deepStrictEqual({ model: show.launch.requested.model, effort: show.launch.requested.effort }, { model, effort });
+        assert.deepStrictEqual({ model: show.launch.applied.model, effort: show.launch.applied.effort }, { model, effort: nativeEffort });
+        assert.ok(show.launch.effective && typeof show.launch.effective === 'object');
+        assert.equal(show.launch.effective.model ?? null, null);
+        assert.equal(show.launch.effective.effort ?? null, null);
+        return s.session;
+      }
+      try {
+        const a = await launchEffort('codex', 'fixture-one', 'off', 'none');
+        const b = await launchEffort('codex', 'fixture-two', 'high', 'high');
+        assert.notStrictEqual(a, b);
+        const live = success(['list'], 'agy').sessions.map(s => s.session);
+        assert.ok(live.includes(a) && live.includes(b), 'distinct effort sessions must overlap');
+        for (const [worker, model, effort, native] of [
+          ['pi', 'fixture/pi:low', 'low', 'low'], ['pi', 'fixture/pi', 'high', 'high'],
+          ['grok', 'fixture-grok', 'off', 'none'],
+        ]) {
+          const id = await launchEffort(worker, model, effort, native);
+          assert.strictEqual(success(['close', '--session', id], 'agy').accepted, true);
+          active.pop();
+        }
+        assert.deepStrictEqual(readFileSync(config), configBytes);
+      } finally {
+        for (const id of active) assert.strictEqual(success(['close', '--session', id], 'agy').accepted, true);
+      }
+
       const beforeRejected = readTrace();
       for (const [host, worker] of [
         ['codex', 'codex'], ['codex', 'unknown-worker'], ['agy', 'unknown-worker'],

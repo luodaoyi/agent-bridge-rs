@@ -47,9 +47,9 @@ use portable_pty::{MasterPty, PtySize, native_pty_system};
 use crate::{
     protocol::{
         ClientKind, ClientLeaseState, CloseGroupResult, CodexSandboxMode, HookActivity, HookEvent,
-        HookEventKind, MAX_WRITE_BYTES, ProgressKind, ReadResult, SessionPhase, SessionState,
-        TerminalStreamEntry, WaitCondition, WaitReason, WaitResult, WebEventsMessage, WorkerKind,
-        validate_client_session_id, validate_owner, validate_terminal_size,
+        HookEventKind, LaunchEffort, LaunchReceipt, MAX_WRITE_BYTES, ProgressKind, ReadResult,
+        SessionPhase, SessionState, TerminalStreamEntry, WaitCondition, WaitReason, WaitResult,
+        WebEventsMessage, WorkerKind, validate_client_session_id, validate_owner, validate_terminal_size,
     },
     worker::{
         self, HookEffect, blocked_reason, ensure_worker_state_dir_writable, hook_effect,
@@ -111,6 +111,7 @@ struct LaunchConfig {
     cwd: PathBuf,
     prompt: Option<String>,
     model: Option<String>,
+    launch: Option<worker::WorkerLaunch>,
     owner: Option<String>,
     always_approve: bool,
     sandbox: Option<CodexSandboxMode>,
@@ -208,6 +209,7 @@ struct SessionInner {
     phase_changed_at_ms: u64,
     cwd: String,
     model: Option<String>,
+    launch: Option<LaunchReceipt>,
     always_approve: bool,
     sandbox: Option<CodexSandboxMode>,
     dangerously_bypass: bool,
@@ -294,14 +296,25 @@ impl Session {
             config.worker,
             &config.bin,
             &config.cwd,
-            config.prompt.as_deref(),
-            config.model.as_deref(),
+            None,
+            config
+                .launch
+                .as_ref()
+                .map_or(config.model.as_deref(), worker::WorkerLaunch::model),
             config.always_approve,
             config.sandbox,
             config.dangerously_bypass,
             provider_session_id,
             state_dir.as_deref(),
         );
+        #[cfg(not(windows))]
+        if let Some(launch) = config.launch.as_ref() {
+            launch.apply(&mut command);
+        }
+        #[cfg(not(windows))]
+        if let Some(prompt) = config.prompt.as_deref() {
+            command.arg(prompt);
+        }
         #[cfg(not(windows))]
         if let Some(policy) = config.pi_policy.as_ref() {
             worker::apply_pi_policy(&mut command, policy.path())?;
@@ -340,6 +353,7 @@ impl Session {
                 phase_changed_at_ms: now,
                 cwd: config.cwd.to_string_lossy().into_owned(),
                 model: config.model,
+                launch: config.launch.map(|launch| launch.receipt),
                 always_approve: config.always_approve,
                 sandbox: config.sandbox,
                 dangerously_bypass: config.dangerously_bypass,

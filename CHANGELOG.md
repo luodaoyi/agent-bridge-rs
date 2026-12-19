@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added per-launch reasoning effort, local Worker capability checks, and start receipts that distinguish requested and applied options from unverified effective settings.
 - Enforced the existing Worker matrix for recognized hosts: Codex can launch Grok or Pi, and AGY can launch Codex, Grok or Pi. Unlabeled manual calls are unchanged.
 - Added snapshot-bound audit validation on Linux with isolated target execution, protected acceptance evidence, and fail-closed behavior when Bubblewrap is unavailable.
 

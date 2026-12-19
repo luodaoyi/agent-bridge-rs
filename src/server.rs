@@ -349,6 +349,7 @@ impl RuntimeState {
         let version = env!("CARGO_PKG_VERSION");
         ServerInfo {
             version: version.to_owned(),
+            launch_effort: true,
             instance_id: self.instance_id.clone(),
             executable_path: std::env::current_exe()
                 .ok()
