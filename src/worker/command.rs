@@ -35,6 +35,7 @@ pub(crate) fn resolve_worker_bin(worker: WorkerKind) -> OsString {
         WorkerKind::Codex => ("CODEX_BIN", "codex", default_codex_bin()),
         WorkerKind::Pi => ("PI_BIN", "pi", default_pi_bin()),
         WorkerKind::Agy => return super::agy::resolve_agy_bin(),
+        WorkerKind::Gemini => return super::gemini::resolve_bin(),
     };
     if let Some(value) = env::var_os(env_key).filter(|value| !value.is_empty()) {
         return value;
@@ -65,7 +66,7 @@ fn find_in_windows_path(stem: &str) -> Option<OsString> {
     None
 }
 
-fn is_windows_cmd_script(path: &Path) -> bool {
+pub(super) fn is_windows_cmd_script(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"))
@@ -545,7 +546,9 @@ pub(crate) fn build_worker_command_with_options(
                 command.arg(prompt);
             }
         }
-        WorkerKind::Agy => bail!("AGY worker requires the headless launch path"),
+        WorkerKind::Agy | WorkerKind::Gemini => {
+            bail!("{worker} worker requires the headless launch path")
+        }
         WorkerKind::Pi => {
             command.env("AGENT_BRIDGE_SESSION_ID", provider_session_id);
             command.env("AGENT_BRIDGE_WORKER", WorkerKind::Pi.as_str());

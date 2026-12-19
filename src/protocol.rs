@@ -11,6 +11,9 @@ use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 mod launch;
 mod output;
 mod validation;
+mod worker_kind;
+
+pub(crate) use worker_kind::WorkerKind;
 
 pub(crate) use launch::{LaunchEffort, LaunchReceipt, LaunchSelection, ServerInfo};
 pub(crate) use output::{
@@ -44,47 +47,6 @@ const MIN_TERMINAL_COLS: u16 = 20;
 const MAX_TERMINAL_COLS: u16 = 500;
 const MIN_TERMINAL_ROWS: u16 = 5;
 const MAX_TERMINAL_ROWS: u16 = 200;
-
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum WorkerKind {
-    #[default]
-    Grok,
-    Codex,
-    Pi,
-    Agy,
-}
-
-impl WorkerKind {
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Grok => "grok",
-            Self::Codex => "codex",
-            Self::Pi => "pi",
-            Self::Agy => "agy",
-        }
-    }
-}
-
-impl Display for WorkerKind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl FromStr for WorkerKind {
-    type Err = anyhow::Error;
-
-    fn from_str(value: &str) -> Result<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "grok" => Ok(Self::Grok),
-            "codex" => Ok(Self::Codex),
-            "pi" => Ok(Self::Pi),
-            "agy" => Ok(Self::Agy),
-            other => bail!("unsupported worker: {other}; expected 'grok', 'codex', 'pi', or 'agy'"),
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]

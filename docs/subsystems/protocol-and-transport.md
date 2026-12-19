@@ -15,7 +15,7 @@
   - 服务用全局程序的 `--version` 与运行版本比较 SemVer 优先级，忽略构建元数据。探测超时为 2 秒。程序路径、修改时间和文件大小不变时，服务会复用探测结果，包括失败。
   - `server start` 和 `create` 在服务报告 `installed_version` 时仅依据 `upgrade_available` 决定是否请求 `server_restart`。只有缺少安装版本时，才比较 CLI 和运行版本。自动重启传入 `if_idle: true`，被拒绝时继续使用原服务，获准时最多等待约 5 秒确认新实例。手动 `server restart` 使用默认的 `if_idle: false`，会关闭所有会话。
   - `WaitResult` 与进度停滞等待：`wait` 默认采用 `300s` 无进展停滞超时（`--stall-timeout-ms`），支持硬墙钟 `--timeout-ms` 与无限等待 `--no-timeout`。CLI 以最长 `30s` 的分段 `Wait` 切片（`progress_revision` 推进即重置停滞计时）兼顾宿主租约续期，并在服务端重启时返回 `runtime_restarted: true`（而非静默吞错）。默认宿主租约 `600s`、孤儿宽限 `1800s`。
-  - `WorkerKind`（`Grok` / `Codex` / `Pi`）：要求 `Request::Create` 与创建态 `terminal` 显式声明；只有这三种选择，没有隐式回退。CLI 与 Runtime 共用 `validate_host_worker`，以便已识别的 Codex 宿主在新客户端连接旧 Runtime 时也不能启动 Codex Worker。手工调用和宿主声明的边界见 [支持矩阵](../../AGENTS.md#项目定位与边界)。
+  - `WorkerKind`：`Request::Create` 显式选择 Grok、Codex、Pi、AGY 或 Gemini；创建态 `terminal` 不接受 AGY 或 Gemini，没有隐式回退。CLI 与 Runtime 共用 `validate_host_worker`，以便已识别的 Codex 宿主在新客户端连接旧 Runtime 时也不能启动 Codex Worker。手工调用和宿主声明的边界见 [支持矩阵](../../AGENTS.md#项目定位与边界)。
   - `ClientKind`（`Codex` / `Agy` / `Unknown`）与 `CodexSandboxMode`（`ReadOnly` / `WorkspaceWrite` / `DangerFullAccess`）。
   - 仅在启动声明 `launch_effort` 的 Runtime 上传递显式 `Create.effort`。旧 Runtime 不返回能力时明确报错；旧调用不发送字段。`SessionState.launch` 是可选的单次启动回执，旧客户端可忽略。参见[档位和回执](worker-and-pty.md#单次推理档位与启动回执)。
   - `Request::CloseClient`（保留 `close_codex` serde 别名向后兼容）。

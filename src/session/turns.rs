@@ -257,9 +257,9 @@ impl Session {
                 .map_err(|_| anyhow::anyhow!("session state lock was poisoned"))?;
             (inner.session.clone(), inner.worker)
         };
-        if !matches!(worker, WorkerKind::Pi | WorkerKind::Agy) {
+        if worker != WorkerKind::Pi && !worker.is_headless() {
             bail!(
-                "structured turn output is only available for Pi and AGY sessions (session {handle} is {worker}; show only captures the current screen, use read for raw terminal output)"
+                "structured turn output is only available for Pi and headless sessions (session {handle} is {worker}; show only captures the current screen, use read for raw terminal output)"
             );
         }
         let Some(dir) = self.turns_dir.as_deref() else {
@@ -268,8 +268,8 @@ impl Session {
             );
         };
         let mut output = read_turn_output_from_dir(dir, &handle, turn, offset, limit)?;
-        if worker == WorkerKind::Agy {
-            output.source = "agy_headless_json".to_owned();
+        if let Some(source) = worker.headless_result_source() {
+            output.source = source.to_owned();
         }
         Ok(output)
     }
