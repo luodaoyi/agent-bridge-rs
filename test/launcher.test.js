@@ -399,12 +399,14 @@ async function runAll() {
       const discover = (override) => {
         const first = readTrace().length;
         const result = spawnSync(binary, ['doctor', '--worker', 'grok'], {
-          cwd: home, env: { ...isoEnv, ...(override ? { GROK_BIN: override } : {}) },
+          cwd: home, env: { ...isoEnv, ...hostEnv.agy, ...(override ? { GROK_BIN: override } : {}) },
           encoding: 'utf8', timeout: 8000, windowsHide: true,
         });
         assert.strictEqual(result.error, undefined, String(result.error));
-        assert.ok(readTrace().slice(first).every(entry => entry.argv.length === 1 &&
+        const probes = readTrace().slice(first);
+        assert.ok(probes.every(entry => entry.argv.length === 1 && !entry.inheritedHost &&
           ['--version', '--help'].includes(entry.argv[0])));
+        if (!override) assert.equal(probes[0]?.argv[0], '--version');
         return result.stdout.split('\n').filter(line => line.trim().startsWith('{'))
           .map(line => JSON.parse(line)).find(entry => entry.worker_capabilities)
           .worker_capabilities;
@@ -429,6 +431,13 @@ async function runAll() {
         const actual = await poll(() => readTrace().slice(before).find(entry => entry.argv.includes(prompt)),
           'missing launched effort fixture');
         assert.strictEqual(actual.argv.at(-1), prompt);
+        if (!model.endsWith(':' + nativeEffort)) {
+          const probes = readTrace().slice(before).filter(entry => entry.argv.length === 1 &&
+            ['--version', '--help'].includes(entry.argv[0]));
+          assert.ok(probes.some(entry => entry.argv[0] === '--version'));
+          assert.ok(probes.some(entry => entry.argv[0] === '--help'));
+          assert.ok(probes.every(entry => !entry.inheritedHost), 'capability probe inherited host session markers');
+        }
         const value = flag => {
           assert.strictEqual(actual.argv.filter(arg => arg === flag).length, 1, 'expected exactly one ' + flag);
           return actual.argv[actual.argv.indexOf(flag) + 1];
