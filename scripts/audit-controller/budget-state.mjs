@@ -29,28 +29,35 @@ export const GAIN_TYPES = Object.freeze([
 export const REQUEST_KINDS = new Set(['normal', 'design_review', 'final']);
 export const TERMINAL_REQUEST_STATUSES = new Set(['completed', 'invalid', 'recovery_exhausted']);
 
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isCount(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
 export function isBudgetState(obj) {
   return Boolean(
     obj &&
       obj.schemaVersion === 1 &&
       typeof obj.taskId === 'string' &&
-      obj.limits &&
-      typeof obj.limits.maxNormalAudits === 'number' &&
+      isRecord(obj.limits) &&
+      Object.keys(DEFAULT_LIMITS).every(
+        (key) => Object.hasOwn(obj.limits, key) && isCount(obj.limits[key])
+      ) &&
       obj.audits &&
-      Number.isInteger(obj.audits.usedTotal) &&
-      Number.isInteger(obj.audits.usedNormal) &&
-      Number.isInteger(obj.audits.usedDesignReviews) &&
+      isCount(obj.audits.usedTotal) &&
+      isCount(obj.audits.usedNormal) &&
+      isCount(obj.audits.usedDesignReviews) &&
       obj.audits.designReview &&
       typeof obj.audits.designReview.used === 'boolean' &&
-      obj.audits.requests &&
-      typeof obj.audits.requests === 'object' &&
+      isRecord(obj.audits.requests) &&
       Array.isArray(obj.audits.order) &&
-      obj.roots &&
-      typeof obj.roots === 'object' &&
-      obj.batches &&
-      typeof obj.batches === 'object' &&
-      obj.mergedRoots &&
-      typeof obj.mergedRoots === 'object' &&
+      isRecord(obj.roots) &&
+      isRecord(obj.batches) &&
+      isRecord(obj.mergedRoots) &&
+      (obj.consecutiveNoGainBatches === undefined || isCount(obj.consecutiveNoGainBatches)) &&
       Array.isArray(obj.unresolved) &&
       Number.isInteger(obj.unresolvedSeq) &&
       typeof obj.updatedAt === 'string'
@@ -76,12 +83,13 @@ export function createBudgetState(taskId, limits = {}) {
         triggeredAt: null,
         requestId: null,
       },
-      requests: {},
+      requests: Object.create(null),
       order: [],
     },
-    roots: {},
-    batches: {},
-    mergedRoots: {},
+    roots: Object.create(null),
+    batches: Object.create(null),
+    consecutiveNoGainBatches: 0,
+    mergedRoots: Object.create(null),
     unresolved: [],
     unresolvedSeq: 0,
     updatedAt: new Date(0).toISOString(),
@@ -114,11 +122,19 @@ export function getBudgetFile(stateDir, taskId) {
   return getRecordPath(stateDir, taskId, 'budget.json');
 }
 
-export function readBudget(stateDir, taskId) {
+export function readBudget(stateDir, taskId, limits = {}) {
   const loaded = loadRecordState(getBudgetFile(stateDir, taskId), {
     validator: isBudgetState,
-    create: () => createBudgetState(taskId),
+    create: () => createBudgetState(taskId, limits),
   });
+  if (!loaded.ok) return loaded;
+  if (loaded.created) return isBudgetState(loaded.state) ? loaded : resultError('INVALID_BUDGET_LIMITS');
+  const { state } = loaded;
+  // JSON parsing recreates ordinary objects. Restore dictionary semantics before using any ID.
+  state.audits.requests = Object.assign(Object.create(null), state.audits.requests);
+  for (const key of ['roots', 'batches', 'mergedRoots']) {
+    state[key] = Object.assign(Object.create(null), state[key]);
+  }
   return loaded;
 }
 
@@ -181,7 +197,9 @@ export function validateAlternateEvidence(evidence) {
 
 export function alternateEvidenceFor(evidence, rootId) {
   if (!evidence || typeof evidence !== 'object') return null;
-  if (evidence[rootId] && typeof evidence[rootId] === 'object') return evidence[rootId];
+  if (Object.hasOwn(evidence, rootId) && evidence[rootId] && typeof evidence[rootId] === 'object') {
+    return evidence[rootId];
+  }
   return evidence;
 }
 
@@ -222,6 +240,9 @@ export function requestedBudgetError(state, kind) {
       usedTotal: audits.usedTotal,
       maxTotalAudits: limits.maxTotalAudits,
     });
+  }
+  if (kind === 'normal' && audits.designReview.required) {
+    return resultError('DESIGN_REVIEW_REQUIRED');
   }
   if (kind === 'normal' && audits.usedNormal >= limits.maxNormalAudits) {
     return resultError('NORMAL_AUDIT_BUDGET_EXHAUSTED', {

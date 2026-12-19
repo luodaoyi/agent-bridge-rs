@@ -163,6 +163,25 @@ function request(ctx, action) {
     read: task.scope.readPaths, write: write ? task.scope.writePaths : [], prompt: JSON.stringify(prompt) } };
 }
 
+function reserveHostRecovery(ctx, { classification, reason }, audit) {
+  if (classification !== 'communication_error' ||
+      (reason !== 'create_outcome_unknown' && reason !== 'request_busy')) return null;
+  const { h, key } = ctx;
+  if (audit) {
+    const recovery = budget.recordAuditCommunicationFailure({
+      ...key, requestId: h.intent.params.requestId, reason,
+    });
+    if (recovery.errorCode === 'COMMUNICATION_RECOVERY_EXHAUSTED') return 'exhausted';
+    checked(recovery);
+  } else {
+    const used = h.intent.communicationRecoveries ?? 0;
+    if (used >= ctx.budget.state.limits.maxCommunicationRecoveries) return 'exhausted';
+    h.intent.communicationRecoveries = used + 1;
+  }
+  h.intent.recoveryReason = reason;
+  return 'reserved';
+}
+
 async function dispatch(ctx) {
   const { h, key, task, persistence, transport } = ctx;
   const { params, batch, kind, reason } = h.intent;
@@ -193,6 +212,8 @@ async function dispatch(ctx) {
     return raw;
   } });
   const result = await bridge.executeRequest(params);
+  const recovery = reserveHostRecovery(ctx, result, audit);
+  if (recovery === 'reserved') return;
   if (result.ok && !result.closed) result.closed = (await bridge.closeOwnedSession(requestId)).closed;
   const record = persistence.read().requests[requestId];
   const diff = checkSource(checked(exportTaskDiff(key)));
@@ -209,7 +230,8 @@ async function dispatch(ctx) {
   h.exemption = null;
   if (!valid) {
     h.phase = 'blocked';
-    h.failure = result.reason || result.classification || 'Worker incomplete or unsafe diff';
+    h.failure = recovery === 'exhausted' ? 'communication_recovery_exhausted' :
+      result.reason || result.classification || 'Worker incomplete or unsafe diff';
     if (batch) checked(findings.markRepairBatchInterrupted({ ...key, batchId: batch.batchId, reason: h.failure }));
   } else if (audit) h.phase = 'adjudication';
   else {
@@ -296,7 +318,8 @@ function view(ctx, command) {
     evidenceRefs: { ...diff.evidenceRefs, host: ctx.file, reports: persistence.stateFile,
       validation: join(persistence.taskDir, 'validation', 'evidence'),
       findings: join(persistence.taskDir, 'findings.json'), budget: join(persistence.taskDir, 'budget.json') },
-    activeRequestId: h.intent?.params?.requestId, validation: h.validation, failure: h.failure, proofMissing: ctx.proofMissing,
+    activeRequestId: h.intent?.params?.requestId, validation: h.validation,
+    failure: h.failure ?? h.intent?.recoveryReason, proofMissing: ctx.proofMissing,
     reports: h.reports, pendingItems: pendingItems(h), remaining: ledger.remaining, roots: Object.values(records.roots)
       .map(({ rootId, title, status, caseIds, mergedInto }) => ({ rootId, title, status, caseIds, mergedInto })),
     conflicts: diff.conflicts, outOfScopeChanges: diff.outOfScopeChanges, exemption: h.exemption,

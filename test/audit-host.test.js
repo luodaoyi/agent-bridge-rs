@@ -38,7 +38,7 @@ function fixture(t, initial = bad) {
     const reply = (type, value) => JSON.stringify({ id: 'cli', ok: true, result: { type, value } });
     commands.push(cmd);
     if (cmd === '--version') return 'agent-bridge 0.12.1';
-    if (cmd === 'server') return reply('server_info', { version: ctx.serverVersion ?? '0.12.1' });
+    if (cmd === 'server') return reply('server_info', { version: ctx.serverVersion ?? '0.12.1', instance_id: 'host-fixture-runtime' });
     if (cmd === 'create') {
       const policy = json(arg('pi-policy')), session = randomUUID();
       const { role, root } = policy, active = ctx.config ?? config, roleConfig = active.roles?.[role] ?? {};
@@ -47,10 +47,15 @@ function fixture(t, initial = bad) {
       const reasoning = roleConfig.reasoning && !roleConfig.model.endsWith(`:${roleConfig.reasoning}`) ? `:${roleConfig.reasoning}` : '';
       assert.equal(arg('model'), `${roleConfig.model}${reasoning}`);
       writeFileSync(arg('pi-policy') + '.ready', JSON.stringify({ version: 1, session, role, root }));
-      const s = { session, worker: 'pi', model: arg('model'), owner: arg('owner'), role, root };
+      const s = { session, worker: 'pi', model: arg('model'), owner: arg('owner'), role, root, cwd: root };
       sessions.set(session, s);
+      if (ctx.dropCreateOnce) {
+        ctx.dropCreateOnce = false;
+        throw Error('fixture: lost create response');
+      }
       return reply('session', s);
     }
+    if (cmd === 'list') return reply('sessions', { sessions: [...sessions.values()] });
     const session = arg('session'), s = sessions.get(session);
     if (cmd === 'send') {
       const p = JSON.parse(arg('text'));
@@ -284,6 +289,9 @@ test('restart reuses Bridge adoption and merge intent, no sixth audit or third l
   f.change(bad + '// second\n');
   await f.step('repair', { rootIds: ['root-1'] });
   await assert.rejects(f.step('repair', { rootIds: ['root-1'] }));
+  assert.equal(f.view.allowedActions.includes('audit'), false);
+  await assert.rejects(f.step('audit'));
+  assert.equal((await f.run('show')).activeRequestId, undefined);
   await f.step('review', { reason: 'reassess acceptance rule' });
   assert.equal(f.prompts.at(-1).objective, 'reassess acceptance rule');
   await assert.rejects(f.step('review', { reason: 'again' }));
@@ -299,6 +307,32 @@ test('restart reuses Bridge adoption and merge intent, no sixth audit or third l
   assert.equal(f.view.userInterventions, 0);
   assert.equal(json(refs.budget).roots['root-1'].locked, true);
   assert.deepEqual(f.calls, ['normal', 'repair', 'normal', 'repair', 'design_review', 'repair', 'normal', 'final']);
+});
+
+test('host recovers a lost create response without another create or audit reservation', async t => {
+  const f = fixture(t, good);
+  const { evidenceRefs: refs } = await f.start();
+  f.dropCreateOnce = true;
+  const waiting = await f.step('audit');
+  assert.equal(waiting.failure, 'create_outcome_unknown');
+  assert.ok(waiting.activeRequestId);
+  assert.deepEqual(waiting.allowedActions, ['recover']);
+  assert.deepEqual(waiting.reports, []);
+  assert.deepEqual(f.calls, []);
+  const report = (await f.step('recover')).reports[0];
+  assert.equal(report.requestId, waiting.activeRequestId);
+  assert.equal(report.valid, true);
+  assert.equal(report.closed, true);
+  assert.equal(f.view.activeRequestId, undefined);
+  assert.equal(f.view.failure ?? null, null);
+  assert.deepEqual(f.calls, ['normal']);
+  for (const command of ['create', 'send', 'close']) {
+    assert.equal(f.commands.filter(x => x === command).length, 1);
+  }
+  const ledger = json(refs.budget);
+  assert.equal(ledger.audits.usedTotal, 1);
+  assert.equal(ledger.audits.requests[report.requestId].recoveryAttempts, 1);
+  assert.equal((await f.finish()).status, 'PASSED');
 });
 
 test('pending validation blocks repair and resumes without sending a second patch', async t => {

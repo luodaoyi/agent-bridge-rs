@@ -15,6 +15,8 @@ import {
   reopenRoot,
 } from '../scripts/audit-controller/findings.mjs';
 
+import { applyRecordFinding } from '../scripts/audit-controller/findings-state.mjs';
+
 const TASK_ID = 'task-findings-95';
 
 function withSandbox(fn) {
@@ -667,5 +669,60 @@ test('explicit finding IDs keep idempotent replay and do not collide with later 
     assert.equal(state.findings['finding-2'].rootId, 'root-2');
     assert.deepEqual(state.roots['root-1'].findings, ['finding-1']);
     assert.deepEqual(state.roots['root-2'].findings, ['finding-2']);
+  });
+});
+
+test('a pending observation does not clear an unresolved confirmed root', () => {
+  withSandbox((stateDir) => {
+    const scope = { stateDir, taskId: TASK_ID };
+    const confirmed = recordFinding({ ...scope, finding: completeEvidence() });
+    assert.equal(confirmed.ok, true);
+
+    const pending = recordFinding({
+      ...scope,
+      finding: completeEvidence({
+        rootId: confirmed.rootId,
+        caseId: 'case-login-adjacent',
+        status: 'pending',
+        reason: 'An adjacent case still needs verification',
+      }),
+    });
+    assert.equal(pending.ok, true);
+    const state = getFindingsState(scope).state;
+    assert.equal(state.roots[confirmed.rootId].status, 'confirmed');
+    assert.equal(state.roots[confirmed.rootId].statusHistory.at(-1).status, 'pending');
+    assert.ok(evaluateFindingsPassGate(state).blockers.some((b) => b.type === 'confirmed_defect'));
+
+    const resolved = recordFinding({
+      ...scope,
+      finding: completeEvidence({
+        rootId: confirmed.rootId,
+        status: 'resolved',
+        reason: 'Independent replay now accepts valid input',
+      }),
+    });
+    assert.equal(resolved.ok, true);
+    assert.equal(evaluateFindingsPassGate(getFindingsState(scope).state).pass, true);
+  });
+});
+
+
+test('ordinary findings survive reload and draft adjudication leaves the saved ledger unchanged', () => {
+  withSandbox((stateDir) => {
+    const key = { stateDir, taskId: TASK_ID };
+    const first = recordFinding({
+      ...key,
+      finding: completeEvidence({ findingId: 'finding-17' }),
+    });
+    assert.equal(first.ok, true);
+    const saved = getFindingsState(key).state;
+    assert.deepEqual(Object.keys(saved.findings), ['finding-17']);
+    const draft = structuredClone(saved);
+    const second = applyRecordFinding(draft, completeEvidence({
+      findingId: 'finding-19', title: 'Rejects another legitimate input', caseId: 'case-login-2',
+    }), '2026-12-19T00:00:00.000Z');
+    assert.equal(second.ok, true);
+    assert.deepEqual(Object.keys(draft.findings), ['finding-17', 'finding-19']);
+    assert.deepEqual(Object.keys(getFindingsState(key).state.findings), ['finding-17']);
   });
 });

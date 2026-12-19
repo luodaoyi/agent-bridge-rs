@@ -20,7 +20,7 @@ jobs:
       - run: cargo fmt --check
 
   validate:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@1044a6dea927916f2c38ba5aeffbc0a847b1221a # v7
         with:
@@ -29,6 +29,27 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: "26"
+      - name: Install sandbox for snapshot validation E2E
+        run: |
+          set -euo pipefail
+          # Jammy's package lacks the nested-namespace guard required by the verifier.
+          readonly source_commit=362936aea0d5c6e70f7af75d2d44b5a914cb4ba2 # Bubblewrap v0.13.1
+          readonly source_sha=b14d917140deeee7c0696feb49a93699f1a4c745125d28e9dc8d8775ac7a5a45
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y --no-install-recommends meson ninja-build libcap-dev libselinux1-dev
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://codeload.github.com/containers/bubblewrap/tar.gz/$source_commit" -o "$work/source.tar.gz"
+          printf '%s  %s\n' "$source_sha" "$work/source.tar.gz" | sha256sum -c -
+          mkdir "$work/src"
+          tar -xzf "$work/source.tar.gz" -C "$work/src" --strip-components=1
+          meson setup "$work/build" "$work/src" --buildtype=release
+          meson compile -C "$work/build"
+          sudo install -m 0755 "$work/build/bwrap" /usr/bin/bwrap
+      - name: Check actual snapshot isolation before the E2E suite
+        run: |
+          node --input-type=module -e 'import {probeSafeExecution} from "./scripts/audit-controller/validation.mjs"; const r = probeSafeExecution(); console.log(JSON.stringify(r)); if (!r.ok) process.exit(1);'
       - name: Run governance checks and tests
         shell: bash
         run: |
@@ -167,6 +188,18 @@ jobs:
         env:
           AGENT_BRIDGE_TEST_BINARY: ${{ matrix.binary }}
         run: node test/launcher.test.js
+
+      - name: Verify actual Pi report and owned-session cleanup with a local provider
+        if: matrix.platform == 'linux-x86_64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="$(mktemp -d)"
+          trap 'rm -rf "$fixture"' EXIT
+          npm install --prefix "$fixture/client" --cache "$fixture/npm-cache" --no-audit --no-fund \
+            @earendil-works/pi-coding-agent@1.10.0
+          node scripts/audit-controller-local-pi-smoke.mjs --bridge \
+            "${{ matrix.binary }}" "$fixture/client/node_modules/.bin/pi" "$fixture/evidence"
 
   ci-gate:
     if: ${{ always() }}

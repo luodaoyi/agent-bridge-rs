@@ -125,14 +125,6 @@ export function pendingItems(h) {
     .map(item => ({ reportId: r.requestId, ...item })));
 }
 
-export function reviewNeeded({ state }) {
-  if (state.audits.designReview.used) return false;
-  const recent = Object.values(state.batches).filter(b => b.status === 'validated').slice(-2);
-  return state.audits.designReview.required || state.audits.usedNormal >= state.limits.maxNormalAudits ||
-    (recent.length === 2 && recent.every(b => b.validation.outcomes.some(o => o.regression) ||
-      b.validation.outcomes.every(o => !o.gain)));
-}
-
 export function checkSource(diff) {
   // Baseline export checks changed deliverables. Include authorized read dependencies too.
   const { repo, baseline, scope } = diff.task;
@@ -187,10 +179,9 @@ export function actions(ctx) {
   if (canExempt(diff) && validationPassed(ctx) && !h.reports.some(r => r.role === 'auditor')) list.push('exempt');
   if (!remaining.totalAudits) return list;
   if (remaining.designReviews && remaining.totalAudits >= 2) list.push('review');
-  const needsReview = reviewNeeded(ledger);
-  if (needsReview && !remaining.normalAudits) return list;
+  if (ledger.designReviewRequired || (!state.audits.designReview.used && !remaining.normalAudits)) return list;
   list.push('audit');
-  if (needsReview || !task.scope.writePaths.length || blockersPending(ctx)) return list;
+  if (!task.scope.writePaths.length || blockersPending(ctx)) return list;
   if (h.phase === 'baseline' && !roots.length && !h.reports.length) list.push('implement');
   if (confirmed.length && h.reports.some(r => r.valid && r.role === 'auditor' && r.snapshotId === h.snapshotId) &&
     confirmed.some(r => {

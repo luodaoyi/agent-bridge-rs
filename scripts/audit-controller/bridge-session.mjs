@@ -1,19 +1,16 @@
 import {
   existsSync,
   lstatSync,
-  mkdirSync,
   readFileSync,
-  realpathSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, resolve } from 'node:path';
 import {
   BridgeProtocolError,
   collectTurnReport,
   parseStructuredReport,
   validateReadyAck,
 } from './bridge-protocol.mjs';
-import { failure, isBeneath, sanitizeError, TransportError } from './bridge-support.mjs';
+import { failure, sanitizeError, TransportError } from './bridge-support.mjs';
 
 function assertRecord(state, requestId) {
   const rec = state.requests[requestId];
@@ -51,16 +48,7 @@ export function createSessionOps({ call, limits, now, sleep, readState, updateSt
     return count === null ? recoveryFailure(record, error) : null;
   }
 
-  async function ensurePolicyFile(record) {
-    const policyDir = resolve(dirname(record.policyPath));
-    if (isBeneath(record.cwd, policyDir) || policyDir === record.cwd) {
-      throw new BridgeProtocolError('policy_inside_replica', 'policy directory must be outside replica');
-    }
-    mkdirSync(policyDir, { recursive: true, mode: 0o700 });
-    const canonicalPolicyDir = realpathSync(policyDir);
-    if (isBeneath(record.cwd, canonicalPolicyDir) || canonicalPolicyDir === record.cwd) {
-      throw new BridgeProtocolError('policy_inside_replica', 'policy directory resolves inside replica');
-    }
+  function ensurePolicyFile(record) {
     const expected = JSON.stringify(record.policySpec);
     if (existsSync(record.policyPath)) {
       const stat = lstatSync(record.policyPath);
@@ -93,6 +81,7 @@ export function createSessionOps({ call, limits, now, sleep, readState, updateSt
       if (rec.sessionId && rec.sessionId !== sessionId) {
         return { conflict: true };
       }
+      if (rec.phase !== 'creating') return { rec: structuredClone(rec) };
       rec.sessionId = sessionId;
       rec.owned = true;
       rec.phase = 'awaiting_ready';
@@ -103,32 +92,6 @@ export function createSessionOps({ call, limits, now, sleep, readState, updateSt
       throw new BridgeProtocolError('session_conflict', 'logical request is bound to another session');
     }
     return bound.rec;
-  }
-
-  async function findOwnedSession(record) {
-    const env = await call(['list']);
-    if (!env.ok) {
-      throw new Error(env.error?.message || 'list failed');
-    }
-    const value = env.result.type === 'sessions' ? env.result.value : null;
-    if (!value || !Array.isArray(value.sessions)) {
-      throw new Error('list response is missing sessions');
-    }
-    const matches = value.sessions.filter((session) => session && session.owner === record.owner);
-    if (matches.length > 1) {
-      throw new BridgeProtocolError('ambiguous_owned_session', 'multiple sessions match request owner');
-    }
-    if (matches.length === 0) return null;
-    const session = matches[0];
-    if (
-      typeof session.session !== 'string' ||
-      session.worker !== 'pi' ||
-      session.model !== record.model ||
-      session.cwd !== record.cwd
-    ) {
-      throw new BridgeProtocolError('session_binding_mismatch', 'owned session does not match request');
-    }
-    return session.session;
   }
 
   async function waitForReady(record) {
@@ -149,6 +112,7 @@ export function createSessionOps({ call, limits, now, sleep, readState, updateSt
         const ack = validateReadyAck(ackJson, { role: record.role, root: record.cwd });
         const result = await updateState((state) => {
           const rec = assertRecord(state, record.requestId);
+          if (rec.phase !== 'awaiting_ready') return { rec: structuredClone(rec) };
           const duplicate = Object.values(state.requests).some(
             (other) =>
               other.requestId !== record.requestId &&
@@ -178,6 +142,9 @@ export function createSessionOps({ call, limits, now, sleep, readState, updateSt
   }
 
   async function closeOwnedSessionRecord(record) {
+    if (!record.sessionId && record.createAttempts > 0 && !record.closed) {
+      return { closed: false, reason: 'create_outcome_unknown' };
+    }
     if (!record.sessionId || record.closed) {
       return { closed: false, alreadyClosed: Boolean(record.closed) };
     }
@@ -202,7 +169,9 @@ export function createSessionOps({ call, limits, now, sleep, readState, updateSt
     }
     if (!closeEnv.ok) return { closed: false, reason: closeEnv.error?.code || 'close_failed' };
     const accepted = closeEnv.result.type === 'accepted' ? closeEnv.result.value?.accepted : undefined;
-    if (accepted === false) return { closed: false, reason: 'close_rejected' };
+    if (accepted !== true) {
+      return { closed: false, reason: accepted === false ? 'close_rejected' : 'invalid_close_response' };
+    }
     await updateState((persistState) => {
       const rec = persistState.requests[record.requestId];
       if (rec) {
@@ -294,7 +263,11 @@ export function createSessionOps({ call, limits, now, sleep, readState, updateSt
             revision > currentRec.waitBudget.lastProgressRevision)
         ) {
           currentRec.waitBudget.lastProgressRevision = revision;
-          currentRec.waitBudget.lastProgressAtMs = current;
+          // The response samples the Runtime after a potentially long poll.
+          // Without an age, a new revision is only known to exist at receipt.
+          const age = wait.since_last_progress_ms;
+          currentRec.waitBudget.lastProgressAtMs = now() -
+            (Number.isSafeInteger(age) && age >= 0 ? age : 0);
         }
         currentRec.updatedAt = now();
         return structuredClone(currentRec);
@@ -460,7 +433,6 @@ export function createSessionOps({ call, limits, now, sleep, readState, updateSt
     consumeRecovery,
     recover,
     bindSession,
-    findOwnedSession,
     waitForReady,
     closeOwnedSessionRecord,
     runWait,

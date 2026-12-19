@@ -1,6 +1,5 @@
 import {
   clone,
-  loadRecordState,
   nowIso,
   resultError,
   saveRecordState,
@@ -11,11 +10,11 @@ import {
   TERMINAL_REQUEST_STATUSES,
   alternateEvidenceFor,
   classifyGain,
-  createBudgetState,
   ensureRoot,
   getBudgetFile,
   hasContent,
   isBudgetState,
+  readBudget,
   resolveRootId,
   validateAlternateEvidence,
 } from './budget-state.mjs';
@@ -35,30 +34,16 @@ export async function dispatchRepair({
   if (rawRootIds.length === 0) return resultError('ROOT_IDS_REQUIRED');
   const reservation = withTaskLock(stateDir, taskId, () => {
     const filePath = getBudgetFile(stateDir, taskId);
-    const read = loadRecordState(filePath, {
-      validator: isBudgetState,
-      create: () => createBudgetState(taskId),
-    });
+    const read = readBudget(stateDir, taskId);
     if (!read.ok) return read;
     const state = read.state;
     const at = nowIso(now);
     const existing = state.batches[batchId];
     if (existing) {
-      if (existing.dispatchedAt) {
-        return { ok: true, reused: true, shouldDispatch: false, batch: clone(existing) };
-      }
-      existing.dispatchedAt = at;
-      existing.updatedAt = at;
-      state.updatedAt = at;
-      saveRecordState(filePath, state, isBudgetState);
-      return { ok: true, reused: true, shouldDispatch: true, batch: clone(existing) };
+      return { ok: true, reused: true, shouldDispatch: false, batch: clone(existing) };
     }
     const rootIdsResolved = uniqStrings(rawRootIds.map((id) => resolveRootId(state, id)));
-    const pending = Object.values(state.batches).filter(
-      (b) =>
-        b.status === 'pending_validation' &&
-        b.rootIds.some((id) => rootIdsResolved.includes(resolveRootId(state, id)))
-    );
+    const pending = Object.values(state.batches).filter((batch) => batch.status === 'pending_validation');
     if (pending.length > 0) {
       return resultError('PENDING_VALIDATION', {
         blockingBatches: pending.map((b) => b.batchId),
@@ -70,7 +55,10 @@ export async function dispatchRepair({
         maxTotalAudits: state.limits.maxTotalAudits,
       });
     }
-    const alternateByRoot = {};
+    const review = state.audits.designReview;
+    const reviewResult = state.audits.requests[review.requestId];
+    const reviewCompleted = reviewResult?.status === 'completed' && reviewResult.result?.valid === true;
+    const alternateByRoot = Object.create(null);
     for (const rootId of rootIdsResolved) {
       const account = ensureRoot(state, rootId, at);
       const needsAlternate = account.localAttempts >= state.limits.maxFixAttemptsPerRootCause;
@@ -78,8 +66,8 @@ export async function dispatchRepair({
         return resultError('ROOT_LOCKED', { rootId, reason: account.lockReason });
       }
       if (needsAlternate) {
-        if (!state.audits.designReview.used) {
-          return state.audits.designReview.required
+        if (!reviewCompleted) {
+          return review.required
             ? resultError('DESIGN_REVIEW_REQUIRED', { rootId })
             : resultError('FIX_ATTEMPT_LIMIT', { rootId, localAttempts: account.localAttempts });
         }
@@ -95,7 +83,7 @@ export async function dispatchRepair({
           });
         }
         alternateByRoot[rootId] = evidence;
-      } else if (state.audits.designReview.required && !state.audits.designReview.used) {
+      } else if (review.required && !reviewCompleted) {
         return resultError('DESIGN_REVIEW_REQUIRED', { rootId });
       }
     }
@@ -140,10 +128,7 @@ export async function dispatchRepair({
   const markInterrupted = (reason) =>
     withTaskLock(stateDir, taskId, () => {
       const filePath = getBudgetFile(stateDir, taskId);
-      const read = loadRecordState(filePath, {
-        validator: isBudgetState,
-        create: () => createBudgetState(taskId),
-      });
+      const read = readBudget(stateDir, taskId);
       if (!read.ok) return read;
       const state = read.state;
       const batch = state.batches[batchId];
@@ -200,10 +185,7 @@ export function completeRepairValidation({
 }) {
   return withTaskLock(stateDir, taskId, () => {
     const filePath = getBudgetFile(stateDir, taskId);
-    const read = loadRecordState(filePath, {
-      validator: isBudgetState,
-      create: () => createBudgetState(taskId),
-    });
+    const read = readBudget(stateDir, taskId);
     if (!read.ok) return read;
     const state = read.state;
     const batch = state.batches[batchId];
@@ -233,14 +215,17 @@ export function completeRepairValidation({
       const classified = classifyGain(outcome.gain);
       const regression = outcome.regression === true;
       const effectiveGain = classified.gain && !regression;
-      if (effectiveGain) {
-        account.consecutiveNoGain = 0;
+      // Record verified improvements even when a regression prevents net gain.
+      if (classified.gain) {
         account.gains.push({
           batchId,
           type: classified.type,
           evidence: classified.evidence,
           at,
         });
+      }
+      if (effectiveGain) {
+        account.consecutiveNoGain = 0;
       } else {
         account.consecutiveNoGain += 1;
         account.noGainHistory.push({
@@ -260,31 +245,31 @@ export function completeRepairValidation({
       const isAlternate = (batch.alternateRoots || []).includes(rootId);
       if (
         isAlternate &&
-        (regression || !effectiveGain || outcome.resolved === false)
+        (regression || !effectiveGain || outcome.resolved !== true)
       ) {
         account.locked = true;
         account.lockReason = `alternate_design_failed:${batchId}`;
         account.alternate.failed = true;
-      }
-      if (
-        account.consecutiveNoGain >= state.limits.maxNoGainBatches &&
-        !state.audits.designReview.used
-      ) {
-        const dr = state.audits.designReview;
-        dr.required = true;
-        dr.triggerRootId = rootId;
-        dr.triggerReason = 'consecutive_no_gain_batches';
-        dr.triggeredAt = at;
       }
       account.updatedAt = at;
       normalizedOutcomes.push({
         rootId,
         gain: effectiveGain,
         gainType: classified.type,
-        gainReason: classified.reason,
+        gainReason: regression ? 'confirmed_regression' : classified.reason,
         regression,
         resolved: outcome.resolved === true,
       });
+    }
+    const netGain = normalizedOutcomes.some(({ gain }) => gain) &&
+      !normalizedOutcomes.some(({ regression }) => regression);
+    state.consecutiveNoGainBatches = netGain ? 0 : (state.consecutiveNoGainBatches ?? 0) + 1;
+    const review = state.audits.designReview;
+    if (state.consecutiveNoGainBatches >= state.limits.maxNoGainBatches &&
+        !review.used && !review.required) {
+      review.required = true;
+      review.triggerReason = 'consecutive_no_gain_batches';
+      review.triggeredAt = at;
     }
     batch.status = 'validated';
     batch.validatedAt = at;
@@ -316,10 +301,7 @@ export function mergeRootAccounts({
 }) {
   return withTaskLock(stateDir, taskId, () => {
     const filePath = getBudgetFile(stateDir, taskId);
-    const read = loadRecordState(filePath, {
-      validator: isBudgetState,
-      create: () => createBudgetState(taskId),
-    });
+    const read = readBudget(stateDir, taskId);
     if (!read.ok) return read;
     const state = read.state;
     const at = nowIso(now);

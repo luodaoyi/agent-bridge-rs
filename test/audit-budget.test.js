@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
@@ -219,7 +219,7 @@ test('concurrent processes reserve at most three normal audits atomically with f
   });
 });
 
-test('atomic reservation precedes external dispatch and retries/restart invoke the callback exactly once', async () => {
+test('first-pass audit dispatches and adopts once across retries and restart without repairs', async () => {
   await withSandbox(async (stateDir) => {
     let calls = 0;
     let reservationVisibleInCallback = false;
@@ -238,7 +238,7 @@ test('atomic reservation precedes external dispatch and retries/restart invoke t
           raw.audits.requests[request.requestId] &&
             raw.audits.requests[request.requestId].dispatchedAt
         );
-        return { accepted: true };
+        return { valid: true, reportRef: 'fixture-audit-report' };
       },
     });
     assert.equal(first.ok, true);
@@ -281,9 +281,23 @@ console.log(JSON.stringify(result));`;
     assert.equal(restarted.ok, true);
     assert.equal(restarted.dispatched, false);
     assert.equal(existsSync(marker), false);
+    const completed = completeAudit({
+      stateDir, taskId: TASK_ID, requestId: 'req-once', ...first.dispatchResult,
+    });
+    assert.equal(completed.adopted, true);
+    assert.equal(completed.request.result.valid, true);
+    assert.equal(completed.request.result.reportRef, 'fixture-audit-report');
     const status = getBudgetStatus({ stateDir, taskId: TASK_ID });
     assert.equal(status.state.audits.usedTotal, 1);
     assert.equal(status.state.audits.order.length, 1);
+    assert.equal(status.remaining.totalAudits, 4);
+    assert.equal(status.remaining.normalAudits, 2);
+    assert.deepEqual(Object.keys(status.state.batches), []);
+    const verificationGaps = status.state.audits.requests['req-once'].result.valid
+      ? [] : ['no valid audit report'];
+    assert.equal(deriveTerminalStatus({
+      openUnresolved: status.unresolved, verificationGaps,
+    }).status, 'PASSED');
   });
 });
 
@@ -525,6 +539,7 @@ test('two failed local batches block third repair dispatch and interrupted batch
       }).ok,
       true
     );
+    assert.equal(completeAudit({ stateDir, taskId: TASK_ID, requestId: 'req-review-before-root-2', valid: true }).adopted, true);
     const interrupted = await dispatchRepair({
       stateDir,
       taskId: TASK_ID,
@@ -542,17 +557,36 @@ test('two failed local batches block third repair dispatch and interrupted batch
     const blockedNext = await dispatchRepair({
       stateDir,
       taskId: TASK_ID,
-      batchId: 'batch-next-root-2',
-      rootIds: ['root-2'],
+      batchId: 'batch-next-root-3',
+      rootIds: ['root-3'],
       dispatch: callback,
     });
     assert.equal(blockedNext.ok, false);
     assert.equal(blockedNext.errorCode, 'PENDING_VALIDATION');
+    assert.deepEqual(blockedNext.blockingBatches, ['batch-interrupted']);
     assert.equal(dispatchCalls, 2);
     assert.equal(
       getBudgetStatus({ stateDir, taskId: TASK_ID }).state.roots['root-2'].localAttempts,
       0
     );
+    const resumed = await dispatchRepair({
+      stateDir, taskId: TASK_ID, batchId: 'batch-interrupted',
+      rootIds: ['root-2'], dispatch: callback,
+    });
+    assert.equal(resumed.reused, true);
+    assert.equal(resumed.dispatched, false);
+    assert.equal(dispatchCalls, 2);
+    const settled = completeRepairValidation({
+      stateDir, taskId: TASK_ID, batchId: 'batch-interrupted',
+      outcomes: [{ rootId: 'root-2', gain: gainEvidence(), resolved: true }],
+    });
+    assert.equal(settled.ok, true);
+    const newRepair = await dispatchRepair({
+      stateDir, taskId: TASK_ID, batchId: 'batch-next-root-3',
+      rootIds: ['root-3'], dispatch: callback,
+    });
+    assert.equal(newRepair.dispatched, true);
+    assert.equal(dispatchCalls, 3);
   });
 });
 
@@ -620,6 +654,7 @@ test('gain resets consecutive no-gain count, early design review allows one alte
     assert.equal(reviewState.audits.usedNormal, 0);
     assert.equal(reviewState.audits.usedTotal, 1);
 
+    assert.equal(completeAudit({ stateDir, taskId: TASK_ID, requestId: 'req-early-review', valid: true }).adopted, true);
     const missingEvidence = await dispatchRepair({
       stateDir,
       taskId: TASK_ID,
@@ -655,14 +690,24 @@ test('gain resets consecutive no-gain count, early design review allows one alte
           gain: gainEvidence('fixed_confirmed_error'),
           regression: true,
           regressionReason: 'Valid input now rejected',
+          regressionEvidence: ['valid input no longer accepted in validation replay'],
           resolved: false,
         },
       ],
     });
     assert.equal(altValidated.ok, true);
-    root = getBudgetStatus({ stateDir, taskId: TASK_ID }).state.roots['root-1'];
+    const settled = getBudgetStatus({ stateDir, taskId: TASK_ID }).state;
+    root = settled.roots['root-1'];
     assert.equal(root.consecutiveNoGain, 1);
+    assert.equal(settled.consecutiveNoGainBatches, 1);
+    const outcome = settled.batches['batch-alt'].validation.outcomes[0];
+    assert.equal(outcome.gain, false);
+    assert.equal(outcome.gainReason, 'confirmed_regression');
+    const observedGain = root.gains.find((gain) => gain.batchId === 'batch-alt');
+    assert.equal(observedGain?.type, 'fixed_confirmed_error');
+    assert.deepEqual(observedGain.evidence, gainEvidence('fixed_confirmed_error').evidence);
     assert.equal(root.regressions.length, 1);
+    assert.deepEqual(root.regressions[0].evidence, ['valid input no longer accepted in validation replay']);
     assert.equal(root.locked, true);
     assert.equal(root.alternate.failed, true);
 
@@ -860,5 +905,105 @@ test('root merge deduplicates shared batch gain, no-gain, and regression histori
       merged.target.regressions.map((entry) => entry.batchId),
       ['shared-regression']
     );
+  });
+});
+
+test('net gain is counted per validated batch across roots and ignores duplicate settlement', async () => {
+  await withSandbox(async (stateDir) => {
+    const key = { stateDir, taskId: TASK_ID };
+    async function settle(batchId, outcomes) {
+      const batch = await dispatchRepair({
+        ...key, batchId, rootIds: outcomes.map(({ rootId }) => rootId),
+        dispatch: async () => ({}),
+      });
+      assert.equal(batch.ok, true);
+      assert.equal(completeRepairValidation({ ...key, batchId, outcomes }).adopted, true);
+      assert.equal(completeRepairValidation({ ...key, batchId, outcomes }).reused, true);
+      return getBudgetStatus(key).designReviewRequired;
+    }
+    assert.equal(await settle('no-gain', [{ rootId: 'root-1' }]), false);
+    assert.equal(await settle('gain', [
+      { rootId: 'root-1' }, { rootId: 'root-2', gain: gainEvidence() },
+    ]), false);
+    assert.equal(await settle('mixed-regression', [
+      { rootId: 'root-3', gain: gainEvidence() }, { rootId: 'root-4', regression: true },
+    ]), false);
+    assert.equal(await settle('no-gain-again', [{ rootId: 'root-5' }]), true);
+  });
+});
+
+test('reserving or invalidating a required review does not authorize repairs or another review', async () => {
+  await withSandbox(async (stateDir) => {
+    const key = { stateDir, taskId: TASK_ID };
+    assert.equal(reserveAudit({ ...key, requestId: 'normal-reserved', kind: 'normal' }).ok, true);
+    assert.equal(triggerDesignReview({ ...key, reason: 'rethink design', early: true }).ok, true);
+    assert.equal(reserveAudit({ ...key, requestId: 'review', kind: 'design_review' }).ok, true);
+    for (const suffix of ['reserved', 'invalid']) {
+      const repair = await dispatchRepair({
+        ...key, batchId: suffix, rootIds: ['root-1'],
+        dispatch: async () => assert.fail('premature repair dispatch'),
+      });
+      assert.equal(repair.errorCode, 'DESIGN_REVIEW_REQUIRED');
+      assert.equal(reserveAudit({ ...key, requestId: suffix, kind: 'normal' }).errorCode,
+        'DESIGN_REVIEW_REQUIRED');
+      assert.equal((await dispatchAudit({
+        ...key, requestId: 'normal-reserved', kind: 'normal',
+        dispatch: async () => assert.fail('premature audit dispatch'),
+      })).errorCode, 'DESIGN_REVIEW_REQUIRED');
+      if (suffix === 'reserved') {
+        assert.equal(completeAudit({ ...key, requestId: 'review', valid: false }).adopted, true);
+      }
+    }
+    assert.equal(reserveAudit({ ...key, requestId: 'repeat', kind: 'design_review' }).errorCode,
+      'DESIGN_REVIEW_ALREADY_USED');
+  });
+});
+
+test('budget gates reject incomplete persisted limits without dispatch or mutation', async () => {
+  await withSandbox(async (stateDir) => {
+    const key = { stateDir, taskId: TASK_ID };
+    const file = join(stateDir, 'tasks', TASK_ID, 'budget.json');
+    assert.equal(initBudget({ ...key, limits: { maxTotalAudits: 1.5 } }).errorCode, 'INVALID_BUDGET_LIMITS');
+    assert.equal(existsSync(file), false);
+    assert.equal(initBudget(key).ok, true);
+    const complete = readFileSync(file, 'utf8');
+    for (const name of Object.keys(JSON.parse(complete).limits)) {
+      const state = JSON.parse(complete);
+      delete state.limits[name];
+      const partial = JSON.stringify(state);
+      writeFileSync(file, partial);
+      const stopped = await dispatchAudit({
+        ...key, requestId: 'final-check', kind: 'final',
+        dispatch: async () => assert.fail('incomplete budget must not dispatch'),
+      });
+      assert.equal(stopped.errorCode, 'CORRUPTED_STATE');
+      assert.equal(readFileSync(file, 'utf8'), partial);
+    }
+    writeFileSync(file, complete);
+    const reserved = reserveAudit({ ...key, requestId: 'final-check', kind: 'final' });
+    assert.equal(reserved.reserved, true);
+    assert.equal(getBudgetStatus(key).remaining.totalAudits, 4);
+  });
+});
+
+test('a claimed alternate with observed gain but no confirmed resolution still locks the root', async () => {
+  await withSandbox(async (stateDir) => {
+    const key = { stateDir, taskId: TASK_ID };
+    const rootId = 'root-example';
+    assert.equal(initBudget({ ...key, limits: { maxFixAttemptsPerRootCause: 1 } }).ok, true);
+    assert.equal((await dispatchRepair({ ...key, batchId: 'initial', rootIds: [rootId] })).ok, true);
+    assert.equal(completeRepairValidation({ ...key, batchId: 'initial', outcomes: [{ rootId }] }).ok, true);
+    assert.equal(reserveAudit({ ...key, requestId: 'review', kind: 'design_review' }).ok, true);
+    assert.equal(completeAudit({ ...key, requestId: 'review', valid: true }).adopted, true);
+    assert.equal((await dispatchRepair({
+      ...key, batchId: 'alternate', rootIds: [rootId],
+      alternateEvidence: { oldAssumption: 'old behavior', deletedLogic: 'remove duplicate step', validation: 'compare expected output' },
+    })).ok, true);
+    assert.equal(completeRepairValidation({
+      ...key, batchId: 'alternate', outcomes: [{ rootId, gain: gainEvidence() }],
+    }).ok, true);
+    const account = getBudgetStatus(key).state.roots[rootId];
+    assert.equal(account.locked, true);
+    assert.equal(account.alternate.failed, true);
   });
 });

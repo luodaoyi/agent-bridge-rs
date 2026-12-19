@@ -1,6 +1,5 @@
 import {
   clone,
-  loadRecordState,
   nowIso,
   resultError,
   saveRecordState,
@@ -9,7 +8,6 @@ import {
 import {
   REQUEST_KINDS,
   TERMINAL_REQUEST_STATUSES,
-  createBudgetState,
   getBudgetFile,
   hasContent,
   isBudgetState,
@@ -22,10 +20,7 @@ import {
 export function initBudget({ stateDir, taskId, limits = {}, now = null }) {
   return withTaskLock(stateDir, taskId, () => {
     const filePath = getBudgetFile(stateDir, taskId);
-    const read = loadRecordState(filePath, {
-      validator: isBudgetState,
-      create: () => createBudgetState(taskId, limits),
-    });
+    const read = readBudget(stateDir, taskId, limits);
     if (!read.ok) return read;
     const state = read.state;
     if (!read.created) return { ok: true, reused: true, state: clone(state) };
@@ -50,8 +45,7 @@ export function getBudgetStatus({ stateDir, taskId }) {
         state.limits.maxDesignReviews - state.audits.usedDesignReviews
       ),
     },
-    designReviewRequired:
-      state.audits.designReview.required && !state.audits.designReview.used,
+    designReviewRequired: state.audits.designReview.required,
     unresolved: clone(state.unresolved),
   };
 }
@@ -69,10 +63,7 @@ export function reserveAudit({
   if (!REQUEST_KINDS.has(kind)) return resultError('INVALID_AUDIT_KIND');
   return withTaskLock(stateDir, taskId, () => {
     const filePath = getBudgetFile(stateDir, taskId);
-    const read = loadRecordState(filePath, {
-      validator: isBudgetState,
-      create: () => createBudgetState(taskId),
-    });
+    const read = readBudget(stateDir, taskId);
     if (!read.ok) return read;
     const state = read.state;
     const existing = state.audits.requests[requestId];
@@ -101,11 +92,11 @@ export function reserveAudit({
     if (kind === 'design_review') {
       state.audits.usedDesignReviews += 1;
       state.audits.designReview.used = true;
-      state.audits.designReview.required = false;
+      state.audits.designReview.required = true;
       state.audits.designReview.early = early === true || state.audits.designReview.early === true;
       state.audits.designReview.requestId = requestId;
-      state.audits.designReview.triggerReason = String(reason || '');
-      state.audits.designReview.triggeredAt = at;
+      state.audits.designReview.triggerReason ??= String(reason || '');
+      state.audits.designReview.triggeredAt ??= at;
     }
     state.updatedAt = at;
     saveRecordState(filePath, state, isBudgetState);
@@ -116,10 +107,7 @@ export function reserveAudit({
 export function claimAuditDispatch({ stateDir, taskId, requestId, now = null }) {
   return withTaskLock(stateDir, taskId, () => {
     const filePath = getBudgetFile(stateDir, taskId);
-    const read = loadRecordState(filePath, {
-      validator: isBudgetState,
-      create: () => createBudgetState(taskId),
-    });
+    const read = readBudget(stateDir, taskId);
     if (!read.ok) return read;
     const state = read.state;
     const request = state.audits.requests[requestId];
@@ -129,6 +117,9 @@ export function claimAuditDispatch({ stateDir, taskId, requestId, now = null }) 
     }
     if (request.dispatchedAt) {
       return { ok: true, shouldDispatch: false, request: clone(request) };
+    }
+    if (request.kind === 'normal' && state.audits.designReview.required) {
+      return resultError('DESIGN_REVIEW_REQUIRED');
     }
     const at = nowIso(now);
     request.dispatchedAt = at;
@@ -188,10 +179,7 @@ export function recordAuditCommunicationFailure({
 }) {
   return withTaskLock(stateDir, taskId, () => {
     const filePath = getBudgetFile(stateDir, taskId);
-    const read = loadRecordState(filePath, {
-      validator: isBudgetState,
-      create: () => createBudgetState(taskId),
-    });
+    const read = readBudget(stateDir, taskId);
     if (!read.ok) return read;
     const state = read.state;
     const request = state.audits.requests[requestId];
@@ -242,10 +230,7 @@ export function completeAudit({
 }) {
   return withTaskLock(stateDir, taskId, () => {
     const filePath = getBudgetFile(stateDir, taskId);
-    const read = loadRecordState(filePath, {
-      validator: isBudgetState,
-      create: () => createBudgetState(taskId),
-    });
+    const read = readBudget(stateDir, taskId);
     if (!read.ok) return read;
     const state = read.state;
     const request = state.audits.requests[requestId];
@@ -266,6 +251,9 @@ export function completeAudit({
       reportRef: reportRef || null,
       outcome: outcome ? clone(outcome) : null,
     };
+    if (requestId === state.audits.designReview.requestId && request.result.valid) {
+      state.audits.designReview.required = false;
+    }
     normalizeUnresolved(state, unresolved, requestId, at);
     state.updatedAt = at;
     saveRecordState(filePath, state, isBudgetState);
@@ -276,10 +264,7 @@ export function completeAudit({
 export function recordUnresolved({ stateDir, taskId, items, sourceRequestId = null, now = null }) {
   return withTaskLock(stateDir, taskId, () => {
     const filePath = getBudgetFile(stateDir, taskId);
-    const read = loadRecordState(filePath, {
-      validator: isBudgetState,
-      create: () => createBudgetState(taskId),
-    });
+    const read = readBudget(stateDir, taskId);
     if (!read.ok) return read;
     const state = read.state;
     const at = nowIso(now);
@@ -301,10 +286,7 @@ export function triggerDesignReview({
   if (!hasContent(reason)) return resultError('REASON_REQUIRED');
   return withTaskLock(stateDir, taskId, () => {
     const filePath = getBudgetFile(stateDir, taskId);
-    const read = loadRecordState(filePath, {
-      validator: isBudgetState,
-      create: () => createBudgetState(taskId),
-    });
+    const read = readBudget(stateDir, taskId);
     if (!read.ok) return read;
     const state = read.state;
     if (state.audits.designReview.used) {

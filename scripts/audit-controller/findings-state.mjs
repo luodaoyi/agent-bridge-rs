@@ -1,4 +1,4 @@
-import { assertValidTaskId, clone, getRecordPath, resultError, uniqStrings } from './record-store.mjs';
+import { assertValidTaskId, clone, getRecordPath, loadRecordState, resultError, uniqStrings } from './record-store.mjs';
 
 export const FINDING_STATUSES = Object.freeze([
   'confirmed',
@@ -11,6 +11,17 @@ export const FINDING_STATUSES = Object.freeze([
 
 const BLOCKING_TERMINAL = new Set(['resolved', 'rejected', 'out_of_scope']);
 
+const FINDINGS_MAPS = ['roots', 'findings', 'cases', 'batches'];
+
+export function normalizeFindingsMaps(state) {
+  for (const key of FINDINGS_MAPS) {
+    if (Object.getPrototypeOf(state[key]) !== null) {
+      state[key] = Object.assign(Object.create(null), state[key]);
+    }
+  }
+  return state;
+}
+
 export function isFindingsState(obj) {
   return Boolean(
     obj &&
@@ -18,14 +29,7 @@ export function isFindingsState(obj) {
       typeof obj.taskId === 'string' &&
       Number.isInteger(obj.nextRootNumber) &&
       Number.isInteger(obj.nextFindingNumber) &&
-      obj.roots &&
-      typeof obj.roots === 'object' &&
-      obj.findings &&
-      typeof obj.findings === 'object' &&
-      obj.cases &&
-      typeof obj.cases === 'object' &&
-      obj.batches &&
-      typeof obj.batches === 'object' &&
+      FINDINGS_MAPS.every((key) => obj[key] && typeof obj[key] === 'object' && !Array.isArray(obj[key])) &&
       typeof obj.updatedAt === 'string'
   );
 }
@@ -37,16 +41,25 @@ export function createFindingsState(taskId) {
     taskId,
     nextRootNumber: 1,
     nextFindingNumber: 1,
-    roots: {},
-    findings: {},
-    cases: {},
-    batches: {},
+    roots: Object.create(null),
+    findings: Object.create(null),
+    cases: Object.create(null),
+    batches: Object.create(null),
     updatedAt: new Date(0).toISOString(),
   };
 }
 
 export function getFindingsFile(stateDir, taskId) {
   return getRecordPath(stateDir, taskId, 'findings.json');
+}
+
+export function loadFindingsRecord(filePath, taskId) {
+  const result = loadRecordState(filePath, {
+    validator: isFindingsState,
+    create: () => createFindingsState(taskId),
+  });
+  if (result.ok) normalizeFindingsMaps(result.state);
+  return result;
 }
 
 export function hasText(value) {
@@ -180,13 +193,16 @@ function addFindingToRoot(state, root, finding, fields, status, reason, now) {
     root.titles.push({ title: fields.title, findingId: finding.findingId, at: now });
   }
   if (root.titles.length > 0 && !root.title) root.title = fields.title;
-  root.evidence = {
-    expected: fields.expected,
-    trigger: fields.trigger,
-    actual: fields.actual,
-    impact: fields.impact,
-    evidence: clone(fields.evidence),
-  };
+  const keepsConfirmation = root.status === 'confirmed' && status === 'pending';
+  if (!keepsConfirmation) {
+    root.evidence = {
+      expected: fields.expected,
+      trigger: fields.trigger,
+      actual: fields.actual,
+      impact: fields.impact,
+      evidence: clone(fields.evidence),
+    };
+  }
   if (finding.significant === true) root.significant = true;
   if (finding.severity) root.severity = finding.severity;
 
@@ -194,8 +210,10 @@ function addFindingToRoot(state, root, finding, fields, status, reason, now) {
     const previousStatus = root.status;
     const reopening =
       BLOCKING_TERMINAL.has(previousStatus) && (status === 'confirmed' || status === 'pending');
-    root.status = status;
-    root.statusReason = reason;
+    if (!keepsConfirmation) {
+      root.status = status;
+      root.statusReason = reason;
+    }
     root.statusHistory.push({
       status,
       reason,
@@ -218,6 +236,7 @@ function addFindingToRoot(state, root, finding, fields, status, reason, now) {
 }
 
 export function applyRecordFinding(state, input, now) {
+  normalizeFindingsMaps(state);
   const status = String(input.status || '');
   if (!FINDING_STATUSES.includes(status)) {
     return resultError('INVALID_STATUS', { allowedStatuses: [...FINDING_STATUSES] });

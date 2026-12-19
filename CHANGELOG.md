@@ -3,7 +3,11 @@
 ## Unreleased
 
 - Added the optional `agent-bridge-audit` local controller: frozen task contracts and paired executable validation, scoped Pi roles, complete request-bound reports, stable finding roots and bounded repair/audit budgets, recoverable host actions, truthful terminal reports, and offline installable entry points. Gemini remains the host responsible for evidence adjudication; model selectors come from configuration. Includes explicit live probes; default installation and tests leave user configuration unchanged.
+- Added snapshot-bound audit validation on Linux with isolated target execution, protected acceptance evidence, and fail-closed behavior when Bubblewrap is unavailable.
+
 - Added opt-in Pi role policies through create --pi-policy: scoped file tools, disabled extension/MCP discovery and Shell entry points, and a session-bound initialization check enforced before queued input. Includes an explicit live Pi capability probe. Existing sessions remain unrestricted by default.
+
+- Recover controller-owned restricted Pi creates by their unique session binding without starting a duplicate session, and keep send progress when a late acknowledgement arrives.
 
 ## 0.12.1 - 2026-12-18
 

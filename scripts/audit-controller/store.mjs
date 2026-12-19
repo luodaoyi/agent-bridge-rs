@@ -354,7 +354,9 @@ export function acquireLock(lockPath, { timeoutMs = 15000, staleMs = 60000 } = {
       }
 
       if (Date.now() >= deadline) {
-        throw new Error(`Timed out waiting for task lock: ${lockPath}`);
+        const error = new Error(`Timed out waiting for task lock: ${lockPath}`);
+        error.code = 'lock_timeout';
+        throw error;
       }
       sleepSync(25);
     }

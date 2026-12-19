@@ -18,7 +18,7 @@
 `create` 固定参数为：
 
 ```text
-create --worker pi --cwd <canonical replica> --model <resolved model selector> --owner bridge:<requestId> --pi-policy <unique policy path>
+create --worker pi --cwd <canonical replica> --model <resolved model selector> --owner bridge:<unique policy token> --pi-policy <unique policy path>
 ```
 
 不传 `--prompt`，不传 `--sandbox`。角色模型必须来自传入配置的 `roles.<role>.model`，缺失时返回 `configuration_error` / `missing_role_model`，不静默回退或换模型。模型选择器保留配置原文（含模型内部冒号）；只识别 Pi 已知的末尾思考后缀 `off|minimal|low|medium|high|xhigh|max`。若配置 `roles.<role>.reasoning`：模型无已知后缀时追加 `:<reasoning>`，已有相同后缀时保留原选择器，已有不同后缀时在派发前拒绝为 `reasoning_model_conflict`，未知 reasoning 值拒绝为 `invalid_role_reasoning`。请求状态记录 `configuredModel`、实际传给 `--model` 的解析后 `model` 与生效 `reasoning`，采纳结果也返回实际 `model` / `reasoning`。
@@ -45,9 +45,11 @@ const persistence = {
 
 `config.policyDir` 可覆盖 `persistence.policyDir`。控制器在外部效果前先写入 `prepared`，创建前写入 `creating`，发送前写入 `sending` 与完整请求内容，取回每页后写入集合检查点，取得完整报告后先写 `report_ready`，最后以一次原子状态转移设置 `adopted: true`。
 
+同一请求在任一时刻只允许一个调用方运行控制器。独立的请求锁覆盖 Runtime 调用、恢复和持久化，但不会阻塞其他请求；已有活动调用时，续跑和显式关闭立即返回 `request_busy`，不派发、关闭或扣减恢复预算。进程异常退出后，沿用任务锁机制：经过 60 秒保护期且记录中的 PID 已不存在时，下一次续跑可接管原请求。等待期间仍使用原有停滞与绝对时限。
+
 恢复行为：
 
-- `creating` 且已有创建尝试时，先用 `list（再按 owner=bridge:<requestId> 精确过滤）` 核对并重连同一会话，不重复 `create`。
+- `creating` 在派发前记录 Runtime 实例和派发意图。创建回执丢失后，在当前实例通过 `list` 查找唯一且 owner、工作目录、worker、模型均匹配的会话，再验证该请求的 ready 文件；不会重新派发。实例切换后也不重发；原调用可能恰好由新实例接收，仍只允许按完全匹配的唯一 owner 恢复。会话尚未可见或旧状态缺少实例/唯一 owner 时，返回 `incomplete` / `communication_error` / `create_outcome_unknown`，也不会声称关闭成功。如果进程在写入意图后、实际调用前退出，同样报告不确定而不是冒险再次创建。不同任务即使使用相同请求 ID 也不会共享 owner。
 - `sending` 表示提示可能已发送，恢复直接进入等待/取回，不重发。
 - `report_ready` 已有完整原始报告时，重启后只重新校验并采纳，不再访问 worker；后续重复调用返回既有报告且不重复采纳。报告校验失败按 `invalid_report` / `report_validation` 终止为 `failed` 并关闭自有会话，不会停留在 `report_ready`。
 - 失败请求的幂等重试返回缓存的终态结果，并保留请求标识、会话标识与关闭原因。
@@ -78,8 +80,8 @@ const persistence = {
 
 ## 等待上限、恢复与关闭
 
-- 恢复次数硬上限为 2（`limits.maxRecoveries` 最大只能为 2），覆盖创建、等待、取回中的通信异常/运行时重启；耗尽返回 `incomplete` / `communication_error` / `recovery_exhausted`。
-- 等待同时受绝对时限 `absoluteLimitMs` 与停滞时限 `stallLimitMs` 约束。停滞计时只由真实 `wait.progress_revision` 增长重置；终端重绘/重复 revision 不视为进展。
+- 恢复次数硬上限为 2（`limits.maxRecoveries` 最大只能为 2），仅覆盖等待和取回中的通信异常/运行时重启；创建结果不确定时，每次续跑只查询一次现有会话，不重新创建也不扣减该预算。等待或取回耗尽返回 `incomplete` / `communication_error` / `recovery_exhausted`。
+- 等待同时受绝对时限 `absoluteLimitMs` 与停滞时限 `stallLimitMs` 约束。停滞计时只由真实 `wait.progress_revision` 增长重置；使用 Runtime 返回的 `since_last_progress_ms` 从响应接收时刻回推，未返回该字段时以接收时刻为准；终端重绘/重复 revision 不视为进展。
 - Worker 退出、运行时重启、等待超时/停滞与通信错误返回 `incomplete` 且 `codeRejection: false`、`noBenefit: false`，不会被计入代码拒绝或无收益轮次；无效报告/协议页返回 `invalid_report`，同样不计代码裁决或收益轮次。
 - 关闭前通过 `show` 核对会话句柄与 `owner`，只对控制器自己创建且 owner 匹配的会话执行 `close`；owner 不一致、未持有或已关闭的会话不关闭。
 
@@ -142,3 +144,7 @@ node --test test/audit-bridge.test.js
 ```
 
 覆盖中文跨 UTF-8 边界多页、重复/错轮/错页/空页/截断、缺少结束标记与旧报告、模型配置缺失、模型内部冒号与已知思考后缀追加/保留/冲突/非法值拒绝、实际 create `--model` 参数、ready ack 缺失/错误/重复、外部效果前持久化、创建后与发送中恢复、worker 退出、运行时重启前后、恢复上限 2、仅真实 progress_revision 重置停滞（终端重绘无效）、绝对时限、仅关闭自有会话、CLI/服务版本不匹配、默认任务状态文件与损坏状态，以及生产传输参数数组/禁用 shell。
+
+Linux 的 CI 另使用固定版本的真实 Pi CLI 和本地确定性流式端点，调用同一个 smoke 入口：
+`node scripts/audit-controller-local-pi-smoke.mjs --bridge <binary> <pi> <new-evidence-directory>`。
+它只用临时夹具、无需外部模型或密钥，检查真实只读工具、中文报告的分页取回、续跑复用与会话关闭；不证明模型推理质量或线上服务可用性。
