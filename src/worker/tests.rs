@@ -432,9 +432,10 @@ fn agy_worker_is_only_available_to_codex_hosts() {
             WorkerKind::Codex,
             WorkerKind::Pi,
             WorkerKind::Agy,
+            WorkerKind::OpenCode,
         ] {
             let expected = match worker {
-                WorkerKind::Agy => host == Some(ClientKind::Codex),
+                WorkerKind::Agy | WorkerKind::OpenCode => host == Some(ClientKind::Codex),
                 WorkerKind::Codex => host != Some(ClientKind::Codex),
                 WorkerKind::Grok | WorkerKind::Pi => true,
             };
@@ -444,7 +445,7 @@ fn agy_worker_is_only_available_to_codex_hosts() {
             }
         }
     }
-    assert_eq!(approved, 6);
+    assert_eq!(approved, 7);
     assert!(worker_state_dir(WorkerKind::Agy, Path::new(".")).is_none());
     assert_eq!(blocked_reason(WorkerKind::Agy, "Approve command"), None);
 }

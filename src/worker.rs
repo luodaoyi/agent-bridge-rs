@@ -2,6 +2,7 @@ mod activity;
 mod agy;
 mod command;
 mod launch_options;
+pub(crate) mod opencode;
 mod state;
 
 pub(crate) use activity::*;
@@ -16,11 +17,30 @@ pub(crate) fn validate_host_worker(
     client_kind: Option<ClientKind>,
     worker: WorkerKind,
 ) -> anyhow::Result<()> {
-    if worker == WorkerKind::Agy && client_kind != Some(ClientKind::Codex) {
-        anyhow::bail!("AGY worker requires a recognized Codex host");
+    if worker.is_headless() && client_kind != Some(ClientKind::Codex) {
+        anyhow::bail!("{worker} worker requires a recognized Codex host");
     }
     if client_kind == Some(ClientKind::Codex) && worker == WorkerKind::Codex {
-        anyhow::bail!("Codex hosts can use Grok, Pi, or AGY workers, not a Codex worker");
+        anyhow::bail!("Codex hosts can use Grok, Pi, AGY, or OpenCode workers, not a Codex worker");
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_headless_create(
+    worker: WorkerKind,
+    prompt: Option<&str>,
+    always_approve: bool,
+) -> anyhow::Result<()> {
+    if worker == WorkerKind::Agy {
+        return validate_agy_create(prompt, always_approve);
+    }
+    if worker == WorkerKind::OpenCode {
+        if always_approve {
+            anyhow::bail!("--always-approve is not supported for the OpenCode worker");
+        }
+        if prompt.is_none_or(|value| value.trim().is_empty()) {
+            anyhow::bail!("OpenCode worker requires a non-empty --prompt");
+        }
     }
     Ok(())
 }
