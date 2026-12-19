@@ -40,14 +40,7 @@ export async function dispatchRepair({
     const at = nowIso(now);
     const existing = state.batches[batchId];
     if (existing) {
-      if (existing.dispatchedAt) {
-        return { ok: true, reused: true, shouldDispatch: false, batch: clone(existing) };
-      }
-      existing.dispatchedAt = at;
-      existing.updatedAt = at;
-      state.updatedAt = at;
-      saveRecordState(filePath, state, isBudgetState);
-      return { ok: true, reused: true, shouldDispatch: true, batch: clone(existing) };
+      return { ok: true, reused: true, shouldDispatch: false, batch: clone(existing) };
     }
     const rootIdsResolved = uniqStrings(rawRootIds.map((id) => resolveRootId(state, id)));
     const pending = Object.values(state.batches).filter((batch) => batch.status === 'pending_validation');
@@ -222,14 +215,17 @@ export function completeRepairValidation({
       const classified = classifyGain(outcome.gain);
       const regression = outcome.regression === true;
       const effectiveGain = classified.gain && !regression;
-      if (effectiveGain) {
-        account.consecutiveNoGain = 0;
+      // Record verified improvements even when a regression prevents net gain.
+      if (classified.gain) {
         account.gains.push({
           batchId,
           type: classified.type,
           evidence: classified.evidence,
           at,
         });
+      }
+      if (effectiveGain) {
+        account.consecutiveNoGain = 0;
       } else {
         account.consecutiveNoGain += 1;
         account.noGainHistory.push({
@@ -260,7 +256,7 @@ export function completeRepairValidation({
         rootId,
         gain: effectiveGain,
         gainType: classified.type,
-        gainReason: classified.reason,
+        gainReason: regression ? 'confirmed_regression' : classified.reason,
         regression,
         resolved: outcome.resolved === true,
       });

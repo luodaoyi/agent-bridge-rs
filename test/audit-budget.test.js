@@ -690,14 +690,24 @@ test('gain resets consecutive no-gain count, early design review allows one alte
           gain: gainEvidence('fixed_confirmed_error'),
           regression: true,
           regressionReason: 'Valid input now rejected',
+          regressionEvidence: ['valid input no longer accepted in validation replay'],
           resolved: false,
         },
       ],
     });
     assert.equal(altValidated.ok, true);
-    root = getBudgetStatus({ stateDir, taskId: TASK_ID }).state.roots['root-1'];
+    const settled = getBudgetStatus({ stateDir, taskId: TASK_ID }).state;
+    root = settled.roots['root-1'];
     assert.equal(root.consecutiveNoGain, 1);
+    assert.equal(settled.consecutiveNoGainBatches, 1);
+    const outcome = settled.batches['batch-alt'].validation.outcomes[0];
+    assert.equal(outcome.gain, false);
+    assert.equal(outcome.gainReason, 'confirmed_regression');
+    const observedGain = root.gains.find((gain) => gain.batchId === 'batch-alt');
+    assert.equal(observedGain?.type, 'fixed_confirmed_error');
+    assert.deepEqual(observedGain.evidence, gainEvidence('fixed_confirmed_error').evidence);
     assert.equal(root.regressions.length, 1);
+    assert.deepEqual(root.regressions[0].evidence, ['valid input no longer accepted in validation replay']);
     assert.equal(root.locked, true);
     assert.equal(root.alternate.failed, true);
 
