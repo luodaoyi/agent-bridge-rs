@@ -17,7 +17,7 @@ function freeze(ctx) {
   const result = freezeAcceptanceContract({ ...key, cases: h.plan.cases });
   if (result.errorCode !== 'CONTRACT_EXISTS') checked(result);
   const { contract } = checked(loadLatestContract(key));
-  requireThat(isDeepStrictEqual(contract.cases, h.plan.cases), 'Frozen cases differ');
+  requireThat(isDeepStrictEqual(contract.cases, normalizeCases(h.plan.cases)), 'Frozen cases differ');
   initLedger(key, task);
   h.contractHash = contract.contractHash;
   h.phase = 'validation';
@@ -90,7 +90,8 @@ function append(ctx) {
     }
     replay = result.replayEvidence;
   } else {
-    requireThat(contract.parentHash === h.contractHash && isDeepStrictEqual(contract.cases, [...h.plan.cases, ...additions]),
+    requireThat(contract.parentHash === h.contractHash &&
+      isDeepStrictEqual(contract.cases, normalizeCases([...h.plan.cases, ...additions])),
       'Unexpected contract during append recovery');
     replay = checked(runValidation(key)).evidence;
   }

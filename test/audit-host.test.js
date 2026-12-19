@@ -309,6 +309,24 @@ test('restart reuses Bridge adoption and merge intent, no sixth audit or third l
   assert.deepEqual(f.calls, ['normal', 'repair', 'normal', 'repair', 'design_review', 'repair', 'normal', 'final']);
 });
 
+test('recovery accepts the same frozen file expectations but rejects a changed contract', async t => {
+  const f = fixture(t, good);
+  const { evidenceRefs: refs } = await f.start();
+  const frozen = json(refs.host);
+  const interrupted = { ...frozen, phase: 'freeze' };
+  const changed = structuredClone(interrupted);
+  changed.plan.cases[0].expect.files.effect = 'different expected effect';
+  writeFileSync(refs.host, JSON.stringify(changed));
+  await f.run('show');
+  await assert.rejects(f.step('recover'), /Frozen cases differ/);
+  writeFileSync(refs.host, JSON.stringify(interrupted));
+  await f.run('show');
+  const recovered = await f.step('recover');
+  assert.equal(recovered.validation.contractHash, frozen.contractHash);
+  assert.equal(recovered.validation.verdict, 'PASSED');
+  assert.deepEqual(f.calls, []);
+});
+
 test('host recovers a lost create response without another create or audit reservation', async t => {
   const f = fixture(t, good);
   const { evidenceRefs: refs } = await f.start();
@@ -361,7 +379,16 @@ test('audit items require decisions, append replays before repair and source dep
   await f.step('decide', { reportId, itemId: 'F1', finding: { ...failing, evidence: [reportId] } });
   assert.equal(f.view.pendingItems.length, 0);
   const extra = { ...config.cases[1], id: 'missing', args: [] };
+  const hostPath = f.view.evidenceRefs.host;
+  const beforeAppend = json(hostPath);
   await f.step('append', { rootId: 'root-1', cases: [extra] });
+  const appendedContractHash = f.view.validation.contractHash;
+  writeFileSync(hostPath, JSON.stringify({
+    ...beforeAppend, intent: { type: 'append', rootId: 'root-1', cases: [extra] },
+  }));
+  await f.run('show');
+  await f.step('recover');
+  assert.equal(f.view.validation.contractHash, appendedContractHash);
   assert.equal(f.view.validation.denominator, 3);
   assert.equal(f.view.validation.cases[2].status, 'failed');
   f.findings = [];
