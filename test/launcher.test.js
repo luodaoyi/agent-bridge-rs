@@ -268,6 +268,7 @@ async function runAll() {
     // The Windows runner may spell the same directory using a DOS 8.3 alias.
     const expectedCwd = realPath(cwd);
     const trace = join(home, 'worker-trace.jsonl');
+    const grokEntered = join(home, 'grok-js-entered-');
     const grokEffort = join(home, 'fixture-grok-effort');
     const permissionPrompt = 'fixture structured permission';
     const permissionTrace = join(home, 'permission-events');
@@ -292,6 +293,9 @@ async function runAll() {
     const makeStub = (worker) => {
       const script = join('node_modules', worker + '-stub.cjs');
       writeFileSync(join(home, script), [
+        ...(process.platform === 'win32' && worker === 'grok' ? [
+          'try { require("node:fs").writeFileSync(' + JSON.stringify(grokEntered) + ' + process.pid, ""); } catch {}',
+        ] : []),
         "const { appendFileSync } = require('node:fs');",
         'const argv = process.argv.slice(2);',
         'appendFileSync(' + JSON.stringify(trace) + ', JSON.stringify({ worker: ' + JSON.stringify(worker) +
@@ -389,6 +393,59 @@ async function runAll() {
     const readTrace = () => existsSync(trace)
       ? readFileSync(trace, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
       : [];
+    const windowsGrokProcess = (pid) => {
+      if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 0xffffffff) return { snapshot: 'unknown' };
+      // The query only returns a classification and comparisons, never raw paths or arguments.
+      const query = String.raw`
+        $ErrorActionPreference = 'Stop'
+        $worker = Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}'
+        if (!$worker) { '{"snapshot":"not-found"}'; exit }
+        function Read-ImageMachine($image) {
+          if (!$image) { return $null }
+          $file = $null
+          try {
+            $file = [IO.BinaryReader]::new([IO.File]::OpenRead($image))
+            if ($file.BaseStream.Length -lt 64 -or $file.ReadUInt16() -ne 0x5a4d) { return $null }
+            $file.BaseStream.Position = 60
+            $pe = $file.ReadUInt32()
+            if ($pe -lt 64 -or $pe -gt ($file.BaseStream.Length - 6)) { return $null }
+            $file.BaseStream.Position = $pe
+            if ($file.ReadUInt32() -ne 0x4550) { return $null }
+            switch ($file.ReadUInt16()) {
+              0x8664 { return 'x64' }
+              0xaa64 { return 'arm64' }
+              0x014c { return 'x86' }
+              default { return $null }
+            }
+          } catch {
+            return $null
+          } finally {
+            if ($file) { $file.Dispose() }
+          }
+        }
+        $script = [regex]::Escape($env:AB_FIXTURE_SCRIPT)
+        $scriptArg = '"' + $script + '"'
+        if ($env:AB_FIXTURE_SCRIPT -notmatch '\s') { $scriptArg += '|' + $script }
+        [ordered]@{
+          snapshot = 'found'
+          nodeImage = if ($worker.Name) { $worker.Name -ieq 'node.exe' } else { $null }
+          imageMachine = Read-ImageMachine $worker.ExecutablePath
+          sameNodePath = if ($worker.ExecutablePath) { $worker.ExecutablePath -ieq $env:AB_FIXTURE_NODE } else { $null }
+          expectedScriptArg = if ($worker.CommandLine) {
+            $worker.CommandLine -match ('^(?:"[^"]+"|\S+)\s+(?:' + $scriptArg + ')(?:\s|$)')
+          } else { $null }
+        } | ConvertTo-Json -Compress
+      `;
+      const result = spawnSync('powershell.exe', [
+        '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(query, 'utf16le').toString('base64'),
+      ], {
+        encoding: 'utf8', timeout: 2000, maxBuffer: 4096, windowsHide: true,
+        env: { ...process.env, AB_FIXTURE_NODE: process.execPath,
+          AB_FIXTURE_SCRIPT: join(home, 'node_modules', 'grok-stub.cjs') },
+      });
+      if (result.error || result.status !== 0) return { snapshot: 'unknown' };
+      try { return JSON.parse(result.stdout); } catch { return { snapshot: 'unknown' }; }
+    };
     const bridge = (args, host) => spawnSync(binary, args, {
       cwd: home, env: { ...isoEnv, ...hostEnv[host] }, encoding: 'utf8', timeout: 8000, windowsHide: true,
     });
@@ -432,6 +489,10 @@ async function runAll() {
             (process.platform === 'win32' ? entry.pid === session.process_id : entry.argv.includes(prompt))),
           () => {
             const rows = readTrace().slice(before).map(({ worker: name, pid, argv }) => ({ name, pid, argv }));
+            const windowsGrok = process.platform === 'win32' && host === 'codex' && worker === 'grok'
+              ? { jsEntry: existsSync(grokEntered + session.process_id) ? 'observed' : 'unknown',
+                process: windowsGrokProcess(session.process_id) }
+              : undefined;
             const inspect = (args) => {
               const output = bridge(args, host);
               if (output.status !== 0) return { status: output.status, error: output.error?.code };
@@ -445,7 +506,7 @@ async function runAll() {
             const pty = read.data_base64 ? Buffer.from(read.data_base64, 'base64').toString('utf8') : null;
             return 'no recorded ' + host + ' → ' + worker + ' subprocess: ' + JSON.stringify({
               expectedPid: session.process_id, rows, phase: state.phase, processId: state.process_id,
-              exitCode: state.exit_code, error: state.error, pty,
+              exitCode: state.exit_code, error: state.error, pty, windowsGrok,
             });
           });
           assert.strictEqual(launch.worker, worker);
