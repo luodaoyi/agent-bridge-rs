@@ -277,7 +277,11 @@ impl SessionHost {
         let cwd = canonical_directory(Path::new(cwd))?;
         ensure_allowed_root(&cwd)?;
         validate_prompt(prompt.as_deref())?;
-        if worker == WorkerKind::Kimi && prompt.as_deref().is_some_and(|value| value.trim_start().starts_with('/')) {
+        if worker == WorkerKind::Kimi
+            && prompt
+                .as_deref()
+                .is_some_and(|value| value.trim_start().starts_with('/'))
+        {
             bail!("Kimi ACP rejects slash-command prompts");
         }
         if worker == WorkerKind::OpenCode {
