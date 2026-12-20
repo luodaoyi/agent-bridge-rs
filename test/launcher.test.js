@@ -577,8 +577,10 @@ async function runAll() {
         const status = bridge(['server', 'status']);
         return (owned = status.status === 0 && JSON.parse(status.stdout).result.value.process_id === runtime.pid);
       }, 'isolated fixture Runtime did not start');
-      for (const [host, worker] of [['codex', 'grok'], ['codex', 'pi'], ['agy', 'codex'], ['agy', 'grok'],
-        ['agy', 'pi'], ['manual', 'codex']]) {
+      // Core success coverage is kept on Codex-hosted Codex/Pi here; OpenCode/Gemini
+      // have dedicated behavior sections below. Disabled legacy hosts/workers stay in
+      // the explicit rejection matrix and are not used as success prerequisites.
+      for (const [host, worker] of [['codex', 'codex'], ['codex', 'pi']]) {
         const model = worker === 'pi' ? 'fixture/pi:low' : 'fixture-' + worker;
         const prompt = 'fixture ' + host + ' to ' + worker + ' & literal\nsecond line';
         const before = readTrace().length;
@@ -652,7 +654,6 @@ async function runAll() {
       };
       deniedEffort('pi', 'fixture/pi:low', 'high');
       deniedEffort('codex', 'fixture-codex', 'nonsense');
-      deniedEffort('grok', 'fixture-grok', 'off', true);
       writeFileSync(grokEffort, 'help capability applies only to fixture');
 
       const discover = (override, worker = 'grok', installedFixtureEnv = {}) => {
