@@ -592,8 +592,10 @@ async function runAll() {
           assert.strictEqual(session.client_kind ?? null, host === 'manual' ? null : host);
           // Windows create already waits for the native worker PID. Match that PID
           // before inspecting argv so a mangled prompt doesn't look like no launch.
+          // Windows reports the .cmd wrapper PID while the trace records its Node child;
+          // match the prompt-bearing launch record rather than assuming identical PIDs.
           launch = await poll(() => readTrace().slice(before).find(entry => entry.worker === worker &&
-            (process.platform === 'win32' ? entry.pid === session.process_id : entry.argv.includes(prompt))),
+            entry.argv.includes(prompt)),
           () => {
             const rows = readTrace().slice(before).map(({ worker: name, pid, argv }) => ({ name, pid, argv }));
             const windowsGrok = process.platform === 'win32' && host === 'codex' && worker === 'grok'
