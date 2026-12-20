@@ -580,7 +580,7 @@ async function runAll() {
       // Core success coverage is kept on Codex-hosted Codex/Pi here; OpenCode/Gemini
       // have dedicated behavior sections below. Disabled legacy hosts/workers stay in
       // the explicit rejection matrix and are not used as success prerequisites.
-      for (const [host, worker] of [['codex', 'codex'], ['codex', 'pi']]) {
+      for (const [host, worker] of [['manual', 'codex'], ['codex', 'pi']]) {
         const model = worker === 'pi' ? 'fixture/pi:low' : 'fixture-' + worker;
         const prompt = 'fixture ' + host + ' to ' + worker + ' & literal\nsecond line';
         const before = readTrace().length;
