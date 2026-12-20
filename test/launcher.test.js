@@ -581,7 +581,8 @@ async function runAll() {
       // have dedicated behavior sections below. Disabled legacy hosts/workers stay in
       // the explicit rejection matrix and are not used as success prerequisites.
       for (const [host, worker] of [['manual', 'codex'], ['codex', 'pi'], ['codex', 'opencode'], ['codex', 'gemini']]) {
-        const model = worker === 'pi' ? 'fixture/pi:low' : 'fixture-' + worker;
+        const model = worker === 'pi' ? 'fixture/pi:low'
+          : worker === 'opencode' ? 'fixture/fixture-model' : 'fixture-' + worker;
         const prompt = 'fixture ' + host + ' to ' + worker + ' & literal\nsecond line';
         const before = readTrace().length;
         const session = success(['create', '--worker', worker, '--cwd', cwd, '--model', model, '--prompt', prompt], host);
