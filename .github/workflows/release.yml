@@ -317,6 +317,7 @@ jobs:
             "$root/skills/pi-worker" \
             "$root/hooks/windows" \
             "$root/hooks/unix" \
+            "$root/hooks/pi" \
             "$root/bin/windows-x86_64" \
             "$root/bin/windows-arm64" \
             "$root/bin/linux-x86_64" \
