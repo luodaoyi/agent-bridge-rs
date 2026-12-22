@@ -1,3 +1,4 @@
+# Security-Boundary: builds and publishes local artifacts; credentials are used only by GitHub release and npm publish steps.
 name: Build and Release
 
 on:
