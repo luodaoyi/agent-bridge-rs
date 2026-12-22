@@ -13,7 +13,7 @@ use interprocess::local_socket::{Name, Stream, prelude::*};
 
 mod platform;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(windows)]
 pub(crate) use platform::preferred_default_desktop_wide;
@@ -29,9 +29,6 @@ pub(crate) use platform::{global_binary, runtime_name, start_detached_server};
 pub(crate) use platform::{
     RUNTIME_DIR_MODE, RUNTIME_SOCKET_MODE, ensure_runtime_dir, runtime_dir, verify_runtime_socket,
 };
-#[cfg(all(unix, test))]
-pub(crate) use tests::ShortTempDir;
-
 use crate::protocol::{
     ClientKind, MAX_FRAME_BYTES, Request, RequestEnvelope, ResponseEnvelope, ResponseResult,
     ServerInfo, decode_response, encode_frame, validate_client_session_id,
