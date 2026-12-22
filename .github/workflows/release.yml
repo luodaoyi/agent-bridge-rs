@@ -93,6 +93,22 @@ jobs:
           cp artifacts/binary-macos-arm64/agent-bridge packages/darwin-arm64/bin/agent-bridge
           chmod +x packages/linux-*/bin/agent-bridge packages/darwin-*/bin/agent-bridge
           node scripts/stage-npm-alias.mjs
-          for d in win32-x64 win32-arm64 linux-x64 linux-arm64 darwin-x64 darwin-arm64; do npm publish "./packages/$d" --registry https://registry.npmjs.org --access public --provenance; done
-          npm publish . --registry https://registry.npmjs.org --access public --provenance
+          for d in win32-x64 win32-arm64 linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
+            name=$(node -p "require('./packages/$d/package.json').name")
+            version=$(node -p "require('./packages/$d/package.json').version")
+            if npm view "$name@$version" version --registry https://registry.npmjs.org >/dev/null 2>&1; then
+              echo "Already published: $name@$version"
+            else
+              npm publish "./packages/$d" --registry https://registry.npmjs.org --access public --provenance
+            fi
+          done
+          for directory in . packages/agent-bridge-rs; do
+            name=$(node -p "require('./$directory/package.json').name")
+            version=$(node -p "require('./$directory/package.json').version")
+            if npm view "$name@$version" version --registry https://registry.npmjs.org >/dev/null 2>&1; then
+              echo "Already published: $name@$version"
+            else
+              npm publish "./$directory" --registry https://registry.npmjs.org --access public --provenance
+            fi
+          done
 # Security-Boundary: uses only verified build artifacts and release credentials
