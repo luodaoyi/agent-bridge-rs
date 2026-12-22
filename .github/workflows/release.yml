@@ -93,6 +93,6 @@ jobs:
           cp artifacts/binary-macos-arm64/agent-bridge packages/darwin-arm64/bin/agent-bridge
           chmod +x packages/linux-*/bin/agent-bridge packages/darwin-*/bin/agent-bridge
           node scripts/stage-npm-alias.mjs
-for d in win32-x64 win32-arm64 linux-x64 linux-arm64 darwin-x64 darwin-arm64; do npm publish "./packages/$d" --registry https://registry.npmjs.org --access public --provenance; done
+          for d in win32-x64 win32-arm64 linux-x64 linux-arm64 darwin-x64 darwin-arm64; do npm publish "./packages/$d" --registry https://registry.npmjs.org --access public --provenance; done
           npm publish . --registry https://registry.npmjs.org --access public --provenance
 # Security-Boundary: uses only verified build artifacts and release credentials
