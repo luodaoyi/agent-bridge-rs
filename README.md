@@ -49,13 +49,13 @@
 </p>
 
 > [!NOTE]
-> `agent-bridge` is a 100% local-first runtime with zero cloud relays, zero credential extraction, and zero telemetry — invoking only your locally installed official CLIs (`codex`, `grok`, `pi`) over isolated `agent-bridge-runtime-v1-*` IPC and `127.0.0.1:47654` loopback endpoints. See [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md) for boundaries and release history.
+> `agent-bridge` is a 100% local-first runtime with zero cloud relays, zero credential extraction, and zero telemetry — invoking only your locally installed official CLIs (`codex`, `pi`, `opencode`, `gemini`) over isolated `agent-bridge-runtime-v1-*` IPC and `127.0.0.1:47654` loopback endpoints. See [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md) for boundaries and release history.
 
 ---
 
 ## ⚡ 30-Second Quick Start
 
-> **Prerequisites**: Install and authenticate at least one worker CLI on your machine (`codex --version`, `grok --version`, or `pi --version`). `agent-bridge` invokes `pi` as-is and never mutates `~/.pi/`.
+> **Prerequisites**: Install and authenticate at least one worker CLI on your machine (`codex --version`, `pi --version`, `opencode --version`, or `gemini --version`). `agent-bridge` invokes `pi` as-is and never mutates `~/.pi/`.
 
 > [!TIP]
 > **Install via CLI in one command:**

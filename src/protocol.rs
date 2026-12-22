@@ -13,6 +13,9 @@ mod output;
 mod validation;
 mod worker;
 
+#[cfg(test)]
+include!("protocol/tests.rs");
+
 pub(crate) use launch::{LaunchEffort, LaunchReceipt, LaunchSelection, ServerInfo};
 pub(crate) use output::{
     DEFAULT_OUTPUT_LIMIT, ProgressKind, SessionOutcome, TURN_OUTPUT_SOURCE_PI,
@@ -27,9 +30,6 @@ pub(crate) use validation::{
     validate_client_session_id, validate_hook_request, validate_owner, validate_session_handle,
     validate_terminal_size,
 };
-
-#[cfg(test)]
-include!("protocol/tests.rs");
 
 pub(crate) const MAX_FRAME_BYTES: usize = 1024 * 1024;
 pub(crate) const MAX_WRITE_BYTES: usize = 64 * 1024;

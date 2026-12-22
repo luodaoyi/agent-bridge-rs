@@ -6,6 +6,7 @@ import {
   activityOf,
   dominantClientState,
   groupSummary,
+  workerLabels,
 } from "../sessions.js";
 import { dangerButton } from "../utils/ui.js";
 import { ActivityBadge, LifecycleBadge } from "./StatusBadge.jsx";
@@ -18,12 +19,6 @@ function sessionTitle(session) {
 function clientKindLabel(clientKind) {
   if (clientKind === "agy") return "AGY";
   if (clientKind === "codex") return "Codex";
-  return null;
-}
-
-function workerLabel(worker) {
-  if (worker === "codex") return "Codex";
-  if (worker === "grok") return "Grok";
   return null;
 }
 
@@ -222,9 +217,9 @@ export const SupervisorGroup = memo(function SupervisorGroup({
                     <span aria-hidden="true" className="session-ordinal">
                       {ordinal}
                     </span>
-                    {workerLabel(session.worker) ? (
+                    {workerLabels[session.worker] ? (
                       <span className="badge bg-blue-lt text-blue">
-                        {workerLabel(session.worker)}
+                        {workerLabels[session.worker]}
                       </span>
                     ) : null}
                     <ActivityBadge

@@ -1,0 +1,91 @@
+# Security-Boundary: builds and publishes local artifacts; credentials are used only by GitHub release and npm publish steps.
+name: Publish verified artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        required: true
+        default: v0.13.0
+      source_run:
+        required: true
+        default: "51055139837"
+
+permissions:
+  contents: write
+  actions: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@1044a6dea927916f2c38ba5aeffbc0a847b1221a
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+          scope: "@asural"
+      - name: Download verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          for name in binary-windows-x86_64 binary-windows-arm64 binary-linux-x86_64 binary-linux-arm64 binary-macos-x86_64 binary-macos-arm64; do
+            gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name "$name" --dir "artifacts/$name"
+          done
+      - name: Publish release and npm
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          root="package/agent-bridge"
+          mkdir -p dist "$root/agents" "$root/skills/codex-worker" "$root/skills/pi-worker" "$root/hooks/windows" "$root/hooks/unix" "$root/hooks/pi" "$root/bin/windows-x86_64" "$root/bin/windows-arm64" "$root/bin/linux-x86_64" "$root/bin/linux-arm64" "$root/bin/macos-x86_64" "$root/bin/macos-arm64"
+          install README.md "$root/README.md"
+          install README-CN.md "$root/README-CN.md"
+          install SKILL.md "$root/SKILL.md"
+          install plugin.json "$root/plugin.json"
+          install skills/codex-worker/SKILL.md "$root/skills/codex-worker/SKILL.md"
+          install skills/pi-worker/SKILL.md "$root/skills/pi-worker/SKILL.md"
+          install agents/openai.yaml "$root/agents/openai.yaml"
+          install hooks/windows/agent-bridge-codex.json "$root/hooks/windows/agent-bridge-codex.json"
+          install hooks/unix/agent-bridge-codex.json "$root/hooks/unix/agent-bridge-codex.json"
+          install hooks/pi/agent-bridge-pi.mjs "$root/hooks/pi/agent-bridge-pi.mjs"
+          install artifacts/binary-windows-x86_64/agent-bridge.exe "$root/bin/windows-x86_64/agent-bridge.exe"
+          install artifacts/binary-windows-arm64/agent-bridge.exe "$root/bin/windows-arm64/agent-bridge.exe"
+          install artifacts/binary-linux-x86_64/agent-bridge "$root/bin/linux-x86_64/agent-bridge"
+          install artifacts/binary-linux-arm64/agent-bridge "$root/bin/linux-arm64/agent-bridge"
+          install artifacts/binary-macos-x86_64/agent-bridge "$root/bin/macos-x86_64/agent-bridge"
+          install artifacts/binary-macos-arm64/agent-bridge "$root/bin/macos-arm64/agent-bridge"
+          (cd package && zip -r "../dist/agent-bridge-skill-$tag.zip" agent-bridge)
+          zip -j "dist/agent-bridge-$tag-windows-x86_64.zip" artifacts/binary-windows-x86_64/agent-bridge.exe
+          zip -j "dist/agent-bridge-$tag-windows-arm64.zip" artifacts/binary-windows-arm64/agent-bridge.exe
+          tar -C artifacts/binary-linux-x86_64 -czf "dist/agent-bridge-$tag-linux-x86_64.tar.gz" agent-bridge
+          tar -C artifacts/binary-linux-arm64 -czf "dist/agent-bridge-$tag-linux-arm64.tar.gz" agent-bridge
+          tar -C artifacts/binary-macos-x86_64 -czf "dist/agent-bridge-$tag-macos-x86_64.tar.gz" agent-bridge
+          tar -C artifacts/binary-macos-arm64 -czf "dist/agent-bridge-$tag-macos-arm64.tar.gz" agent-bridge
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          gh release create "$tag" dist/* --verify-tag --generate-notes --title "agent-bridge $tag" || gh release upload "$tag" dist/* --clobber
+          version="${RELEASE_TAG#v}"
+          node -e 'const fs=require("fs"),path=require("path"),v=process.env.RELEASE_TAG.slice(1),ds=["win32-x64","win32-arm64","linux-x64","linux-arm64","darwin-x64","darwin-arm64"]; for(const p of ["package.json",path.join("packages","agent-bridge-rs","package.json"),...ds.map(d=>path.join("packages",d,"package.json"))]){const f=JSON.parse(fs.readFileSync(p));f.version=v;for(const k of Object.keys(f.optionalDependencies||{}))f.optionalDependencies[k]=v;fs.writeFileSync(p,JSON.stringify(f,null,2)+"\n")}'
+          mkdir -p packages/{win32-x64,win32-arm64,linux-x64,linux-arm64,darwin-x64,darwin-arm64}/bin
+          cp artifacts/binary-windows-x86_64/agent-bridge.exe packages/win32-x64/bin/agent-bridge.exe
+          cp artifacts/binary-windows-arm64/agent-bridge.exe packages/win32-arm64/bin/agent-bridge.exe
+          cp artifacts/binary-linux-x86_64/agent-bridge packages/linux-x64/bin/agent-bridge
+          cp artifacts/binary-linux-arm64/agent-bridge packages/linux-arm64/bin/agent-bridge
+          cp artifacts/binary-macos-x86_64/agent-bridge packages/darwin-x64/bin/agent-bridge
+          cp artifacts/binary-macos-arm64/agent-bridge packages/darwin-arm64/bin/agent-bridge
+          chmod +x packages/linux-*/bin/agent-bridge packages/darwin-*/bin/agent-bridge
+          node scripts/stage-npm-alias.mjs
+          for d in win32-x64 win32-arm64 linux-x64 linux-arm64 darwin-x64 darwin-arm64 packages/agent-bridge-rs; do npm publish "./packages/$d" --registry https://registry.npmjs.org --access public --provenance; done
+          npm publish . --registry https://registry.npmjs.org --access public --provenance
+# Security-Boundary: uses only verified build artifacts and release credentials

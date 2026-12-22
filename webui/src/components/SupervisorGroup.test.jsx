@@ -509,24 +509,21 @@ describe("SupervisorGroup session tabs", () => {
     expect(onBlur).toHaveBeenCalledTimes(1);
   });
 
-  it("renders host and worker badges for AGY and mixed Codex/Grok workers", async () => {
-    await renderGroup([
-      baseSession({
-        session: "gbt-codex",
-        worker: "codex",
-        client_kind: "agy",
-        title: "Codex Worker",
-      }),
-      baseSession({
-        session: "gbt-grok",
-        worker: "grok",
-        client_kind: "agy",
-        title: "Grok Worker",
-      }),
-    ]);
-    expect(container.textContent).toContain("AGY");
-    expect(container.textContent).toContain("Codex");
-    expect(container.textContent).toContain("Grok");
+  it.each([
+    ["agy", "AGY", ["Codex", "Pi"]],
+    ["codex", "Codex", ["Pi", "OpenCode", "Gemini"]],
+  ])("renders worker badges in %s tabs and cards", async (host, label, names) => {
+    await renderGroup(names.map((name) => baseSession({
+      session: "gbt-" + name,
+      worker: name.toLowerCase(),
+      client_kind: host,
+      title: "Task",
+    })));
+    expect(container.textContent).toContain(label);
+    for (const parent of [".session-tab", ".subagent-title-row"]) {
+      const badges = container.querySelectorAll(parent + " .badge.bg-blue-lt");
+      expect([...badges].map(badge => badge.textContent)).toEqual(names);
+    }
   });
 
   it("skips re-rendering SupervisorGroup when memoized props are unchanged", async () => {

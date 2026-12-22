@@ -19,18 +19,7 @@ pub(crate) enum HookEffect {
 
 pub(crate) fn blocked_reason(worker: WorkerKind, screen: &str) -> Option<&'static str> {
     match worker {
-        WorkerKind::Agy | WorkerKind::OpenCode | WorkerKind::Gemini | WorkerKind::CursorAgent => {
-            None
-        }
-        WorkerKind::Grok => {
-            if screen.contains("Run Grok Build in a project directory?") {
-                Some("grok-project-directory")
-            } else if screen.contains("Type your answer here") || screen.contains("Enter:submit") {
-                Some("grok-interactive-prompt")
-            } else {
-                None
-            }
-        }
+        WorkerKind::OpenCode | WorkerKind::Gemini => None,
         WorkerKind::Codex => {
             if screen.contains("Trust this directory")
                 || screen.contains("Do you trust the contents of this directory?")
@@ -70,10 +59,7 @@ pub(crate) fn phase_from_title(worker: WorkerKind, title: Option<&str>) -> Optio
     let title = title?.trim();
     let lower = title.to_ascii_lowercase();
     let suffix = match worker {
-        WorkerKind::Agy | WorkerKind::OpenCode | WorkerKind::Gemini | WorkerKind::CursorAgent => {
-            return None;
-        }
-        WorkerKind::Grok => "grok",
+        WorkerKind::OpenCode | WorkerKind::Gemini => return None,
         WorkerKind::Codex => "codex",
         WorkerKind::Pi => {
             // Pi sets initial ConPTY title to "pi" before extensions/prompt start;

@@ -29,7 +29,7 @@ pub(in crate::session) fn build_windows_launcher_command(
     state_dir: Option<&Path>,
 ) -> Result<(CommandBuilder, WindowsLaunchGate, WindowsJob)> {
     let mut worker_cmd = if config.worker.is_headless() {
-        super::super::agy::wrap(config)?
+        super::super::headless::wrap(config)?
     } else {
         let codex_no_daemon = config.worker == WorkerKind::Codex
             && worker::codex_supports_no_daemon(config.bin.as_os_str());
@@ -69,12 +69,7 @@ pub(in crate::session) fn build_windows_launcher_command(
     launcher.env("COLORTERM", "truecolor");
     worker::strip_parent_host_env(&mut launcher);
     match config.worker {
-        WorkerKind::Agy | WorkerKind::OpenCode | WorkerKind::Gemini | WorkerKind::CursorAgent => {}
-        WorkerKind::Grok => {
-            if let Some(state_dir) = state_dir {
-                launcher.env("GROK_HOME", state_dir.as_os_str());
-            }
-        }
+        WorkerKind::OpenCode | WorkerKind::Gemini => {}
         WorkerKind::Codex => {
             launcher.env("AGENT_BRIDGE_SESSION_ID", provider_session_id);
             launcher.env("AGENT_BRIDGE_WORKER", WorkerKind::Codex.as_str());

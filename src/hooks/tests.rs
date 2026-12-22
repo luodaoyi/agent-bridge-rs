@@ -33,10 +33,6 @@ impl TestDir {
         Self(path)
     }
 
-    fn grok_hook_file(&self) -> PathBuf {
-        self.0.join("grok").join("hooks").join(GROK_HOOK_FILE_NAME)
-    }
-
     fn codex_hook_file(&self) -> PathBuf {
         self.0.join("codex").join(CODEX_HOOK_FILE_NAME)
     }
@@ -104,58 +100,6 @@ fn parses_all_supported_event_names() {
 }
 
 #[test]
-fn bundled_hook_templates_cover_the_current_protocol() {
-    for source in [
-        include_str!("../../hooks/windows/agent-bridge-grok.json"),
-        include_str!("../../hooks/unix/agent-bridge-grok.json"),
-    ] {
-        let document: Value = serde_json::from_str(source).unwrap();
-        let hooks = document["hooks"].as_object().unwrap();
-        assert_eq!(hooks.len(), GROK_HOOK_EVENTS.len());
-        for spec in GROK_HOOK_EVENTS {
-            let groups = hooks[spec.name].as_array().unwrap();
-            assert_eq!(groups.len(), 1);
-            if spec.tool_event {
-                assert_eq!(groups[0]["matcher"], ".*");
-            }
-            let handler = &groups[0]["hooks"][0];
-            assert_eq!(handler["timeout"], HOOK_TIMEOUT_SECONDS);
-            assert_eq!(handler["env"][MANAGED_ENV_NAME], MANAGED_ENV_VALUE);
-            assert_eq!(handler["env"][PROTOCOL_ENV_NAME], PROTOCOL_ENV_VALUE);
-            assert_global_command(handler, "grok");
-        }
-    }
-
-    for source in [
-        include_str!("../../hooks/windows/agent-bridge-codex.json"),
-        include_str!("../../hooks/unix/agent-bridge-codex.json"),
-    ] {
-        let document: Value = serde_json::from_str(source).unwrap();
-        let hooks = document["hooks"].as_object().unwrap();
-        assert_eq!(hooks.len(), CODEX_HOOK_EVENTS.len());
-        for spec in CODEX_HOOK_EVENTS {
-            let groups = hooks[spec.name].as_array().unwrap();
-            assert_eq!(groups.len(), 1);
-            if spec.tool_event {
-                assert_eq!(groups[0]["matcher"], ".*");
-            }
-            let handler = &groups[0]["hooks"][0];
-            assert_eq!(handler["timeout"], HOOK_TIMEOUT_SECONDS);
-            assert!(handler.get("env").is_none());
-            assert_global_command(handler, "codex");
-        }
-    }
-}
-
-fn assert_global_command(handler: &Value, worker: &str) {
-    let command = handler["command"].as_str().unwrap_or_default();
-    assert!(command.contains("AGENT_BRIDGE_HOME"));
-    assert!(command.contains(".agent-bridge"));
-    assert!(command.replace('\\', "/").contains("bin/agent-bridge"));
-    assert!(command.contains(&format!("__hook --worker {worker} --protocol 5")));
-}
-
-#[test]
 fn accepts_snake_case_fields_and_prefers_provider_session_environment() {
     let payload = serde_json::to_vec(&json!({
         "hook_event_name": "notification",
@@ -189,20 +133,7 @@ fn truncates_text_on_utf8_boundaries() {
 }
 
 #[test]
-fn resolves_grok_and_codex_hook_paths() {
-    let grok_path = grok_hook_file_path_from(
-        Some(OsString::from("custom-grok-home")),
-        Some(OsString::from("home")),
-        Some(OsString::from("profile")),
-    )
-    .unwrap();
-    assert_eq!(
-        grok_path,
-        PathBuf::from("custom-grok-home")
-            .join("hooks")
-            .join(GROK_HOOK_FILE_NAME)
-    );
-
+fn resolves_codex_hook_path() {
     let codex_path = codex_hook_file_path_from(
         Some(OsString::from("custom-codex-home")),
         Some(OsString::from("home")),
@@ -235,48 +166,6 @@ fn builds_fast_and_encoded_windows_hook_commands() {
         "& 'C:\\Program Files\\Agent Bridge\\agent-bridge.exe' __hook --worker codex --protocol 5"
     ));
     assert!(script.contains("[Console]::In.ReadToEnd() | Out-Null"));
-}
-
-#[test]
-fn grok_installation_preserves_foreign_hooks_and_is_idempotent() {
-    let directory = TestDir::new();
-    let path = directory.grok_hook_file();
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let foreign = json!({
-        "metadata": { "owner": "user" },
-        "hooks": {
-            "PreToolUse": [{
-                "matcher": "Bash",
-                "hooks": [{
-                    "type": "command",
-                    "command": "foreign-command",
-                    "timeout": 5,
-                }],
-            }],
-        },
-    });
-    write_document(&path, &foreign).unwrap();
-
-    let cmd = r#""C:\Program Files\agent-bridge.exe" __hook --worker grok --protocol 5"#;
-    let first = install_at(WorkerKind::Grok, &path, cmd).unwrap();
-    assert!(first.installed);
-    assert!(first.changed);
-    assert_eq!(first.events_found, GROK_HOOK_EVENTS.len());
-    let first_bytes = fs::read(&path).unwrap();
-
-    let second = install_at(WorkerKind::Grok, &path, cmd).unwrap();
-    assert!(second.installed);
-    assert!(!second.changed);
-    assert_eq!(fs::read(&path).unwrap(), first_bytes);
-
-    let document = load_document(&path).unwrap().unwrap();
-    assert_eq!(document["metadata"]["owner"], "user");
-    let pre_tool_groups = document["hooks"]["PreToolUse"].as_array().unwrap();
-    assert!(
-        pre_tool_groups
-            .iter()
-            .any(|group| group["matcher"] == "Bash")
-    );
 }
 
 #[test]
@@ -331,64 +220,6 @@ fn codex_installation_merges_without_touching_rtk_hook_and_uninstall_preserves_i
     assert_eq!(pre_tool_after.len(), 1);
     assert_eq!(pre_tool_after[0]["hooks"][0]["command"], "rtk hook codex");
     assert!(after["hooks"].get("Stop").is_none());
-}
-
-#[test]
-fn legacy_grok_bridge_json_is_detected_for_reminder_without_deletion() {
-    let directory = TestDir::new();
-    let legacy = directory
-        .0
-        .join("grok-home")
-        .join("hooks")
-        .join(LEGACY_GROK_HOOK_FILE_NAME);
-    fs::create_dir_all(legacy.parent().unwrap()).unwrap();
-    fs::write(&legacy, b"{}").unwrap();
-
-    let found = legacy_grok_hook_path_from(
-        Some(directory.0.join("grok-home").into_os_string()),
-        None,
-        None,
-    )
-    .unwrap();
-    assert_eq!(found, legacy);
-    assert!(found.exists());
-}
-
-#[test]
-fn global_hook_migration_and_uninstall_remove_legacy_handlers() -> Result<()> {
-    let directory = TestDir::new();
-    let global = directory.0.join(".agent-bridge/bin/agent-bridge");
-    for (worker, path, host) in [
-        (
-            WorkerKind::Grok,
-            directory.grok_hook_file(),
-            ".agents/skills",
-        ),
-        (
-            WorkerKind::Codex,
-            directory.codex_hook_file(),
-            ".gemini/config/plugins",
-        ),
-    ] {
-        let legacy = directory
-            .0
-            .join("old home")
-            .join(host)
-            .join("agent-bridge/bin/windows-x86_64/agent-bridge.exe");
-        let old = hook_command(worker, &legacy)?;
-        let new = hook_command(worker, &global)?;
-        let foreign =
-            json!({"hooks":{"Stop":[{"hooks":[{"type":"command","command":"rtk hook codex"}]}]}});
-        write_document(&path, &foreign)?;
-        install_at(worker, &path, &old)?;
-        assert!(!status_at(worker, &path, &new)?.installed);
-        assert!(install_at(worker, &path, &new)?.installed);
-        assert_eq!(status_at(worker, &path, &old)?.events_found, 0);
-        install_at(worker, &path, &old)?;
-        assert!(uninstall_at(worker, &path, &new)?.changed);
-        assert_eq!(load_document(&path)?, Some(foreign));
-    }
-    Ok(())
 }
 
 #[test]

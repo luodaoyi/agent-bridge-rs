@@ -31,13 +31,10 @@ pub(super) const PARENT_HOST_ENV_KEYS: &[&str] = &[
 
 pub(crate) fn resolve_worker_bin(worker: WorkerKind) -> OsString {
     let (env_key, stem, fallback) = match worker {
-        WorkerKind::Grok => ("GROK_BIN", "grok", default_grok_bin()),
         WorkerKind::Codex => ("CODEX_BIN", "codex", default_codex_bin()),
         WorkerKind::Pi => ("PI_BIN", "pi", default_pi_bin()),
-        WorkerKind::Agy => return super::agy::resolve_agy_bin(),
         WorkerKind::OpenCode => return super::opencode::resolve_bin(),
         WorkerKind::Gemini => return super::gemini::resolve_bin(),
-        WorkerKind::CursorAgent => return super::cursor_agent::resolve_bin(),
     };
     if let Some(value) = env::var_os(env_key).filter(|value| !value.is_empty()) {
         return value;
@@ -173,14 +170,6 @@ pub(crate) fn build_probe_command(bin: &OsStr) -> std::process::Command {
     command.args(prefix_args);
     strip_parent_host_env_std(&mut command);
     command
-}
-
-pub(crate) fn default_grok_bin() -> OsString {
-    if cfg!(windows) {
-        OsString::from("grok.exe")
-    } else {
-        OsString::from("grok")
-    }
 }
 
 pub(crate) fn default_codex_bin() -> OsString {
@@ -412,7 +401,7 @@ pub(crate) fn strip_parent_host_env_current_process() {
     }
 }
 
-#[cfg(any(windows, test))]
+#[cfg(windows)]
 pub(crate) fn codex_help_supports_no_daemon(help_output: &str) -> bool {
     help_output
         .split_whitespace()
@@ -501,23 +490,6 @@ pub(crate) fn build_worker_command_with_options(
     strip_parent_host_env(&mut command);
 
     match worker {
-        WorkerKind::Grok => {
-            if let Some(state_dir) = state_dir {
-                command.env("GROK_HOME", state_dir.as_os_str());
-            }
-            command.arg("--session-id");
-            command.arg(provider_session_id);
-            if always_approve {
-                command.arg("--always-approve");
-            }
-            if let Some(model) = model {
-                command.arg("--model");
-                command.arg(model);
-            }
-            if let Some(prompt) = prompt {
-                command.arg(prompt);
-            }
-        }
         WorkerKind::Codex => {
             command.env("AGENT_BRIDGE_SESSION_ID", provider_session_id);
             command.env("AGENT_BRIDGE_WORKER", WorkerKind::Codex.as_str());
@@ -548,7 +520,7 @@ pub(crate) fn build_worker_command_with_options(
                 command.arg(prompt);
             }
         }
-        WorkerKind::Agy | WorkerKind::OpenCode | WorkerKind::Gemini | WorkerKind::CursorAgent => {
+        WorkerKind::OpenCode | WorkerKind::Gemini => {
             bail!("{worker} worker requires the headless launch path")
         }
         WorkerKind::Pi => {

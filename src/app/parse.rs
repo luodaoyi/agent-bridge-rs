@@ -121,7 +121,7 @@ pub(super) fn parse_args(arguments: Vec<OsString>) -> Result<Action> {
 
 fn parse_internal_hook(arguments: &[OsString]) -> Result<Action> {
     if arguments.is_empty() {
-        return Ok(Action::InternalHook(WorkerKind::Grok));
+        return Ok(Action::InternalHook(WorkerKind::Codex));
     }
     let options = parse_options(arguments, &["--worker", "--protocol"])?;
     if let Some(protocol) = options.get("--protocol") {
@@ -131,7 +131,7 @@ fn parse_internal_hook(arguments: &[OsString]) -> Result<Action> {
     }
     let worker = match options.get("--worker") {
         Some(value) => value.parse()?,
-        None => WorkerKind::Grok,
+        None => WorkerKind::Codex,
     };
     if worker.is_headless() {
         bail!("{worker} worker does not use agent-bridge hooks");
@@ -168,7 +168,7 @@ fn parse_hooks(arguments: &[OsString]) -> Result<Action> {
     let options = parse_options(&arguments[1..], &["--worker"])?;
     let target = match options.get("--worker") {
         Some(value) => value.parse()?,
-        None => HooksTarget::All,
+        None => HooksTarget::Codex,
     };
     let action = match command {
         "install" => HooksAction::Install,

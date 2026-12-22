@@ -1,7 +1,4 @@
-use std::{
-    env,
-    path::{Path, PathBuf},
-};
+use std::{env, path::PathBuf};
 
 use anyhow::{Context, Result, anyhow};
 
@@ -18,9 +15,7 @@ pub struct Paths {
     pub legacy_codex_binary: PathBuf,
     pub agy_plugin_root: PathBuf,
     pub legacy_agy_binary: PathBuf,
-    pub grok_hooks_file: PathBuf,
     pub codex_hooks_file: PathBuf,
-    pub legacy_grok_hooks_file: PathBuf,
 }
 
 impl Paths {
@@ -57,12 +52,7 @@ impl Paths {
             .join(platform)
             .join(binary_name());
 
-        let grok_hooks_file = hooks::hook_file_path(WorkerKind::Grok)?;
         let codex_hooks_file = hooks::hook_file_path(WorkerKind::Codex)?;
-        let legacy_grok_hooks_file = grok_hooks_file
-            .parent()
-            .unwrap_or_else(|| Path::new("."))
-            .join("grok-bridge.json");
 
         Ok(Self {
             global_binary: global_home.join("bin").join(binary_name()),
@@ -74,9 +64,7 @@ impl Paths {
             legacy_codex_binary,
             agy_plugin_root,
             legacy_agy_binary,
-            grok_hooks_file,
             codex_hooks_file,
-            legacy_grok_hooks_file,
         })
     }
 

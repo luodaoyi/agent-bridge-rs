@@ -160,7 +160,7 @@ fn parses_hook_management_and_hidden_ingress_commands() {
         parse_args(vec!["hooks".into(), "install".into()]).unwrap(),
         Action::Hooks {
             action: HooksAction::Install,
-            target: HooksTarget::All,
+            target: HooksTarget::Codex,
         }
     ));
     assert!(matches!(
@@ -180,12 +180,12 @@ fn parses_hook_management_and_hidden_ingress_commands() {
         parse_args(vec!["hooks".into(), "uninstall".into()]).unwrap(),
         Action::Hooks {
             action: HooksAction::Uninstall,
-            target: HooksTarget::All,
+            target: HooksTarget::Codex,
         }
     ));
     assert!(matches!(
         parse_args(vec!["__hook".into()]).unwrap(),
-        Action::InternalHook(WorkerKind::Grok)
+        Action::InternalHook(WorkerKind::Codex)
     ));
     assert!(matches!(
         parse_args(vec![
@@ -1538,21 +1538,12 @@ fn only_explicit_effort_requires_positive_runtime_advertisement() {
 }
 
 #[test]
-fn agy_is_an_explicit_headless_worker_not_a_gemini_alias() {
+fn retired_workers_are_rejected_while_gemini_remains_enabled() {
     use std::ffi::OsString;
 
     let parse = |args: &[&str]| parse_args(args.iter().copied().map(OsString::from).collect());
-    assert!(matches!(
-        parse(&["create", "--worker", "agy", "--prompt", "原样任务"]),
-        Ok(Action::Rpc {
-            request: Request::Create { worker: WorkerKind::Agy, prompt: Some(prompt), .. },
-            ..
-        }) if prompt == "原样任务"
-    ));
-    assert!(matches!(
-        parse(&["doctor", "--worker", "agy"]),
-        Ok(Action::Doctor(DoctorTarget::Agy))
-    ));
+    assert!(parse(&["create", "--worker", "agy", "--prompt", "原样任务"]).is_err());
+    assert!(parse(&["doctor", "--worker", "agy"]).is_err());
     assert!(matches!(
         parse(&["create", "--worker", "gemini", "--prompt", "原样任务"]),
         Ok(Action::Rpc {

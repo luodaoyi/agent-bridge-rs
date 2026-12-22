@@ -6,10 +6,7 @@ use anyhow::{Context, Result, bail};
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use serde_json::{Map, Value, json};
 
-use super::{
-    HOOK_TIMEOUT_SECONDS, HookInstallStatus, HookSpec, MANAGED_ENV_NAME, MANAGED_ENV_VALUE,
-    PROTOCOL_ENV_NAME, PROTOCOL_ENV_VALUE, events_for,
-};
+use super::{HOOK_TIMEOUT_SECONDS, HookInstallStatus, HookSpec, PROTOCOL_ENV_VALUE, events_for};
 use crate::protocol::WorkerKind;
 
 #[cfg(windows)]
@@ -131,7 +128,6 @@ fn empty_status(worker: WorkerKind, path: &Path) -> HookInstallStatus {
         changed: false,
         events_found: 0,
         events_expected: events_for(worker).len(),
-        legacy_grok_bridge_path: None,
     }
 }
 
@@ -191,7 +187,6 @@ fn inspect_document(
         changed: false,
         events_found,
         events_expected: specs.len(),
-        legacy_grok_bridge_path: None,
     }
 }
 
@@ -241,21 +236,8 @@ fn event_has_expected_hook(
 
 fn is_managed_handler(worker: WorkerKind, handler: &Value) -> bool {
     match worker {
-        WorkerKind::Grok => {
-            handler
-                .get("env")
-                .and_then(Value::as_object)
-                .and_then(|env| env.get(MANAGED_ENV_NAME))
-                .and_then(Value::as_str)
-                == Some(MANAGED_ENV_VALUE)
-                || command_matches_managed_worker(handler, WorkerKind::Grok)
-        }
         WorkerKind::Codex => command_matches_managed_worker(handler, WorkerKind::Codex),
-        WorkerKind::Pi
-        | WorkerKind::Agy
-        | WorkerKind::OpenCode
-        | WorkerKind::Gemini
-        | WorkerKind::CursorAgent => false,
+        WorkerKind::Pi | WorkerKind::OpenCode | WorkerKind::Gemini => false,
     }
 }
 
@@ -294,38 +276,9 @@ fn is_expected_handler(worker: WorkerKind, handler: &Value, command: &str) -> bo
         return false;
     }
     match worker {
-        WorkerKind::Grok => {
-            handler
-                .get("env")
-                .and_then(Value::as_object)
-                .and_then(|env| env.get(PROTOCOL_ENV_NAME))
-                .and_then(Value::as_str)
-                == Some(PROTOCOL_ENV_VALUE)
-                && has_expected_runtime_identity(handler)
-        }
         WorkerKind::Codex => handler.get("env").is_none(),
-        WorkerKind::Pi
-        | WorkerKind::Agy
-        | WorkerKind::OpenCode
-        | WorkerKind::Gemini
-        | WorkerKind::CursorAgent => false,
+        WorkerKind::Pi | WorkerKind::OpenCode | WorkerKind::Gemini => false,
     }
-}
-
-#[cfg(windows)]
-fn has_expected_runtime_identity(handler: &Value) -> bool {
-    let Some(handler_env) = handler.get("env").and_then(Value::as_object) else {
-        return false;
-    };
-    let username = env::var("USERNAME").unwrap_or_else(|_| "default".to_owned());
-    let domain = env::var("USERDOMAIN").unwrap_or_default();
-    handler_env.get("USERNAME").and_then(Value::as_str) == Some(username.as_str())
-        && handler_env.get("USERDOMAIN").and_then(Value::as_str) == Some(domain.as_str())
-}
-
-#[cfg(not(windows))]
-fn has_expected_runtime_identity(_: &Value) -> bool {
-    true
 }
 
 fn remove_managed_hooks(worker: WorkerKind, document: &mut Value) -> Result<usize> {
@@ -378,36 +331,6 @@ fn add_managed_hooks(worker: WorkerKind, document: &mut Value, command: &str) ->
             .as_array_mut()
             .with_context(|| format!("hook event '{}' must be a JSON array", spec.name))?;
         let handler = match worker {
-            WorkerKind::Grok => {
-                let mut handler_env = Map::new();
-                handler_env.insert(
-                    MANAGED_ENV_NAME.to_owned(),
-                    Value::String(MANAGED_ENV_VALUE.to_owned()),
-                );
-                handler_env.insert(
-                    PROTOCOL_ENV_NAME.to_owned(),
-                    Value::String(PROTOCOL_ENV_VALUE.to_owned()),
-                );
-                #[cfg(windows)]
-                {
-                    handler_env.insert(
-                        "USERNAME".to_owned(),
-                        Value::String(
-                            env::var("USERNAME").unwrap_or_else(|_| "default".to_owned()),
-                        ),
-                    );
-                    handler_env.insert(
-                        "USERDOMAIN".to_owned(),
-                        Value::String(env::var("USERDOMAIN").unwrap_or_default()),
-                    );
-                }
-                json!({
-                    "type": "command",
-                    "command": command,
-                    "timeout": HOOK_TIMEOUT_SECONDS,
-                    "env": handler_env,
-                })
-            }
             WorkerKind::Codex => {
                 // Codex hooks.json rejects non-standard fields on command handlers;
                 // identify managed entries strictly via the __hook --worker codex command.
@@ -417,10 +340,7 @@ fn add_managed_hooks(worker: WorkerKind, document: &mut Value, command: &str) ->
                     "timeout": HOOK_TIMEOUT_SECONDS,
                 })
             }
-            WorkerKind::Agy
-            | WorkerKind::OpenCode
-            | WorkerKind::Gemini
-            | WorkerKind::CursorAgent => {
+            WorkerKind::OpenCode | WorkerKind::Gemini => {
                 bail!("Headless Worker does not install global hooks")
             }
             WorkerKind::Pi => bail!(

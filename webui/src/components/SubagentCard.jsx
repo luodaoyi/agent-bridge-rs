@@ -8,6 +8,7 @@ import {
   clientStateLabel,
   lifecycleCollapsedSummary,
   lifecycleHintModel,
+  workerLabels,
 } from "../sessions.js";
 import { dangerButton } from "../utils/ui.js";
 import { MetaField } from "./MetaField.jsx";
@@ -37,13 +38,6 @@ function RelativeAge({ updatedAtMs, locale }) {
   return ageLabel(updatedAtMs, now, locale);
 }
 
-function workerDisplay(worker) {
-  if (worker === "codex") return "Codex";
-  if (worker === "grok") return "Grok";
-  if (worker === "pi") return "Pi";
-  return null;
-}
-
 export const SubagentCard = memo(function SubagentCard({
   session,
   heightKey,
@@ -55,7 +49,7 @@ export const SubagentCard = memo(function SubagentCard({
   const { t, locale } = useI18n();
   const activity = activityOf(session);
   const title = session.title || session.session;
-  const workerBadge = workerDisplay(session.worker);
+  const workerBadge = workerLabels[session.worker];
   const hint = lifecycleHintModel(session);
   const riskStates = hint.kind === "orphaned" || hint.kind === "closing";
   // Single local clock per orphaned session: shared by collapsed summary + banner.

@@ -41,20 +41,12 @@ pub(super) fn render_menu(
         .block(Block::default().borders(Borders::ALL));
     frame.render_widget(title, areas[0]);
 
-    let hooks_summary = format!(
-        "Grok: {} · Codex: {}",
-        if status.grok_hooks_configured {
-            s.configured
-        } else {
-            s.not_configured
-        },
-        if status.codex_hooks_configured {
-            s.configured
-        } else {
-            s.not_configured
-        }
-    );
-    let mut status_text = vec![
+    let hooks_summary = if status.codex_hooks_configured {
+        s.configured.to_owned()
+    } else {
+        s.not_configured.to_owned()
+    };
+    let status_text = vec![
         Line::from(status_line(
             s.status_label,
             status.display(),
@@ -80,12 +72,6 @@ pub(super) fn render_menu(
             paths.global_binary.display()
         )),
     ];
-    if let Some(legacy) = &status.legacy_grok_bridge_path {
-        status_text.push(Line::from(Span::styled(
-            format!("提示：发现旧版 {legacy}，可手动删除"),
-            Style::default().fg(Color::Yellow),
-        )));
-    }
     frame.render_widget(
         Paragraph::new(status_text)
             .block(

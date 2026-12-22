@@ -15,6 +15,10 @@ use super::ws::{
     validate_events_websocket_request, web_socket_config,
 };
 use super::*;
+#[cfg(unix)]
+use super::listener::{ProbeOutcome, probe_runtime_name, runtime_server_is_alive_for};
+#[cfg(unix)]
+use crate::transport::tests::ShortTempDir;
 use crate::protocol::{ClientLeaseState, SessionPhase};
 use crate::session::tests::{
     test_host_with_expired_client_lease, test_host_with_poisoned_close_lock,
@@ -37,7 +41,6 @@ fn rejects_malformed_owner_path_segments() {
         assert!(percent_decode_path_segment(value).is_err(), "{value}");
     }
 }
-
 #[test]
 fn extracts_close_routes_without_overlapping_prefix_and_suffix() {
     assert_eq!(
@@ -1165,7 +1168,7 @@ fn split_http_response(response: &[u8]) -> (&str, &[u8]) {
 fn unix_liveness_probe_distinguishes_live_and_stale_sockets() {
     use std::os::unix::io::IntoRawFd as _;
 
-    let temp = crate::transport::ShortTempDir::new("probe");
+    let temp = ShortTempDir::new("probe");
 
     // No socket file at the path: definitively not alive.
     let missing = temp.path().join("missing.sock");
@@ -1208,7 +1211,7 @@ fn unix_liveness_probe_distinguishes_live_and_stale_sockets() {
 #[cfg(unix)]
 #[test]
 fn uncertain_probe_error_is_retained_and_counts_as_alive() {
-    let temp = crate::transport::ShortTempDir::new("probe-uncertain");
+    let temp = ShortTempDir::new("probe-uncertain");
 
     // A path whose parent is a regular file makes connect fail with
     // ENOTDIR — neither "no socket file" nor "connection refused", so the

@@ -1,6 +1,6 @@
 # Hooks and Dual-Host Installer
 
-> 核心源码：[src/hooks.rs](../../src/hooks.rs)、[src/install.rs](../../src/install.rs)、[hooks/](../../hooks/windows/agent-bridge-codex.json)、[plugin.json](../../plugin.json)、[SKILL.md](../../SKILL.md)、[skills/codex-worker/SKILL.md](../../skills/codex-worker/SKILL.md)、[skills/grok-worker/SKILL.md](../../skills/grok-worker/SKILL.md)、[skills/pi-worker/SKILL.md](../../skills/pi-worker/SKILL.md)
+> 核心源码：[src/hooks.rs](../../src/hooks.rs)、[src/install.rs](../../src/install.rs)、[hooks/](../../hooks/windows/agent-bridge-codex.json)、[plugin.json](../../plugin.json)、[SKILL.md](../../SKILL.md)、[skills/codex-worker/SKILL.md](../../skills/codex-worker/SKILL.md)、[skills/pi-worker/SKILL.md](../../skills/pi-worker/SKILL.md)
 
 ## 职责与边界
 

@@ -104,35 +104,6 @@ export function validateManifestsAndHooks(rootDir) {
   }
 
   for (const platformDir of ['unix', 'windows']) {
-    const grokRel = `hooks/${platformDir}/agent-bridge-grok.json`;
-    const grokAbs = join(rootDir, grokRel);
-    if (!existsSync(grokAbs)) {
-      errors.push(`Missing hook template: ${grokRel}`);
-    } else {
-      try {
-        const doc = JSON.parse(readFileSync(grokAbs, 'utf8'));
-        const eventKeys = Object.keys(doc.hooks || {});
-        if (eventKeys.length !== 14) {
-          errors.push(`${grokRel} expected 14 hook events, got ${eventKeys.length}`);
-        }
-        let proto5Count = 0;
-        for (const groups of Object.values(doc.hooks || {})) {
-          for (const group of groups || []) {
-            for (const handler of group.hooks || []) {
-              if (handler?.env?.AGENT_BRIDGE_HOOK_PROTOCOL === '5') {
-                proto5Count += 1;
-              }
-            }
-          }
-        }
-        if (proto5Count !== 14) {
-          errors.push(`${grokRel} expected 14 protocol=5 handlers, got ${proto5Count}`);
-        }
-      } catch (error) {
-        errors.push(`Invalid JSON in ${grokRel}: ${error.message}`);
-      }
-    }
-
     const codexRel = `hooks/${platformDir}/agent-bridge-codex.json`;
     const codexAbs = join(rootDir, codexRel);
     if (!existsSync(codexAbs)) {

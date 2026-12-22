@@ -89,8 +89,6 @@ pub(crate) fn plan_worker_launch(
     };
     if worker == WorkerKind::OpenCode {
         super::opencode::validate_selection(model.as_deref(), effort.is_some())?;
-    } else if worker == WorkerKind::CursorAgent {
-        super::cursor_agent::validate_options(model.as_deref(), effort.is_some())?;
     }
     let headless = worker
         .is_headless()
@@ -170,10 +168,7 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         effort_levels: Vec::new(),
         headless: worker.is_headless().then_some(Unknown),
         result: match worker {
-            WorkerKind::Agy
-            | WorkerKind::OpenCode
-            | WorkerKind::Gemini
-            | WorkerKind::CursorAgent => WorkerResultCapabilities {
+            WorkerKind::OpenCode | WorkerKind::Gemini => WorkerResultCapabilities {
                 completion_evidence: "unverified",
                 output: "unverified",
                 quota: Unknown,
@@ -183,7 +178,7 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
                 output: "pi_turn_transcript",
                 quota: Unknown,
             },
-            WorkerKind::Grok | WorkerKind::Codex => WorkerResultCapabilities {
+            WorkerKind::Codex => WorkerResultCapabilities {
                 completion_evidence: "worker_hooks",
                 output: "terminal_only",
                 quota: Unknown,
@@ -203,19 +198,10 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
     let Some(version_text) = probe_text(worker, bin, &["--version"]) else {
         return result;
     };
-    let version = if worker == WorkerKind::CursorAgent {
-        let Some(native) = super::cursor_agent::reported_version(&version_text) else {
-            return result;
-        };
-        result.version = Some(native.to_owned());
-        None
-    } else {
-        let Some(semver) = reported_version(worker, &version_text) else {
-            return result;
-        };
-        result.version = Some(semver.to_string());
-        Some(semver)
+    let Some(version) = reported_version(worker, &version_text) else {
+        return result;
     };
+    result.version = Some(version.to_string());
     result.availability = Available;
     let help_args: &[&str] = if worker == WorkerKind::OpenCode {
         &["run", "--help"]
@@ -226,23 +212,13 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         return result;
     };
     if let Some(source) = worker.headless_result_source() {
-        let headless = if worker == WorkerKind::Agy {
-            [
-                "--print",
-                "--disable-slash-commands",
-                "--no-server",
-                "--settings",
-            ]
-            .iter()
-            .all(|flag| option_line(&help, flag).is_some())
-                && option_line(&help, "--output-format")
-                    .is_some_and(|line| words(line).any(|value| value == "json"))
-        } else if worker == WorkerKind::Gemini {
+        let headless = if worker == WorkerKind::Gemini {
             option_line(&help, "--prompt").is_some() && gemini_json_output(&help)
         } else if worker == WorkerKind::OpenCode {
-            version.as_ref().is_some_and(|version| {
-                version.major == 2 && version.pre.is_empty() && *version >= Version::new(2, 0, 22)
-            }) && option_line(&help, "--standalone").is_some()
+            version.major == 2
+                && version.pre.is_empty()
+                && version >= Version::new(2, 0, 22)
+                && option_line(&help, "--standalone").is_some()
                 && declared_json_format(&help, "--format")
         } else {
             option_line(&help, "--print").is_some()
@@ -261,10 +237,7 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
     } else {
         Unsupported
     };
-    let Some(version) = version else {
-        result.effort = Unsupported;
-        return result;
-    };
+    let version = version;
     let flag = match worker {
         WorkerKind::Codex if option_line(&help, "--config").is_some() => {
             // Tagged config + protocol: 0.100.0 has the first six levels; 0.179.0 also has max.
@@ -299,7 +272,7 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
             }
             "--thinking"
         }
-        WorkerKind::Agy => {
+        WorkerKind::Codex => {
             let Some(line) = option_line(&help, "--effort") else {
                 result.effort = Unsupported;
                 return result;
@@ -314,10 +287,6 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
             if result.effort_levels.is_empty() {
                 return result;
             }
-            "--effort"
-        }
-        WorkerKind::Grok if option_line(&help, "--effort").is_some() => {
-            result.effort_levels.extend_from_slice(LEVELS);
             "--effort"
         }
         _ => {
@@ -405,12 +374,9 @@ fn reported_version(worker: WorkerKind, output: &str) -> Option<Version> {
     let output = output.trim();
     let product_names: &[&str] = match worker {
         WorkerKind::Codex => &["codex-cli", "codex"],
-        WorkerKind::Grok => &["grok build", "grok-build", "grok-cli", "grok"],
         WorkerKind::Pi => &["pi"],
-        WorkerKind::Agy => &["agy", "Antigravity CLI", "Antigravity"],
         WorkerKind::OpenCode => &["opencode", "OpenCode"],
         WorkerKind::Gemini => &["gemini", "Gemini CLI"],
-        WorkerKind::CursorAgent => return None,
     };
     let candidate = product_names
         .iter()
@@ -429,7 +395,6 @@ fn probe_text(worker: WorkerKind, bin: &OsStr, args: &[&str]) -> Option<String> 
     let mut command = match worker {
         WorkerKind::OpenCode => super::opencode::build_command(bin).ok()?,
         WorkerKind::Gemini => super::build_gemini_command(bin).ok()?,
-        WorkerKind::CursorAgent => super::cursor_agent::build_command(bin).ok()?,
         _ => build_probe_command(bin),
     };
     #[cfg(windows)]

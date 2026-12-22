@@ -243,7 +243,7 @@ impl TerminalApp {
 
     fn show_toolbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.strong("Grok Terminal");
+            ui.strong("Agent Bridge Terminal");
             ui.separator();
             ui.monospace(&self.session);
             ui.separator();

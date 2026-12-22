@@ -1,3 +1,4 @@
+# Security-Boundary: builds and publishes local artifacts; credentials are used only by GitHub release and npm publish steps.
 name: Build and Release
 
 on:
@@ -314,9 +315,10 @@ jobs:
             dist \
             "$root/agents" \
             "$root/skills/codex-worker" \
-            "$root/skills/grok-worker" \
+            "$root/skills/pi-worker" \
             "$root/hooks/windows" \
             "$root/hooks/unix" \
+            "$root/hooks/pi" \
             "$root/bin/windows-x86_64" \
             "$root/bin/windows-arm64" \
             "$root/bin/linux-x86_64" \
@@ -329,12 +331,11 @@ jobs:
           install -m 0644 SKILL.md "$root/SKILL.md"
           install -m 0644 plugin.json "$root/plugin.json"
           install -m 0644 skills/codex-worker/SKILL.md "$root/skills/codex-worker/SKILL.md"
-          install -m 0644 skills/grok-worker/SKILL.md "$root/skills/grok-worker/SKILL.md"
+          install -m 0644 skills/pi-worker/SKILL.md "$root/skills/pi-worker/SKILL.md"
           install -m 0644 agents/openai.yaml "$root/agents/openai.yaml"
-          install -m 0644 hooks/windows/agent-bridge-grok.json "$root/hooks/windows/agent-bridge-grok.json"
-          install -m 0644 hooks/unix/agent-bridge-grok.json "$root/hooks/unix/agent-bridge-grok.json"
           install -m 0644 hooks/windows/agent-bridge-codex.json "$root/hooks/windows/agent-bridge-codex.json"
           install -m 0644 hooks/unix/agent-bridge-codex.json "$root/hooks/unix/agent-bridge-codex.json"
+          install -m 0644 hooks/pi/agent-bridge-pi.mjs "$root/hooks/pi/agent-bridge-pi.mjs"
           install -m 0755 artifacts/binary-windows-x86_64/agent-bridge.exe "$root/bin/windows-x86_64/agent-bridge.exe"
           install -m 0755 artifacts/binary-windows-arm64/agent-bridge.exe "$root/bin/windows-arm64/agent-bridge.exe"
           install -m 0755 artifacts/binary-linux-x86_64/agent-bridge "$root/bin/linux-x86_64/agent-bridge"
@@ -342,11 +343,7 @@ jobs:
           install -m 0755 artifacts/binary-macos-x86_64/agent-bridge "$root/bin/macos-x86_64/agent-bridge"
           install -m 0755 artifacts/binary-macos-arm64/agent-bridge "$root/bin/macos-arm64/agent-bridge"
 
-          test "$(find "$root" -type f | wc -l)" -eq 17
-          for hook in "$root/hooks/windows/agent-bridge-grok.json" "$root/hooks/unix/agent-bridge-grok.json"; do
-            jq -e '.hooks | length == 14' "$hook" >/dev/null
-            jq -e '[.hooks[][].hooks[] | select(.env.AGENT_BRIDGE_HOOK_PROTOCOL == "5")] | length == 14' "$hook" >/dev/null
-          done
+          test "$(find "$root" -type f | wc -l)" -eq 15
           for hook in "$root/hooks/windows/agent-bridge-codex.json" "$root/hooks/unix/agent-bridge-codex.json"; do
             jq -e '.hooks | length == 8' "$hook" >/dev/null
           done
