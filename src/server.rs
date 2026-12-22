@@ -26,8 +26,6 @@ use crate::{
 
 #[cfg(unix)]
 use self::listener::{LegacyProbe, legacy_runtime_server_probe};
-#[cfg(all(test, unix))]
-use self::listener::{ProbeOutcome, probe_runtime_name, runtime_server_is_alive_for};
 use self::{
     http::{bind_web_ui, run_web_ui},
     ipc::handle_connection,

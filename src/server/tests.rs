@@ -15,6 +15,8 @@ use super::ws::{
     validate_events_websocket_request, web_socket_config,
 };
 use super::*;
+#[cfg(unix)]
+use super::listener::{ProbeOutcome, probe_runtime_name, runtime_server_is_alive_for};
 use crate::protocol::{ClientLeaseState, SessionPhase};
 use crate::session::tests::{
     test_host_with_expired_client_lease, test_host_with_poisoned_close_lock,
