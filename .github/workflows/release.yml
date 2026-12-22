@@ -10,6 +10,8 @@ on:
       source_run:
         required: true
         default: "51055139837"
+  repository_dispatch:
+    types: [publish-verified-release]
 
 permissions:
   contents: write
