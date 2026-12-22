@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde::Deserialize;
 
     fn hook_event(kind: HookEventKind) -> HookEvent {
         HookEvent {
@@ -22,7 +23,7 @@ mod tests {
             client_kind: None,
             client_session_id: None,
             request: Request::HookEvent {
-                worker: WorkerKind::Grok,
+                worker: WorkerKind::Codex,
                 provider_session_id: provider_session_id.to_owned(),
                 event,
             },
@@ -56,47 +57,6 @@ mod tests {
         let frame = encode_frame(&request).unwrap();
         assert_eq!(frame.last(), Some(&b'\n'));
         assert_eq!(decode_request(&frame).unwrap(), request);
-    }
-
-    #[test]
-    fn rejects_codex_only_flags_for_grok_worker() {
-        let with_sandbox = RequestEnvelope {
-            id: "r1".to_owned(),
-            client_kind: None,
-            client_session_id: None,
-            request: Request::Create {
-                pi_policy: None,
-                worker: WorkerKind::Grok,
-                cwd: ".".to_owned(),
-                prompt: None,
-                model: None,
-                effort: None,
-                owner: None,
-                always_approve: false,
-                sandbox: Some(CodexSandboxMode::WorkspaceWrite),
-                dangerously_bypass: false,
-            },
-        };
-        assert!(decode_request(&encode_frame(&with_sandbox).unwrap()).is_err());
-
-        let with_bypass = RequestEnvelope {
-            id: "r2".to_owned(),
-            client_kind: None,
-            client_session_id: None,
-            request: Request::Create {
-                pi_policy: None,
-                worker: WorkerKind::Grok,
-                cwd: ".".to_owned(),
-                prompt: None,
-                model: None,
-                effort: None,
-                owner: None,
-                always_approve: false,
-                sandbox: None,
-                dangerously_bypass: true,
-            },
-        };
-        assert!(decode_request(&encode_frame(&with_bypass).unwrap()).is_err());
     }
 
     #[test]
@@ -180,9 +140,13 @@ mod tests {
         }
 
         let restart = br#"{"id":"r1","request":{"method":"server_restart","params":{}}}"#;
-        assert!(matches!(decode_request(restart), Ok(RequestEnvelope {
-            request: Request::ServerRestart { if_idle: false }, ..
-        })));
+        assert!(matches!(
+            decode_request(restart),
+            Ok(RequestEnvelope {
+                request: Request::ServerRestart { if_idle: false },
+                ..
+            })
+        ));
         let legacy_close = br#"{"id":"r-legacy","request":{"method":"close_codex"}}"#;
         assert_eq!(
             decode_request(legacy_close).unwrap().request,
@@ -231,7 +195,7 @@ mod tests {
             client_session_id: None,
             request: Request::Create {
                 pi_policy: None,
-                worker: WorkerKind::Grok,
+                worker: WorkerKind::Codex,
                 cwd: ".".to_owned(),
                 prompt: None,
                 model: None,
@@ -526,7 +490,7 @@ mod tests {
             "r1",
             ResponseResult::Session(Box::new(SessionState {
                 session: "session-1".to_owned(),
-                worker: WorkerKind::Grok,
+                worker: WorkerKind::Codex,
                 client_kind: Some(ClientKind::Codex),
                 owner: Some("codex-thread-42".to_owned()),
                 client_session_id: Some("codex-client-42".to_owned()),
@@ -982,23 +946,14 @@ mod tests {
         event.result_turn = NonZeroU32::new(2);
         let mut encoded = serde_json::to_value(&event).unwrap();
         assert_eq!(encoded["result_turn"], 2);
-        assert_eq!(serde_json::from_value::<HookEvent>(encoded.clone()).unwrap(), event);
+        assert_eq!(
+            serde_json::from_value::<HookEvent>(encoded.clone()).unwrap(),
+            event
+        );
         encoded["result_turn"] = 0.into();
         assert!(serde_json::from_value::<HookEvent>(encoded).is_err());
 
         event.kind = HookEventKind::Progress;
         assert!(validate_hook_request("01234567-89ab-4def-8123-456789abcdef", &event).is_err());
-    }
-
-    #[test]
-    fn agy_worker_wire_name_is_distinct_from_host_and_gemini() {
-        assert_eq!(serde_json::from_str::<WorkerKind>(r#""agy""#).unwrap(), WorkerKind::Agy);
-        assert_eq!(WorkerKind::Agy.as_str(), "agy");
-        assert_eq!(
-            serde_json::from_str::<WorkerKind>(r#""gemini""#).unwrap(),
-            WorkerKind::Gemini
-        );
-        assert!(serde_json::from_str::<ClientKind>(r#""gemini""#).is_err());
-        assert!(serde_json::from_str::<WorkerKind>(r#""antigravity""#).is_err());
     }
 }

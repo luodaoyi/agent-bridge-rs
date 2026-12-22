@@ -10,9 +10,7 @@ fn empty_status() -> InstallationStatus {
         binary_current: false,
         codex_skill_installed: false,
         agy_plugin_installed: false,
-        grok_hooks_configured: false,
         codex_hooks_configured: false,
-        legacy_grok_bridge_path: None,
     }
 }
 

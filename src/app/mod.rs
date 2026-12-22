@@ -47,13 +47,10 @@ struct TerminalOptions {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum DoctorTarget {
     All,
-    Grok,
     Codex,
     Pi,
-    Agy,
     OpenCode,
     Gemini,
-    CursorAgent,
 }
 
 impl std::str::FromStr for DoctorTarget {
@@ -62,15 +59,12 @@ impl std::str::FromStr for DoctorTarget {
     fn from_str(value: &str) -> Result<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
             "all" => Ok(Self::All),
-            "grok" => Ok(Self::Grok),
             "codex" => Ok(Self::Codex),
             "pi" => Ok(Self::Pi),
-            "agy" => Ok(Self::Agy),
             "opencode" => Ok(Self::OpenCode),
             "gemini" => Ok(Self::Gemini),
-            "cursor-agent" => Ok(Self::CursorAgent),
             other => bail!(
-                "unsupported doctor worker target: {other}; expected 'all', 'grok', 'codex', 'pi', 'agy', 'opencode', 'gemini', or 'cursor-agent'"
+                "unsupported doctor worker target: {other}; expected 'all', 'codex', 'pi', 'opencode', or 'gemini'"
             ),
         }
     }
@@ -414,33 +408,21 @@ fn probe_worker(worker_kind: WorkerKind) -> Result<bool> {
 
 fn doctor(target: DoctorTarget) -> Result<i32> {
     let (ok, hooks_target) = match target {
-        DoctorTarget::Grok => (probe_worker(WorkerKind::Grok)?, Some(HooksTarget::Grok)),
         DoctorTarget::Codex => (probe_worker(WorkerKind::Codex)?, Some(HooksTarget::Codex)),
         DoctorTarget::Pi => {
             println!("[pi] hooks: session-scoped `-e` extension (local Pi config untouched)");
             (probe_worker(WorkerKind::Pi)?, None)
         }
-        DoctorTarget::Agy => (probe_worker(WorkerKind::Agy)?, None),
         DoctorTarget::OpenCode => (probe_worker(WorkerKind::OpenCode)?, None),
         DoctorTarget::Gemini => (probe_worker(WorkerKind::Gemini)?, None),
-        DoctorTarget::CursorAgent => (probe_worker(WorkerKind::CursorAgent)?, None),
         DoctorTarget::All => {
-            let grok_ok = probe_worker(WorkerKind::Grok)?;
             let codex_ok = probe_worker(WorkerKind::Codex)?;
             let pi_ok = probe_worker(WorkerKind::Pi)?;
-            let agy_ok = probe_worker(WorkerKind::Agy)?;
             let opencode_ok = probe_worker(WorkerKind::OpenCode)?;
             let gemini_ok = probe_worker(WorkerKind::Gemini)?;
-            let cursor_agent_ok = probe_worker(WorkerKind::CursorAgent)?;
             (
-                grok_ok
-                    || codex_ok
-                    || pi_ok
-                    || agy_ok
-                    || opencode_ok
-                    || gemini_ok
-                    || cursor_agent_ok,
-                Some(HooksTarget::All),
+                codex_ok || pi_ok || opencode_ok || gemini_ok,
+                Some(HooksTarget::Codex),
             )
         }
     };

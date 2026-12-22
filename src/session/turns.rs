@@ -195,7 +195,7 @@ impl Session {
         self.inner
             .lock()
             .map(|inner| inner.worker)
-            .unwrap_or(WorkerKind::Grok)
+            .unwrap_or(WorkerKind::Codex)
     }
 
     pub(super) fn created_at_ms(&self) -> Result<u64> {

@@ -25,13 +25,8 @@ pub(crate) fn ensure_worker_state_dir_writable(
 pub(crate) fn worker_state_dir(worker: WorkerKind, cwd: &Path) -> Option<PathBuf> {
     // Invoke-only: never probe or touch user local Pi configuration directories.
     let (env_name, default_dir) = match worker {
-        WorkerKind::Grok => ("GROK_HOME", ".grok"),
         WorkerKind::Codex => ("CODEX_HOME", ".codex"),
-        WorkerKind::Pi
-        | WorkerKind::Agy
-        | WorkerKind::OpenCode
-        | WorkerKind::Gemini
-        | WorkerKind::CursorAgent => {
+        WorkerKind::Pi | WorkerKind::OpenCode | WorkerKind::Gemini => {
             return None;
         }
     };
@@ -80,13 +75,10 @@ pub(crate) fn ensure_worker_state_dir_writable_at(
     provider_session_id: &str,
 ) -> Result<()> {
     let label = match worker {
-        WorkerKind::Grok => "Grok",
         WorkerKind::Codex => "Codex",
         WorkerKind::Pi => "Pi",
-        WorkerKind::Agy => "AGY",
         WorkerKind::OpenCode => "OpenCode",
         WorkerKind::Gemini => "Gemini",
-        WorkerKind::CursorAgent => "Cursor Agent",
     };
     let context = format!(
         "{label} state directory is not writable: {}. The Runtime may have inherited a filesystem sandbox; start agent-bridge server outside that sandbox and retry",

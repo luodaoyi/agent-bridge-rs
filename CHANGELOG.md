@@ -1,23 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.13.0 - 2026-12-22
 
-- Added a standalone OpenCode v2 one-shot Worker candidate for Codex hosts. Structured results require a matching session and terminal completion; live acceptance is separate.
-- Added a Cursor Agent CLI headless Worker candidate for Codex hosts. It does not treat the Cursor editor as an Agent or bypass permission prompts.
-
-- Added an opt-in, single-prompt AGY Worker candidate for Codex hosts with separate structured results and owned-process cleanup.
-- Added a separate, single-prompt Gemini CLI Worker candidate for Codex hosts. No AGY fallback or approval-policy override.
-- Added an opt-in, single-prompt AGY Worker validated on Windows x64 for Codex hosts with separate structured results and owned-process cleanup.
-- Distinguished verified Worker outcomes from terminal idleness, and bound exported Pi reports to a single session and continuous byte sequence.
-- Added the optional `agent-bridge-audit` local controller: frozen task contracts and paired executable validation, scoped Pi roles, complete request-bound reports, stable finding roots and bounded repair/audit budgets, recoverable host actions, truthful terminal reports, and offline installable entry points. Gemini remains the host responsible for evidence adjudication; model selectors come from configuration. Includes explicit live probes; default installation and tests leave user configuration unchanged.
-- Added per-launch reasoning effort, local Worker capability checks, and start receipts that distinguish requested and applied options from unverified effective settings.
-- Enforced the existing Worker matrix for recognized hosts: Codex can launch Grok or Pi, and AGY can launch Codex, Grok or Pi. Unlabeled manual calls are unchanged.
-- Added snapshot-bound audit validation on Linux with isolated target execution, protected acceptance evidence, and fail-closed behavior when Bubblewrap is unavailable.
-
-- Added opt-in Pi role policies through create --pi-policy: scoped file tools, disabled extension/MCP discovery and Shell entry points, and a session-bound initialization check enforced before queued input. Includes an explicit live Pi capability probe. Existing sessions remain unrestricted by default.
-
-- Recover controller-owned restricted Pi creates by their unique session binding without starting a duplicate session, and keep send progress when a late acknowledgement arrives.
-
+- Reduced the supported Worker set to Codex, Pi, OpenCode, and Gemini.
+- Removed legacy AGY, Grok, and Cursor Worker adapters and their launcher matrix tests.
+- Kept OpenCode and Gemini on the headless launch path with structured result handling.
+- Simplified the launcher test contract and updated the WebUI to show all supported Workers.
+- Verified Rust, Clippy, governance, WebUI, and launcher behavior with deterministic tests.
 ## 0.12.1 - 2026-12-18
 
 - Separated terminal output activity (`last_cursor`, `chunks`, `last_output_at_ms`, and client lease renewal) from task progress (`progress_revision`, `last_progress_kind`, `last_progress_at_ms`) so pure ANSI cursor/spinner/title redraws (including `Preparing tools...` animations) no longer reset `wait` stall timers; enhanced the session-scoped Pi `-e` extension (`hooks/pi/agent-bridge-pi.mjs`) to emit throttled, deduplicated, and sanitized `Progress` events (`turn_start`, `message_update`, `tool_execution_update`) and `tool_call_id`-tracked tool lifecycles, classified `WaitResult::wait_reason` (`completed`, `process_exited`, `waiting_for_input`, `stalled`, `tool_silent`, `wall_timeout`, `runtime_restarted`) without killing silent running tools, and added deterministic PTY and binary E2E regression tests in `test/launcher.test.js` and `test/pi-extension.test.mjs` (Issue #88).

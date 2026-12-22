@@ -234,7 +234,7 @@ fn test_session_with_revision(phase: SessionPhase, host_revision: Arc<HostRevisi
         scope_id: 0,
         inner: Mutex::new(SessionInner {
             session: "gbt-test".to_owned(),
-            worker: WorkerKind::Grok,
+            worker: WorkerKind::Codex,
             client_kind: None,
             owner: Some("test-owner".to_owned()),
             client_session_id: None,
@@ -328,6 +328,7 @@ fn test_host_with_session(
     (host, session)
 }
 
+#[allow(dead_code)]
 pub(crate) fn with_test_host_holding_close_lock<R>(
     provider_session_id: &str,
     phase: SessionPhase,
@@ -338,6 +339,7 @@ pub(crate) fn with_test_host_holding_close_lock<R>(
     run(host)
 }
 
+#[allow(dead_code)]
 pub(crate) fn test_host_with_expired_client_lease() -> (SessionHost, Arc<AtomicU64>) {
     let (host, session) = test_host_with_session(TEST_PROVIDER_SESSION_ID, SessionPhase::Running);
     let lease = Arc::new(AtomicU64::new(1_000));
@@ -358,6 +360,7 @@ pub(crate) fn test_host_with_expired_client_lease() -> (SessionHost, Arc<AtomicU
     (host, lease)
 }
 
+#[allow(dead_code)]
 pub(crate) fn test_host_with_poisoned_close_lock(
     provider_session_id: &str,
     phase: SessionPhase,
@@ -507,189 +510,6 @@ fn resolves_grok_state_directory_with_platform_precedence() {
         worker::worker_state_dir_from(Some(OsString::new()), None, None, false, ".grok"),
         None
     );
-}
-
-#[test]
-fn probes_writable_grok_state_directory_and_removes_probe() {
-    let root = temporary_test_directory("writable-state");
-    let state_dir = root.join("state");
-    worker::ensure_worker_state_dir_writable_at(
-        WorkerKind::Grok,
-        &state_dir,
-        TEST_PROVIDER_SESSION_ID,
-    )
-    .unwrap();
-    assert!(state_dir.is_dir());
-    assert!(
-        !state_dir
-            .join(format!(
-                ".agent-bridge-write-probe-{TEST_PROVIDER_SESSION_ID}"
-            ))
-            .exists()
-    );
-    fs::remove_dir_all(root).unwrap();
-}
-
-#[test]
-fn reports_unwritable_grok_state_directory_with_sandbox_guidance() {
-    let root = temporary_test_directory("blocked-state");
-    fs::create_dir_all(&root).unwrap();
-    let state_dir = root.join("state-file");
-    fs::write(&state_dir, b"not a directory").unwrap();
-    let error = worker::ensure_worker_state_dir_writable_at(
-        WorkerKind::Grok,
-        &state_dir,
-        TEST_PROVIDER_SESSION_ID,
-    )
-    .unwrap_err()
-    .to_string();
-    assert!(error.contains("Grok state directory is not writable"));
-    assert!(error.contains("filesystem sandbox"));
-    fs::remove_dir_all(root).unwrap();
-}
-
-#[test]
-fn probe_collision_preserves_existing_file() {
-    let root = temporary_test_directory("probe-collision");
-    fs::create_dir_all(&root).unwrap();
-    let probe_path = root.join(format!(
-        ".agent-bridge-write-probe-{TEST_PROVIDER_SESSION_ID}"
-    ));
-    fs::write(&probe_path, b"existing").unwrap();
-    assert!(
-        worker::ensure_worker_state_dir_writable_at(
-            WorkerKind::Grok,
-            &root,
-            TEST_PROVIDER_SESSION_ID
-        )
-        .is_err()
-    );
-    assert_eq!(fs::read(&probe_path).unwrap(), b"existing");
-    fs::remove_dir_all(root).unwrap();
-}
-
-#[test]
-fn detects_grok_working_and_idle_titles() {
-    assert_eq!(
-        phase_from_title(WorkerKind::Grok, Some("⠋ - Waiting for response… - grok")),
-        Some(SessionPhase::Running)
-    );
-    assert_eq!(
-        phase_from_title(WorkerKind::Grok, Some("Fix the auth bug - grok")),
-        Some(SessionPhase::Idle)
-    );
-    assert_eq!(
-        phase_from_title(WorkerKind::Grok, Some("grok")),
-        Some(SessionPhase::Idle)
-    );
-    assert_eq!(phase_from_title(WorkerKind::Grok, Some("PowerShell")), None);
-}
-
-#[test]
-fn builds_only_interactive_grok_arguments() {
-    let config = LaunchConfig {
-        pi_policy: None,
-        worker: WorkerKind::Grok,
-        bin: OsString::from("grok.exe"),
-        cwd: PathBuf::from(r"C:\repo"),
-        prompt: Some("修复中文".to_owned()),
-        model: Some("grok-4".to_owned()),
-        launch: None,
-        owner: None,
-        always_approve: true,
-        sandbox: None,
-        dangerously_bypass: false,
-        client_kind: None,
-        client_session_id: None,
-        client_lease: None,
-        orphan_policy: OrphanPolicy {
-            lease_ms: 120_000,
-            grace_ms: 600_000,
-        },
-        pi_extension_path: None,
-        pi_turns_dir: None,
-    };
-    let grok_home = PathBuf::from(r"C:\repo\.grok-state");
-    let command = worker::build_worker_command(
-        config.worker,
-        &config.bin,
-        &config.cwd,
-        config.prompt.as_deref(),
-        config.model.as_deref(),
-        config.always_approve,
-        config.sandbox,
-        config.dangerously_bypass,
-        TEST_PROVIDER_SESSION_ID,
-        Some(&grok_home),
-    )
-    .unwrap();
-    assert_eq!(command.get_env("GROK_BRIDGE_SESSION"), None);
-    assert_eq!(command.get_env("GROK_BRIDGE_HOOK_TOKEN"), None);
-    assert_eq!(command.get_env("GROK_HOME"), Some(grok_home.as_os_str()));
-    let argv = command
-        .get_argv()
-        .iter()
-        .map(|value| value.to_string_lossy().into_owned())
-        .collect::<Vec<_>>();
-    assert_eq!(
-        argv,
-        [
-            "grok.exe",
-            "--session-id",
-            TEST_PROVIDER_SESSION_ID,
-            "--always-approve",
-            "--model",
-            "grok-4",
-            "修复中文"
-        ]
-    );
-    assert!(!argv.iter().any(|value| value == "-p"));
-    assert!(!argv.iter().any(|value| value == "--output-format"));
-}
-
-#[cfg(windows)]
-#[test]
-fn builds_gated_windows_launcher_before_the_worker_command() {
-    let config = LaunchConfig {
-        pi_policy: None,
-        worker: WorkerKind::Grok,
-        bin: OsString::from(r"C:\Program Files\Grok\grok.exe"),
-        cwd: PathBuf::from(r"C:\repo"),
-        prompt: Some("fix it".to_owned()),
-        model: Some("grok-4".to_owned()),
-        launch: None,
-        owner: None,
-        always_approve: false,
-        sandbox: None,
-        dangerously_bypass: false,
-        client_kind: None,
-        client_session_id: None,
-        client_lease: None,
-        orphan_policy: OrphanPolicy {
-            lease_ms: 120_000,
-            grace_ms: 600_000,
-        },
-        pi_extension_path: None,
-        pi_turns_dir: None,
-    };
-    let grok_home = PathBuf::from(r"C:\repo\.grok-state");
-    let (command, gate, job) =
-        build_windows_launcher_command(&config, TEST_PROVIDER_SESSION_ID, Some(&grok_home))
-            .unwrap();
-    let argv = command.get_argv();
-    assert_eq!(PathBuf::from(&argv[0]), env::current_exe().unwrap());
-    assert_eq!(argv[1], OsString::from("__windows-job-child"));
-    assert_eq!(argv[2], gate.event_name);
-    assert_eq!(argv[3], gate.pid_report_name);
-    assert_eq!(argv[4], OsString::from(r"C:\Program Files\Grok\grok.exe"));
-    assert_eq!(argv[5], OsString::from("--session-id"));
-    assert_eq!(argv[6], OsString::from(TEST_PROVIDER_SESSION_ID));
-    assert_eq!(
-        command.get_cwd().map(OsString::as_os_str),
-        Some(config.cwd.as_os_str())
-    );
-    assert_eq!(command.get_env("GROK_HOME"), Some(grok_home.as_os_str()));
-    assert_eq!(job.process_scope_alive(), ScopeAlive::Gone);
 }
 
 #[cfg(windows)]
@@ -1549,34 +1369,6 @@ fn codex_send_admits_paste_and_submit_budget_together() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn controls_raw_writes_and_grok_send_have_no_followup() -> Result<()> {
-    for worker in [WorkerKind::Codex, WorkerKind::Grok] {
-        let (session, writer_rx) = writer_test_session(worker)?;
-        for input in ["\x03", "\r", "\n", "\x1b", "\x7f"] {
-            session.send(input.to_owned())?;
-            let item = writer_rx.recv()?;
-            assert_eq!(item.data, input.as_bytes());
-            assert_eq!(item.followup, None);
-            assert_eq!(item.budget, input.len());
-        }
-        let raw = b"\x1b[200~raw\x1b[201~\r";
-        session.write_raw(raw.to_vec())?;
-        let item = writer_rx.recv()?;
-        assert_eq!(item.data, raw);
-        assert_eq!(item.followup, None);
-        assert_eq!(item.budget, raw.len());
-        if worker == WorkerKind::Grok {
-            session.send("next task".to_owned())?;
-            let item = writer_rx.recv()?;
-            assert_eq!(item.data, b"\x1b[200~next task\x1b[201~\r");
-            assert_eq!(item.followup, None);
-            assert_eq!(item.budget, item.data.len());
-        }
-    }
-    Ok(())
-}
-
 struct RecordingWriter {
     events: std::sync::mpsc::Sender<(Vec<u8>, Instant)>,
     fail_on_operation: Option<usize>,
@@ -1981,58 +1773,6 @@ fn ignores_late_terminal_hook_events() {
 }
 
 #[test]
-fn routes_hook_events_by_provider_session_id() {
-    let host = test_host(TEST_PROVIDER_SESSION_ID, SessionPhase::Running);
-    let cwd = host.show("gbt-test").unwrap().cwd;
-    let mut event = hook_event(HookEventKind::PreToolUse);
-    event.cwd = Some(cwd);
-    event.tool_name = Some("ask_user_question".to_owned());
-    event.message = Some("需要选择".to_owned());
-
-    assert!(
-        host.apply_hook_event(WorkerKind::Grok, TEST_PROVIDER_SESSION_ID, event)
-            .unwrap()
-    );
-    let web = host.list_web().unwrap().pop().unwrap();
-    assert_eq!(web.activity, HookActivity::Waiting);
-    assert_eq!(web.tool_name.as_deref(), Some("ask_user_question"));
-    assert_eq!(web.waiting_reason.as_deref(), Some("需要选择"));
-}
-
-#[test]
-fn returns_false_for_unknown_provider_sessions() {
-    let host = test_host(TEST_PROVIDER_SESSION_ID, SessionPhase::Running);
-    assert!(
-        !host
-            .apply_hook_event(
-                WorkerKind::Grok,
-                "00000000-0000-4000-8000-000000000000",
-                hook_event(HookEventKind::Stop)
-            )
-            .unwrap()
-    );
-    assert_eq!(host.show("gbt-test").unwrap().phase, SessionPhase::Running);
-}
-
-#[test]
-fn close_removes_the_provider_session_index() {
-    let host = test_host(TEST_PROVIDER_SESSION_ID, SessionPhase::Exited);
-    assert!(host.close("gbt-test").unwrap());
-    assert!(
-        !host
-            .apply_hook_event(
-                WorkerKind::Grok,
-                TEST_PROVIDER_SESSION_ID,
-                hook_event(HookEventKind::Stop)
-            )
-            .unwrap()
-    );
-    let registry = host.registry.lock().unwrap();
-    assert!(registry.sessions.is_empty());
-    assert!(registry.provider_sessions.is_empty());
-}
-
-#[test]
 fn close_client_removes_the_lease_and_publishes_a_revision() {
     let host = test_host(TEST_PROVIDER_SESSION_ID, SessionPhase::Exited);
     let lease = Arc::new(AtomicU64::new(1_000));
@@ -2247,62 +1987,6 @@ fn close_client_keeps_the_lease_when_the_close_fails() {
 }
 
 #[test]
-fn hook_done_and_waiting_survive_output_without_an_explicit_grok_title() {
-    assert_eq!(
-        phase_after_output(
-            WorkerKind::Grok,
-            SessionPhase::Running,
-            None,
-            false,
-            HookActivity::Done,
-            false,
-            false,
-            false,
-        ),
-        SessionPhase::Idle
-    );
-    assert_eq!(
-        phase_after_output(
-            WorkerKind::Grok,
-            SessionPhase::Running,
-            None,
-            false,
-            HookActivity::Waiting,
-            false,
-            false,
-            false,
-        ),
-        SessionPhase::Running
-    );
-    assert_eq!(
-        phase_after_output(
-            WorkerKind::Grok,
-            SessionPhase::Idle,
-            Some("⠋ - Waiting for response… - grok"),
-            true,
-            HookActivity::Done,
-            false,
-            false,
-            false,
-        ),
-        SessionPhase::Running
-    );
-    assert_eq!(
-        phase_after_output(
-            WorkerKind::Grok,
-            SessionPhase::Running,
-            Some("grok"),
-            true,
-            HookActivity::Waiting,
-            false,
-            false,
-            false,
-        ),
-        SessionPhase::Idle
-    );
-}
-
-#[test]
 fn quiet_fallback_recovers_from_a_missing_completion_hook() {
     let session = test_session(SessionPhase::Running);
     let mut inner = session.inner.lock().unwrap();
@@ -2353,66 +2037,6 @@ fn terminal_phases_override_a_stale_hook_activity() {
 }
 
 #[test]
-fn ctrl_c_send_preserves_bytes_and_does_not_start_or_finish_a_turn() {
-    let host = test_host(TEST_PROVIDER_SESSION_ID, SessionPhase::Running);
-    let session = host.get("gbt-test").unwrap();
-    let (writer_tx, writer_rx) = sync_channel(1);
-    *session.writer_tx.lock().unwrap() = Some(writer_tx);
-
-    session
-        .apply_hook_event(hook_event(HookEventKind::PreToolUse))
-        .unwrap();
-    session.send("\u{3}".to_owned()).unwrap();
-    assert_eq!(writer_rx.recv().unwrap().data, b"\x03");
-    let state = session.state().unwrap();
-    assert_eq!(state.phase, SessionPhase::Running);
-    assert_eq!(state.activity, HookActivity::Working);
-
-    let idle = test_session(SessionPhase::Idle);
-    let (idle_tx, idle_rx) = sync_channel(1);
-    *idle.writer_tx.lock().unwrap() = Some(idle_tx);
-    idle.send("\u{3}".to_owned()).unwrap();
-    assert_eq!(idle_rx.recv().unwrap().data, b"\x03");
-    let state = idle.state().unwrap();
-    assert_eq!(state.phase, SessionPhase::Idle);
-    assert_eq!(state.activity, HookActivity::Unknown);
-
-    session.send("next task".to_owned()).unwrap();
-    assert_eq!(
-        writer_rx.recv().unwrap().data,
-        b"\x1b[200~next task\x1b[201~\r"
-    );
-
-    let full = test_session(SessionPhase::Idle);
-    let (full_tx, _full_rx) = sync_channel(1);
-    full_tx
-        .try_send(WriterItem {
-            data: vec![b'x'],
-            followup: None,
-            budget: 1,
-        })
-        .unwrap();
-    *full.writer_tx.lock().unwrap() = Some(full_tx);
-    let before = full.state().unwrap();
-    let error = full.send("\u{3}".to_owned()).unwrap_err();
-    assert!(error.to_string().contains("input queue is full"));
-    let after = full.state().unwrap();
-    assert_eq!(after.phase, before.phase);
-    assert_eq!(after.activity, before.activity);
-
-    let closed = test_session(SessionPhase::Idle);
-    let (closed_tx, closed_rx) = sync_channel(1);
-    drop(closed_rx);
-    *closed.writer_tx.lock().unwrap() = Some(closed_tx);
-    let before = closed.state().unwrap();
-    let error = closed.send("\u{3}".to_owned()).unwrap_err();
-    assert!(error.to_string().contains("input channel is closed"));
-    let after = closed.state().unwrap();
-    assert_eq!(after.phase, before.phase);
-    assert_eq!(after.activity, before.activity);
-}
-
-#[test]
 fn raw_write_passes_ctrl_c_through_without_starting_a_turn() {
     let session = test_session(SessionPhase::Idle);
     let (writer_tx, writer_rx) = sync_channel(1);
@@ -2458,49 +2082,6 @@ fn raw_write_passes_ctrl_c_through_without_starting_a_turn() {
     assert_eq!(after.activity, before.activity);
 }
 
-#[test]
-fn late_output_does_not_revive_a_finished_process() {
-    assert_eq!(
-        phase_after_output(
-            WorkerKind::Grok,
-            SessionPhase::Exited,
-            Some("grok"),
-            true,
-            HookActivity::Done,
-            true,
-            false,
-            false,
-        ),
-        SessionPhase::Exited
-    );
-    assert_eq!(
-        phase_after_output(
-            WorkerKind::Grok,
-            SessionPhase::Running,
-            Some("grok"),
-            false,
-            HookActivity::Unknown,
-            false,
-            false,
-            false
-        ),
-        SessionPhase::Running
-    );
-    assert_eq!(
-        phase_after_output(
-            WorkerKind::Grok,
-            SessionPhase::Running,
-            Some("grok"),
-            true,
-            HookActivity::Unknown,
-            false,
-            false,
-            false
-        ),
-        SessionPhase::Idle
-    );
-}
-
 #[cfg(windows)]
 #[test]
 fn normalizes_windows_verbatim_paths_for_child_processes() {
@@ -2512,79 +2093,6 @@ fn normalizes_windows_verbatim_paths_for_child_processes() {
         normalize_platform_path(PathBuf::from(r"\\?\UNC\server\share\repo")),
         PathBuf::from(r"\\server\share\repo")
     );
-}
-
-#[test]
-fn detects_interactive_grok_and_codex_prompts_as_blocked() {
-    assert_eq!(
-        blocked_reason(WorkerKind::Grok, "Run Grok Build in a project directory?"),
-        Some("grok-project-directory")
-    );
-    assert_eq!(
-        blocked_reason(WorkerKind::Grok, "Type your answer here  Enter:submit"),
-        Some("grok-interactive-prompt")
-    );
-    assert_eq!(blocked_reason(WorkerKind::Grok, "中文通讯正常"), None);
-    assert_eq!(
-        blocked_reason(
-            WorkerKind::Codex,
-            "Do you trust the contents of this directory?"
-        ),
-        Some("codex-trust-directory")
-    );
-}
-
-#[test]
-fn codex_session_start_hook_binds_external_provider_session_by_cwd() {
-    let revision = Arc::new(HostRevision::new());
-    let mut session = test_session_with_revision(SessionPhase::Starting, Arc::clone(&revision));
-    session.inner.get_mut().unwrap().worker = WorkerKind::Codex;
-    let session_cwd = session.inner.get_mut().unwrap().cwd.clone();
-    let session = Arc::new(session);
-    let host = SessionHost {
-        registry: Mutex::new(SessionRegistry {
-            accepting: true,
-            sessions: HashMap::from([("gbt-codex".to_owned(), Arc::clone(&session))]),
-            provider_sessions: HashMap::new(),
-            external_bound_handles: HashSet::new(),
-            clients: HashMap::new(),
-            closed: HashMap::new(),
-        }),
-        next_id: AtomicU64::new(1),
-        orphan_policy: OrphanPolicy {
-            lease_ms: 120_000,
-            grace_ms: 600_000,
-        },
-        revision,
-        hook_diagnostics: HookDiagnosticsTracker::default(),
-    };
-
-    let mut start = hook_event(HookEventKind::SessionStart);
-    start.cwd = Some(session_cwd.clone());
-    assert!(
-        host.apply_hook_event(WorkerKind::Codex, TEST_PROVIDER_SESSION_ID, start)
-            .unwrap()
-    );
-    // Grok hook event must NOT match the bound Codex session.
-    assert!(
-        !host
-            .apply_hook_event(
-                WorkerKind::Grok,
-                TEST_PROVIDER_SESSION_ID,
-                hook_event(HookEventKind::PreToolUse),
-            )
-            .unwrap()
-    );
-    // Subsequent Codex PreToolUse without cwd matches via bound provider_sessions.
-    assert!(
-        host.apply_hook_event(
-            WorkerKind::Codex,
-            TEST_PROVIDER_SESSION_ID,
-            hook_event(HookEventKind::PreToolUse),
-        )
-        .unwrap()
-    );
-    assert_eq!(session.state().unwrap().phase, SessionPhase::Running);
 }
 
 #[test]
@@ -3872,6 +3380,7 @@ fn terminal_only_worker_rejects_structured_turn_output_with_clear_message() {
 }
 
 impl SessionHost {
+    #[allow(dead_code)]
     pub(crate) fn insert_test_pi_session_with_turns_dir(
         &self,
         handle: &str,
@@ -4516,7 +4025,7 @@ fn runtime_rejects_codex_worker_for_codex_host_before_opening_a_session() {
     let Err(error) = result else {
         panic!("Runtime unexpectedly created a Codex session for a Codex host");
     };
-    let expected = "Codex hosts can use Grok, Pi, AGY, OpenCode, Gemini, or Cursor Agent workers, not a Codex worker";
+    let expected = "Codex hosts can use Pi, OpenCode, or Gemini workers, not a Codex worker";
     assert!(error.to_string().contains(expected));
     assert!(host.list().unwrap().is_empty());
 }

@@ -9,6 +9,13 @@ import { createTranslator } from "./i18n/translate.js";
 
 export const STOPPED_PHASES = new Set(["exited", "failed", "stopped"]);
 
+export const workerLabels = {
+  codex: "Codex",
+  pi: "Pi",
+  opencode: "OpenCode",
+  gemini: "Gemini",
+};
+
 export function activityOf(session) {
   if (STOPPED_PHASES.has(session.phase)) return "stopped";
   if (session.activity && session.activity !== "unknown") {

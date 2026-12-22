@@ -9,12 +9,12 @@ use serde::Serialize;
 
 use crate::{hooks, protocol::WorkerKind};
 
-mod assets;
-mod executable;
-mod paths;
 #[cfg(test)]
 mod tests;
 
+mod assets;
+mod executable;
+mod paths;
 use assets::{extract_agy_plugin_files, extract_codex_skill_files};
 pub(crate) use executable::install_binary;
 use executable::same_file_contents;
@@ -52,15 +52,12 @@ pub struct InstallationStatus {
     pub binary_current: bool,
     pub codex_skill_installed: bool,
     pub agy_plugin_installed: bool,
-    pub grok_hooks_configured: bool,
     pub codex_hooks_configured: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub legacy_grok_bridge_path: Option<String>,
 }
 
 impl InstallationStatus {
     pub fn hooks_configured(&self) -> bool {
-        self.grok_hooks_configured && self.codex_hooks_configured
+        self.codex_hooks_configured
     }
 
     pub fn display(&self) -> &'static str {
@@ -72,9 +69,7 @@ impl InstallationStatus {
             && self.hooks_configured()
         {
             "已安装且为最新版本"
-        } else if self.binary_installed
-            && (self.grok_hooks_configured || self.codex_hooks_configured)
-        {
+        } else if self.binary_installed && self.codex_hooks_configured {
             "部分已配置或需要更新"
         } else if self.binary_installed {
             "二进制已安装，但 Hooks 未完整配置"
@@ -92,10 +87,7 @@ pub struct ApplyResult {
     pub legacy_binaries: Vec<PathBuf>,
     pub codex_skill_root: Option<PathBuf>,
     pub agy_plugin_root: Option<PathBuf>,
-    pub grok_hooks: PathBuf,
     pub codex_hooks: Option<PathBuf>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub legacy_grok_bridge_reminder: Option<PathBuf>,
 }
 
 impl ApplyResult {
@@ -116,12 +108,8 @@ impl ApplyResult {
         if let Some(root) = &self.agy_plugin_root {
             parts.push(format!("AGY Plugin {}", root.display()));
         }
-        parts.push(format!("Grok Hooks {}", self.grok_hooks.display()));
         if let Some(hooks) = &self.codex_hooks {
             parts.push(format!("Codex Hooks {}", hooks.display()));
-        }
-        if let Some(legacy) = &self.legacy_grok_bridge_reminder {
-            parts.push(format!("提示：检测到旧版 {}，可手动删除", legacy.display()));
         }
         parts.join("；")
     }
@@ -147,12 +135,6 @@ pub fn apply_from(source: &Path, paths: &Paths, target: InstallTarget) -> Result
     }
 
     let hook_binary = &paths.global_binary;
-    let grok_hook_status =
-        hooks::install_at_path(WorkerKind::Grok, hook_binary, &paths.grok_hooks_file)?;
-    if !grok_hook_status.installed {
-        bail!("Grok Hooks 安装失败");
-    }
-
     if install_agy {
         let codex_hook_status =
             hooks::install_at_path(WorkerKind::Codex, hook_binary, &paths.codex_hooks_file)?;
@@ -161,11 +143,6 @@ pub fn apply_from(source: &Path, paths: &Paths, target: InstallTarget) -> Result
         }
     }
 
-    let legacy_grok_bridge_reminder = paths
-        .legacy_grok_hooks_file
-        .exists()
-        .then(|| paths.legacy_grok_hooks_file.clone());
-
     Ok(ApplyResult {
         global_binary: paths.global_binary.clone(),
         global_version_binary: paths.global_version_binary.clone(),
@@ -173,9 +150,7 @@ pub fn apply_from(source: &Path, paths: &Paths, target: InstallTarget) -> Result
         legacy_binaries: paths.legacy_binaries(),
         codex_skill_root: install_codex.then(|| paths.codex_skill_root.clone()),
         agy_plugin_root: install_agy.then(|| paths.agy_plugin_root.clone()),
-        grok_hooks: paths.grok_hooks_file.clone(),
         codex_hooks: install_agy.then(|| paths.codex_hooks_file.clone()),
-        legacy_grok_bridge_reminder,
     })
 }
 
@@ -193,27 +168,13 @@ pub fn status(paths: &Paths) -> Result<InstallationStatus> {
         && paths
             .agy_plugin_root
             .join("skills/codex-worker/SKILL.md")
-            .is_file()
-        && paths
-            .agy_plugin_root
-            .join("skills/grok-worker/SKILL.md")
             .is_file();
 
-    let grok_hooks_status = hooks::status_at_path(
-        WorkerKind::Grok,
-        &paths.global_binary,
-        &paths.grok_hooks_file,
-    )?;
     let codex_hooks_status = hooks::status_at_path(
         WorkerKind::Codex,
         &paths.global_binary,
         &paths.codex_hooks_file,
     )?;
-
-    let legacy_grok_bridge_path = paths
-        .legacy_grok_hooks_file
-        .exists()
-        .then(|| paths.legacy_grok_hooks_file.display().to_string());
 
     Ok(InstallationStatus {
         global_binary: paths.global_binary.clone(),
@@ -224,9 +185,7 @@ pub fn status(paths: &Paths) -> Result<InstallationStatus> {
         binary_current,
         codex_skill_installed,
         agy_plugin_installed,
-        grok_hooks_configured: grok_hooks_status.installed,
         codex_hooks_configured: codex_hooks_status.installed,
-        legacy_grok_bridge_path,
     })
 }
 
@@ -236,12 +195,7 @@ pub fn uninstall(target: InstallTarget) -> Result<bool> {
 }
 
 pub fn uninstall_from(paths: &Paths, target: InstallTarget) -> Result<bool> {
-    let mut changed = hooks::uninstall_at_path(
-        WorkerKind::Grok,
-        &paths.global_binary,
-        &paths.grok_hooks_file,
-    )?
-    .changed;
+    let mut changed = false;
     if matches!(target, InstallTarget::All | InstallTarget::Agy) {
         let codex_status = hooks::uninstall_at_path(
             WorkerKind::Codex,

@@ -37,7 +37,6 @@ fn rejects_malformed_owner_path_segments() {
         assert!(percent_decode_path_segment(value).is_err(), "{value}");
     }
 }
-
 #[test]
 fn extracts_close_routes_without_overlapping_prefix_and_suffix() {
     assert_eq!(

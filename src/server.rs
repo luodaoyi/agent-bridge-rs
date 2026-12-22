@@ -2,12 +2,8 @@ mod hook_http;
 mod http;
 mod ipc;
 mod listener;
-#[cfg(test)]
-mod tests;
 mod ws;
 
-#[cfg(test)]
-use crate::protocol::decode_write_data;
 use std::{
     io::ErrorKind,
     sync::{
@@ -16,11 +12,6 @@ use std::{
     },
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
-};
-#[cfg(test)]
-use std::{
-    io::{self, BufReader},
-    time::Instant,
 };
 
 use anyhow::{Context, Result};

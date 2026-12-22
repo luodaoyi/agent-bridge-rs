@@ -11,10 +11,10 @@ use serde_json::{Map, Value};
 
 mod config;
 pub(crate) mod http_fallback;
+use config::{hook_command, install_at, status_at, uninstall_at};
+
 #[cfg(test)]
 mod tests;
-
-use config::{hook_command, install_at, status_at, uninstall_at};
 
 use crate::{
     install::{self, Paths},
@@ -25,14 +25,8 @@ use crate::{
     transport,
 };
 
-const GROK_HOOK_FILE_NAME: &str = "agent-bridge.json";
-const LEGACY_GROK_HOOK_FILE_NAME: &str = "grok-bridge.json";
 const CODEX_HOOK_FILE_NAME: &str = "hooks.json";
-const MANAGED_ENV_NAME: &str = "AGENT_BRIDGE_MANAGED";
-const MANAGED_ENV_VALUE: &str = "1";
-const PROTOCOL_ENV_NAME: &str = "AGENT_BRIDGE_HOOK_PROTOCOL";
 const PROTOCOL_ENV_VALUE: &str = "5";
-const GROK_PROVIDER_SESSION_ENV_NAME: &str = "GROK_SESSION_ID";
 const CODEX_PROVIDER_SESSION_ENV_NAME: &str = "AGENT_BRIDGE_SESSION_ID";
 const MAX_STDIN_BYTES: usize = 256 * 1024;
 const MAX_PROVIDER_SESSION_ID_BYTES: usize = 256;
@@ -43,8 +37,6 @@ const HOOK_TIMEOUT_SECONDS: u64 = 2;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum HooksTarget {
-    All,
-    Grok,
     Codex,
 }
 
@@ -53,32 +45,11 @@ impl std::str::FromStr for HooksTarget {
 
     fn from_str(value: &str) -> Result<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
-            "all" => Ok(Self::All),
-            "grok" => Ok(Self::Grok),
             "codex" => Ok(Self::Codex),
-            other => bail!(
-                "unsupported hooks worker target: {other}; expected 'all', 'grok', or 'codex'"
-            ),
+            other => bail!("unsupported hooks worker target: {other}; expected 'codex'"),
         }
     }
 }
-
-const GROK_HOOK_EVENTS: [HookSpec; 14] = [
-    HookSpec::lifecycle("SessionStart"),
-    HookSpec::lifecycle("UserPromptSubmit"),
-    HookSpec::lifecycle("Stop"),
-    HookSpec::lifecycle("StopFailure"),
-    HookSpec::lifecycle("SessionEnd"),
-    HookSpec::tool("PreToolUse"),
-    HookSpec::tool("PostToolUse"),
-    HookSpec::tool("PostToolUseFailure"),
-    HookSpec::tool("PermissionDenied"),
-    HookSpec::lifecycle("Notification"),
-    HookSpec::lifecycle("SubagentStart"),
-    HookSpec::lifecycle("SubagentStop"),
-    HookSpec::lifecycle("PreCompact"),
-    HookSpec::lifecycle("PostCompact"),
-];
 
 const CODEX_HOOK_EVENTS: [HookSpec; 8] = [
     HookSpec::lifecycle("SessionStart"),
@@ -99,23 +70,12 @@ pub(crate) struct HookInstallStatus {
     pub(crate) changed: bool,
     pub(crate) events_found: usize,
     pub(crate) events_expected: usize,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) legacy_grok_bridge_path: Option<String>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub(crate) struct AllHooksInstallStatus {
-    pub(crate) grok: HookInstallStatus,
-    pub(crate) codex: HookInstallStatus,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) legacy_grok_bridge_path: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(untagged)]
 pub(crate) enum HooksCommandStatus {
     Single(HookInstallStatus),
-    All(AllHooksInstallStatus),
 }
 
 #[derive(Clone, Copy)]
@@ -142,13 +102,8 @@ impl HookSpec {
 
 fn events_for(worker: WorkerKind) -> &'static [HookSpec] {
     match worker {
-        WorkerKind::Grok => &GROK_HOOK_EVENTS,
         WorkerKind::Codex => &CODEX_HOOK_EVENTS,
-        WorkerKind::Pi
-        | WorkerKind::Agy
-        | WorkerKind::OpenCode
-        | WorkerKind::Gemini
-        | WorkerKind::CursorAgent => &[],
+        WorkerKind::Pi | WorkerKind::OpenCode | WorkerKind::Gemini => &[],
     }
 }
 
@@ -161,11 +116,8 @@ pub(crate) fn run_ingress_fail_open(worker: WorkerKind) {
     }
 
     let env_name = match worker {
-        WorkerKind::Grok => GROK_PROVIDER_SESSION_ENV_NAME,
         WorkerKind::Codex | WorkerKind::Pi => CODEX_PROVIDER_SESSION_ENV_NAME,
-        WorkerKind::Agy | WorkerKind::OpenCode | WorkerKind::Gemini | WorkerKind::CursorAgent => {
-            return;
-        }
+        WorkerKind::OpenCode | WorkerKind::Gemini => return,
     };
     let provider_session_id = env::var(env_name).ok();
     let Some((provider_session_id, event)) =
@@ -221,84 +173,39 @@ pub(crate) fn install_target(target: HooksTarget) -> Result<HooksCommandStatus> 
         install::install_binary(&env::current_exe()?, &paths)?;
     }
     match target {
-        HooksTarget::Grok => Ok(HooksCommandStatus::Single(install_for(WorkerKind::Grok)?)),
         HooksTarget::Codex => Ok(HooksCommandStatus::Single(install_for(WorkerKind::Codex)?)),
-        HooksTarget::All => {
-            let grok = install_for(WorkerKind::Grok)?;
-            let codex = install_for(WorkerKind::Codex)?;
-            let legacy_grok_bridge_path = grok.legacy_grok_bridge_path.clone();
-            Ok(HooksCommandStatus::All(AllHooksInstallStatus {
-                grok,
-                codex,
-                legacy_grok_bridge_path,
-            }))
-        }
     }
 }
 
 pub(crate) fn status_target(target: HooksTarget) -> Result<HooksCommandStatus> {
     match target {
-        HooksTarget::Grok => Ok(HooksCommandStatus::Single(status_for(WorkerKind::Grok)?)),
         HooksTarget::Codex => Ok(HooksCommandStatus::Single(status_for(WorkerKind::Codex)?)),
-        HooksTarget::All => {
-            let grok = status_for(WorkerKind::Grok)?;
-            let codex = status_for(WorkerKind::Codex)?;
-            let legacy_grok_bridge_path = grok.legacy_grok_bridge_path.clone();
-            Ok(HooksCommandStatus::All(AllHooksInstallStatus {
-                grok,
-                codex,
-                legacy_grok_bridge_path,
-            }))
-        }
     }
 }
 
 pub(crate) fn uninstall_target(target: HooksTarget) -> Result<HooksCommandStatus> {
     match target {
-        HooksTarget::Grok => Ok(HooksCommandStatus::Single(uninstall_for(WorkerKind::Grok)?)),
         HooksTarget::Codex => Ok(HooksCommandStatus::Single(uninstall_for(
             WorkerKind::Codex,
         )?)),
-        HooksTarget::All => {
-            let grok = uninstall_for(WorkerKind::Grok)?;
-            let codex = uninstall_for(WorkerKind::Codex)?;
-            let legacy_grok_bridge_path = grok.legacy_grok_bridge_path.clone();
-            Ok(HooksCommandStatus::All(AllHooksInstallStatus {
-                grok,
-                codex,
-                legacy_grok_bridge_path,
-            }))
-        }
     }
 }
 
 pub(crate) fn install_for(worker: WorkerKind) -> Result<HookInstallStatus> {
     let path = hook_file_path(worker)?;
     let command = current_hook_command(worker)?;
-    let mut status = install_at(worker, &path, &command)?;
-    if worker == WorkerKind::Grok {
-        status.legacy_grok_bridge_path = legacy_grok_hook_path().map(|p| p.display().to_string());
-    }
-    Ok(status)
+    install_at(worker, &path, &command)
 }
 
 pub(crate) fn status_for(worker: WorkerKind) -> Result<HookInstallStatus> {
     let path = hook_file_path(worker)?;
-    let mut status = status_at_path(worker, &Paths::discover()?.global_binary, &path)?;
-    if worker == WorkerKind::Grok {
-        status.legacy_grok_bridge_path = legacy_grok_hook_path().map(|p| p.display().to_string());
-    }
-    Ok(status)
+    status_at_path(worker, &Paths::discover()?.global_binary, &path)
 }
 
 pub(crate) fn uninstall_for(worker: WorkerKind) -> Result<HookInstallStatus> {
     let path = hook_file_path(worker)?;
     let command = current_hook_command(worker)?;
-    let mut status = uninstall_at(worker, &path, &command)?;
-    if worker == WorkerKind::Grok {
-        status.legacy_grok_bridge_path = legacy_grok_hook_path().map(|p| p.display().to_string());
-    }
-    Ok(status)
+    uninstall_at(worker, &path, &command)
 }
 
 pub fn install_at_path(
@@ -328,35 +235,6 @@ pub fn uninstall_at_path(
 ) -> Result<HookInstallStatus> {
     let command = hook_command(worker, binary)?;
     uninstall_at(worker, hook_path, &command)
-}
-
-pub(crate) fn legacy_grok_hook_path() -> Option<PathBuf> {
-    legacy_grok_hook_path_from(
-        env::var_os("GROK_HOME"),
-        env::var_os("HOME"),
-        env::var_os("USERPROFILE"),
-    )
-    .filter(|path| path.exists())
-}
-
-fn legacy_grok_hook_path_from(
-    grok_home: Option<OsString>,
-    home: Option<OsString>,
-    user_profile: Option<OsString>,
-) -> Option<PathBuf> {
-    let grok_home = non_empty(grok_home);
-    let home = non_empty(home);
-    let user_profile = non_empty(user_profile);
-    let root = if let Some(grok_home) = grok_home {
-        PathBuf::from(grok_home)
-    } else {
-        #[cfg(windows)]
-        let home = user_profile.or(home)?;
-        #[cfg(not(windows))]
-        let home = home.or(user_profile)?;
-        PathBuf::from(home).join(".grok")
-    };
-    Some(root.join("hooks").join(LEGACY_GROK_HOOK_FILE_NAME))
 }
 
 struct LimitedInput {
@@ -494,43 +372,18 @@ fn sanitize_text(value: &str, max_bytes: usize) -> Option<String> {
 
 pub(crate) fn hook_file_path(worker: WorkerKind) -> Result<PathBuf> {
     match worker {
-        WorkerKind::Grok => grok_hook_file_path_from(
-            env::var_os("GROK_HOME"),
-            env::var_os("HOME"),
-            env::var_os("USERPROFILE"),
-        ),
         WorkerKind::Codex => codex_hook_file_path_from(
             env::var_os("CODEX_HOME"),
             env::var_os("HOME"),
             env::var_os("USERPROFILE"),
         ),
-        WorkerKind::Agy | WorkerKind::OpenCode | WorkerKind::Gemini | WorkerKind::CursorAgent => {
+        WorkerKind::OpenCode | WorkerKind::Gemini => {
             bail!("Headless Worker does not install global hooks")
         }
         WorkerKind::Pi => {
             bail!("Pi Agent uses session-scoped `-e` extensions and does not install global hooks")
         }
     }
-}
-
-fn grok_hook_file_path_from(
-    grok_home: Option<OsString>,
-    home: Option<OsString>,
-    user_profile: Option<OsString>,
-) -> Result<PathBuf> {
-    let grok_home = non_empty(grok_home);
-    let home = non_empty(home);
-    let user_profile = non_empty(user_profile);
-    let root = if let Some(grok_home) = grok_home {
-        PathBuf::from(grok_home)
-    } else {
-        #[cfg(windows)]
-        let home = user_profile.or(home);
-        #[cfg(not(windows))]
-        let home = home.or(user_profile);
-        PathBuf::from(home.context("GROK_HOME, HOME, and USERPROFILE are not set")?).join(".grok")
-    };
-    Ok(root.join("hooks").join(GROK_HOOK_FILE_NAME))
 }
 
 fn codex_hook_file_path_from(

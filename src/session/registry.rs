@@ -4,6 +4,7 @@ mod hooks;
 
 pub(crate) use close::CloseError;
 
+use super::policy::PiPolicy;
 use super::*;
 
 #[derive(Clone, Copy)]
