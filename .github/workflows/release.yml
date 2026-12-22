@@ -5,9 +5,11 @@ on:
   workflow_dispatch:
     inputs:
       tag:
+        type: string
         required: true
         default: v0.13.0
       source_run:
+        type: string
         required: true
         default: "51055139837"
   repository_dispatch:
