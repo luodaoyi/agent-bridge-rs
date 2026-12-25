@@ -137,6 +137,90 @@ fn builds_codex_command_with_dangerously_bypass() {
 }
 
 #[test]
+fn parses_windows_native_exe_shims() {
+    let dir = Path::new("bin");
+    let pnpm = concat!(
+        "@SETLOCAL\r\n",
+        r#"@"%~dp0\..\global\v11\c9dc-1a2a170935e-f68dbf1ac82de6a1\node_modules\opencode-ai\bin\opencode.exe"   %*"#,
+        "\r\n"
+    );
+    let npm = "\"%dp0%\\node_modules\\opencode-ai\\bin\\opencode.exe\"   %*\r\n";
+    for (shim, relative) in [
+        (
+            pnpm,
+            "../global/v11/c9dc-1a2a170935e-f68dbf1ac82de6a1/node_modules/opencode-ai/bin/opencode.exe",
+        ),
+        (npm, "node_modules/opencode-ai/bin/opencode.exe"),
+        (
+            r#"  @ "%dp0%/NODE_MODULES/my package/tool.EXE" %*"#,
+            "NODE_MODULES/my package/tool.EXE",
+        ),
+    ] {
+        let mut expected = dir.to_path_buf();
+        expected.extend(relative.split('/'));
+        assert_eq!(
+            parse_windows_node_cmd_shim(dir, shim),
+            Some((expected.into_os_string(), Vec::new())),
+            "{shim}"
+        );
+    }
+}
+
+#[test]
+fn rejects_invalid_windows_native_exe_shims() {
+    for shim in [
+        r#""%~dp0\node_modules\tool.exe" --extra %*"#,
+        r#""%~dp0\node_modules\tool.exe" %* && echo done"#,
+        r#""C:\node_modules\tool.exe" %*"#,
+        r#""%dp0%\my_node_modules\tool.exe" %*"#,
+        r#""%dp0%\node_modules\pkg\..\tool.exe" %*"#,
+        r#""%dp0%/node_modules/../node_modules/tool.exe" %*"#,
+        r#""%dp0%\node_modules\tool.cmd" %*"#,
+    ] {
+        assert_eq!(
+            parse_windows_node_cmd_shim(Path::new("bin"), shim),
+            None,
+            "{shim}"
+        );
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn opencode_runs_windows_native_exe_shim() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    let target = dir
+        .path()
+        .join("global/v11/pkg/node_modules/opencode-ai/bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::create_dir_all(&target).unwrap();
+    fs::copy(
+        std::env::current_exe().unwrap(),
+        target.join("opencode.exe"),
+    )
+    .unwrap();
+    let cmd_path = bin.join("opencode.cmd");
+    fs::write(
+        &cmd_path,
+        concat!(
+            "@SETLOCAL\r\n",
+            r#"@"%~dp0\..\global\v11\pkg\node_modules\opencode-ai\bin\opencode.exe"   %*"#,
+            "\r\n"
+        ),
+    )
+    .unwrap();
+
+    let output = crate::worker::opencode::build_command(cmd_path.as_os_str())
+        .unwrap()
+        .arg("--help")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(!output.stdout.is_empty());
+}
+
+#[test]
 fn parses_pnpm_and_npm_windows_cmd_node_shims() {
     let dir = tempfile::tempdir().unwrap();
     let shim_content = r#"@SETLOCAL

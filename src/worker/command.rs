@@ -99,7 +99,7 @@ pub(crate) fn parse_windows_node_cmd_shim(
     content: &str,
 ) -> Option<(OsString, Vec<OsString>)> {
     for raw_line in content.lines() {
-        let line = raw_line.trim();
+        let line = raw_line.trim().trim_start_matches('@').trim_start();
         if !line.contains("%*") || !line.to_ascii_lowercase().contains("node_modules") {
             continue;
         }
@@ -122,6 +122,18 @@ pub(crate) fn parse_windows_node_cmd_shim(
         }
         if !current.is_empty() {
             tokens.push(current);
+        }
+
+        if tokens.len() == 2 && tokens[1] == "%*" {
+            let unquoted = strip_enclosing_quotes(&tokens[0]);
+            let mut segments = unquoted.split(['\\', '/']);
+            if unquoted.to_ascii_lowercase().ends_with(".exe")
+                && segments.any(|part| part.eq_ignore_ascii_case("node_modules"))
+                && !segments.any(|part| part == "..")
+                && let Some(exe_path) = expand_cmd_dir_token(unquoted, cmd_dir)
+            {
+                return Some((exe_path.into_os_string(), Vec::new()));
+            }
         }
 
         for token in tokens {
