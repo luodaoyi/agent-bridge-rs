@@ -117,7 +117,7 @@ impl Session {
             data.extend_from_slice(b"\x1b[201~");
             match worker {
                 WorkerKind::Codex => (data, Some((CODEX_PASTE_SUBMIT_DELAY, b"\r".to_vec()))),
-                WorkerKind::OpenCode | WorkerKind::Gemini => {
+                WorkerKind::OpenCode | WorkerKind::Agy => {
                     bail!("headless worker is single-prompt; use close to cancel it")
                 }
                 WorkerKind::Pi => {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Replaced the standalone Gemini CLI Worker with the AGY headless Worker; the four core Workers are Codex, Pi, OpenCode, and AGY.
+
 - Windows Worker capability probes and headless launches now unwrap pnpm/npm `.cmd` shims that target native `.exe` files (Refs #114).
 
 ## 0.13.0 - 2026-12-22

@@ -957,3 +957,24 @@ mod tests {
         assert!(validate_hook_request("01234567-89ab-4def-8123-456789abcdef", &event).is_err());
     }
 }
+
+#[test]
+fn core_worker_names_round_trip_and_retired_workers_are_rejected() {
+    for (worker, name, source) in [
+        (WorkerKind::Codex, "codex", None),
+        (WorkerKind::Pi, "pi", None),
+        (WorkerKind::OpenCode, "opencode", Some("opencode_headless_jsonl")),
+        (WorkerKind::Agy, "agy", Some("agy_headless_json")),
+    ] {
+        assert_eq!(name.parse::<WorkerKind>().unwrap(), worker);
+        assert_eq!(worker.as_str(), name);
+        assert_eq!(worker.headless_result_source(), source);
+        let wire = serde_json::to_value(worker).unwrap();
+        assert_eq!(wire, name);
+        assert_eq!(serde_json::from_value::<WorkerKind>(wire).unwrap(), worker);
+    }
+    for name in ["gemini", "grok", "cursor-agent"] {
+        assert!(name.parse::<WorkerKind>().is_err());
+        assert!(serde_json::from_value::<WorkerKind>(serde_json::json!(name)).is_err());
+    }
+}

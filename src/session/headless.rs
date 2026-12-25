@@ -14,20 +14,21 @@ use crate::protocol::WorkerKind;
 const MAX_REPLY_BYTES: u64 = 4 * 1024 * 1024;
 
 #[derive(Deserialize)]
-struct GeminiReply {
+struct AgYReply {
+    conversation_id: String,
+    status: String,
     response: String,
-    #[serde(rename = "stats")]
-    _stats: serde_json::Map<String, serde_json::Value>,
-    error: Option<serde_json::Value>,
 }
 
-fn parse_gemini_reply(stdout: &[u8]) -> Result<String> {
-    let reply: GeminiReply =
-        serde_json::from_slice(stdout).context("invalid Gemini result envelope")?;
-    if reply.error.is_some() || reply.response.trim().is_empty() {
-        bail!("Gemini did not return a complete response");
+fn parse_reply(stdout: &[u8]) -> Result<AgYReply> {
+    let reply: AgYReply = serde_json::from_slice(stdout).context("invalid AGY result envelope")?;
+    if reply.status != "SUCCESS"
+        || reply.conversation_id.trim().is_empty()
+        || reply.response.trim().is_empty()
+    {
+        bail!("AGY did not return a complete response");
     }
-    Ok(reply.response)
+    Ok(reply)
 }
 
 pub(super) fn wrap(config: &super::LaunchConfig) -> Result<CommandBuilder> {
@@ -47,20 +48,14 @@ pub(super) fn wrap(config: &super::LaunchConfig) -> Result<CommandBuilder> {
     command.cwd(config.cwd.as_os_str());
     command.arg(match config.worker {
         WorkerKind::OpenCode => "__opencode-headless",
-        WorkerKind::Gemini => "__gemini-headless",
+        WorkerKind::Agy => "__agy-headless",
         _ => bail!("worker does not use the headless launch path"),
     });
     command.arg(dir.as_os_str());
     command.arg(&config.bin);
     match config.worker {
         WorkerKind::OpenCode => command.args(crate::worker::opencode::launch_args(prompt, launch)),
-        WorkerKind::Gemini => {
-            if let Some(model) = launch.model() {
-                command.arg(format!("--model={model}"));
-            }
-            command.arg("--output-format=json");
-            command.arg(format!("--prompt={prompt}"));
-        }
+        WorkerKind::Agy => command.args(crate::worker::agy_launch_args(prompt, launch)),
         _ => bail!("worker does not use the headless launch path"),
     }
     crate::worker::strip_parent_host_env(&mut command);
@@ -72,14 +67,18 @@ pub(crate) fn run(worker: WorkerKind, mut args: impl Iterator<Item = OsString>) 
     let program = args.next().context("missing headless executable")?;
     let mut command = match worker {
         WorkerKind::OpenCode => crate::worker::opencode::build_command(program.as_os_str())?,
-        WorkerKind::Gemini => crate::worker::build_gemini_command(&program)?,
+        WorkerKind::Agy => crate::worker::build_probe_command(program.as_os_str()),
         _ => bail!("worker does not use the headless launch path"),
     };
     command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(if worker == WorkerKind::Agy {
+            Stdio::inherit()
+        } else {
+            Stdio::null()
+        });
     let mut child = command
         .spawn()
         .with_context(|| format!("could not start {worker}"))?;
@@ -104,7 +103,7 @@ pub(crate) fn run(worker: WorkerKind, mut args: impl Iterator<Item = OsString>) 
     }
     let response = match worker {
         WorkerKind::OpenCode => super::opencode::parse_reply(&stdout)?,
-        WorkerKind::Gemini => parse_gemini_reply(&stdout)?,
+        WorkerKind::Agy => parse_reply(&stdout)?.response,
         _ => bail!("worker does not use the headless launch path"),
     };
     let dir = Path::new(&dir);
@@ -112,4 +111,27 @@ pub(crate) fn run(worker: WorkerKind, mut args: impl Iterator<Item = OsString>) 
     file.write_all(response.as_bytes())?;
     file.persist_noclobber(dir.join("turn-1.txt"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn agy_reply_requires_one_complete_sourced_object() {
+        let reply = parse_reply(
+            r#"{"conversation_id":"actual-id","status":"SUCCESS","response":"测试结果","metadata":{}}"#
+                .as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(reply.response, "测试结果");
+        for bad in [
+            r#"{"conversation_id":"","status":"SUCCESS","response":"missing source"}"#,
+            r#"{"conversation_id":"id","status":"ERROR","response":"partial"}"#,
+            r#"{"conversation_id":"id","status":"SUCCESS","response":""}"#,
+            r#"{"conversation_id":"id","status":"SUCCESS","response":"first"} {}"#,
+        ] {
+            assert!(parse_reply(bad.as_bytes()).is_err());
+        }
+    }
 }

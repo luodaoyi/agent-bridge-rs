@@ -14,7 +14,7 @@ pub(crate) enum WorkerKind {
     Pi,
     #[serde(rename = "opencode")]
     OpenCode,
-    Gemini,
+    Agy,
 }
 
 impl WorkerKind {
@@ -23,7 +23,7 @@ impl WorkerKind {
             Self::Codex => "codex",
             Self::Pi => "pi",
             Self::OpenCode => "opencode",
-            Self::Gemini => "gemini",
+            Self::Agy => "agy",
         }
     }
 
@@ -34,7 +34,7 @@ impl WorkerKind {
     pub(crate) const fn headless_result_source(self) -> Option<&'static str> {
         match self {
             Self::OpenCode => Some("opencode_headless_jsonl"),
-            Self::Gemini => Some("gemini_headless_json"),
+            Self::Agy => Some("agy_headless_json"),
             Self::Codex | Self::Pi => None,
         }
     }
@@ -54,10 +54,10 @@ impl FromStr for WorkerKind {
             "codex" => Ok(Self::Codex),
             "pi" => Ok(Self::Pi),
             "opencode" => Ok(Self::OpenCode),
-            "gemini" => Ok(Self::Gemini),
-            other => bail!(
-                "unsupported worker: {other}; expected 'codex', 'pi', 'opencode', or 'gemini'"
-            ),
+            "agy" => Ok(Self::Agy),
+            other => {
+                bail!("unsupported worker: {other}; expected 'codex', 'pi', 'opencode', or 'agy'")
+            }
         }
     }
 }

@@ -49,13 +49,13 @@
 </p>
 
 > [!NOTE]
-> `agent-bridge` is a 100% local-first runtime with zero cloud relays, zero credential extraction, and zero telemetry — invoking only your locally installed official CLIs (`codex`, `pi`, `opencode`, `gemini`) over isolated `agent-bridge-runtime-v1-*` IPC and `127.0.0.1:47654` loopback endpoints. See [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md) for boundaries and release history.
+> `agent-bridge` is a 100% local-first runtime with zero cloud relays, zero credential extraction, and zero telemetry — invoking only your locally installed official CLIs (`codex`, `pi`, `opencode`, `agy`) over isolated `agent-bridge-runtime-v1-*` IPC and `127.0.0.1:47654` loopback endpoints. See [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md) for boundaries and release history.
 
 ---
 
 ## ⚡ 30-Second Quick Start
 
-> **Prerequisites**: Install and authenticate at least one worker CLI on your machine (`codex --version`, `pi --version`, `opencode --version`, or `gemini --version`). `agent-bridge` invokes `pi` as-is and never mutates `~/.pi/`.
+> **Prerequisites**: Install and authenticate at least one worker CLI on your machine (`codex --version`, `pi --version`, `opencode --version`, or `agy --version`). `agent-bridge` invokes `pi` as-is and never mutates `~/.pi/`.
 
 > [!TIP]
 > **Install via CLI in one command:**
@@ -132,9 +132,9 @@ Compared against open-source **Codex / Antigravity bridges, MCP wrappers, and su
 | Route | Supervisor (Plan &amp; Gate) | Worker (Edit &amp; Self-Test) | Isolation &amp; Config Hygiene |
 | --- | --- | --- | --- |
 | **AGY → Codex** | Antigravity plans, audits diffs, and runs adversarial challenges | `codex` edits and tests in an isolated worktree | Non-destructive merge into `~/.codex/hooks.json` |
-| **AGY → Grok** | Antigravity plans and challenges | `grok` executes implementation tasks | 14 lifecycle hooks in `~/.grok/hooks/agent-bridge.json` |
 | **AGY → Pi** | Antigravity plans and challenges | `pi` executes implementation tasks | Invoke-only via private `-e` extension; zero `~/.pi/` writes |
-| **Codex → Grok** | `codex` plans and reviews | `grok` executes implementation tasks | Shared `CODEX_THREAD_ID` lease &amp; `close-client` cleanup |
+| **Codex → OpenCode** | `codex` plans and reviews | `opencode` runs a single headless task | Private server and structured JSONL result |
+| **Codex → AGY** | `codex` plans and reviews | `agy` runs a single headless task | Session settings, structured JSON result, optional model and effort |
 | **Codex → Pi** | `codex` plans and reviews | `pi` executes implementation tasks | Invoke-only with optional `--model provider/id[:thinking]` |
 
 ---

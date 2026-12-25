@@ -237,7 +237,7 @@ fn event_has_expected_hook(
 fn is_managed_handler(worker: WorkerKind, handler: &Value) -> bool {
     match worker {
         WorkerKind::Codex => command_matches_managed_worker(handler, WorkerKind::Codex),
-        WorkerKind::Pi | WorkerKind::OpenCode | WorkerKind::Gemini => false,
+        WorkerKind::Pi | WorkerKind::OpenCode | WorkerKind::Agy => false,
     }
 }
 
@@ -277,7 +277,7 @@ fn is_expected_handler(worker: WorkerKind, handler: &Value, command: &str) -> bo
     }
     match worker {
         WorkerKind::Codex => handler.get("env").is_none(),
-        WorkerKind::Pi | WorkerKind::OpenCode | WorkerKind::Gemini => false,
+        WorkerKind::Pi | WorkerKind::OpenCode | WorkerKind::Agy => false,
     }
 }
 
@@ -340,7 +340,7 @@ fn add_managed_hooks(worker: WorkerKind, document: &mut Value, command: &str) ->
                     "timeout": HOOK_TIMEOUT_SECONDS,
                 })
             }
-            WorkerKind::OpenCode | WorkerKind::Gemini => {
+            WorkerKind::OpenCode | WorkerKind::Agy => {
                 bail!("Headless Worker does not install global hooks")
             }
             WorkerKind::Pi => bail!(
