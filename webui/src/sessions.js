@@ -14,6 +14,7 @@ export const workerLabels = {
   pi: "Pi",
   opencode: "OpenCode",
   agy: "AGY",
+  dsh: "DSH",
 };
 
 export function activityOf(session) {

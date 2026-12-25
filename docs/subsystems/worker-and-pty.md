@@ -52,7 +52,7 @@ Pi 的 `output --out` 以首个响应锁定轮次，验证同会话、轮次和�
 
 ## AGY CLI 单次 Worker（#112）
 
-核心 Worker 为 Codex、Pi、OpenCode 和 AGY CLI；仅已识别的 Codex 宿主可 `create --worker agy --prompt …`。无标记手工调用、AGY 自派、`terminal --worker agy`、Pi 角色策略和显式自动批准均不支持。不会用 Gemini CLI 代替 AGY。按 `AGY_BIN`、PATH、官方默认位置解析（Windows PATH 按目录顺序检查 `.exe`、`.cmd`、`.bat`，随后回退 `%LOCALAPPDATA%/agy/bin/agy.exe`），`doctor --worker agy` 只查本机版本与 `--help`，不登录、不发模型请求。
+核心 Worker 为 Codex、Pi、OpenCode、AGY CLI 和 DSH；仅已识别的 Codex 宿主可 `create --worker agy --prompt …`。无标记手工调用、AGY 自派、`terminal --worker agy`、Pi 角色策略和显式自动批准均不支持。不会用 Gemini CLI 代替 AGY。按 `AGY_BIN`、PATH、官方默认位置解析（Windows PATH 按目录顺序检查 `.exe`、`.cmd`、`.bat`，随后回退 `%LOCALAPPDATA%/agy/bin/agy.exe`），`doctor --worker agy` 只查本机版本与 `--help`，不登录、不发模型请求。
 
 以独立参数调用官方 [Antigravity CLI](https://antigravity.google/docs/cli/reference/) 的单次 JSON 模式，关闭 slash 扩展、使用嵌入语言服务器，不附加权限绕过。使用会话级 `--settings` 和 `{"agentMode":""}` 固定标准模式，不继承 AGY 无界面启动可能采用的 `auto` 模式，也不写入全局配置；缺少此选项时只探测，不派发任务。既有用户权限规则仍然生效；这不是受限审计模式或 OS 沙箱。AGY 无界面模式可能拒绝需批准的工具后继续完成，因此成功 JSON 只证明收到答复，不证明工具副作用或工程验收。
 
@@ -79,6 +79,16 @@ AGY 跑在现有 Runtime 创建的进程组或 Job Object 里；`close --session
 按 [Cursor 支持说明](https://forum.cursor.com/t/cursor-cli-on-windows-official-way-to-run-headless-without-powershell-wrapper/179972) 的 JSON 模式，Bridge 以离散 argv 启动 `agent --print --output-format json [--model <native-id>] -- <prompt>`，stdout 必须只含一个结构化成功结果：`type=result`、`subtype=success`、`is_error=false`、非空原生会话 ID 和文本，并且进程成功退出。未观察到完整结果（例如审批或登录等待）、错误、非零退出、超限和取消不发布报告；不推断审批状态、模型或实际副作用。结果按 Bridge 会话原子写入，通过 `output --session <handle> --turn 1` 读取（来源 `cursor_agent_headless_json`）。现有 Runtime 进程组或 Job Object 负责停止本次拥有的进程。
 
 Windows 原生发行版有 PowerShell 包装入口，但供应商尚未文档化稳定的直接启动路径；本候选只接受原生可执行文件或可解包为直接 Node 调用的 npm/pnpm shim，不把提示词交给通用 shell。遇到原生包装脚本或缺少安全入口时只报告阻塞，不安装、不切 WSL、不改用户配置。macOS/Linux 和 Windows 的真实账户验收均未运行。默认离线覆盖用替身；经授权、确认可限制额外写入后，使用待验二进制和当前原生登录执行 `node scripts/cursor-agent-worker-probe.mjs --run-live <绝对 Bridge 路径> <绝对 Cursor Agent 路径> <系统临时目录下专用空目录的绝对路径> [模型]`。记录真实版本/平台、请求与传递参数、随机文件读取、无越界写入和本次关闭；探针不修改登录配置，不替代 OS 隔离。
+
+## DeepSeek Harness 单次 Worker（#151）
+
+DSH 是第 5 个核心 Worker。已识别的 AGY 和 Codex 宿主均可 `create --worker dsh --prompt …`；未标记或 unknown 宿主拒绝。OpenCode 和 AGY 仍只允许 Codex 宿主。DSH 拒绝 `--model`、`--effort`、`--always-approve`、`--pi-policy`、终端创建和后续输入，模型及档位由 DSH profile 配置；不安装 Hooks、不改 profile、不声称实际模型或档位已验证。
+
+[src/worker/dsh.rs](../../src/worker/dsh.rs) 按 `DSH_BIN`、PATH、平台默认安装路径解析。Windows PATH 按目录顺序查找 exe/cmd/bat，再查 `%LOCALAPPDATA%/Programs/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd`；macOS 查 `/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh`，其他 Unix 查 `~/.local/bin/dsh`。`doctor --worker dsh`（亦包含在 all 中）只执行 `--version` 和 `--profile headless --help`，要求声明 `--json`，每次探测上限 5 秒，接受如 0.3.0-rc.4 的 SemVer 预发布版本，不发推理请求。
+
+[src/session/headless.rs](../../src/session/headless.rs) 通过 `__dsh-headless` 包装，在既有进程组或 Job Object 中启动 `dsh --profile headless --json -`。独立线程写入 UTF-8 stdin 并关闭管道发送 EOF，同时有界读取 stdout（4 MiB），stderr 不作为结果。[src/session/dsh.rs](../../src/session/dsh.rs) 要求有效 UTF-8、末尾换行、先有非空 sessionId 的 session 事件且归属不变；只允许 status/text/thinking/reasoning/tool_call/tool_result 中间事件，turn_end 与 final 必须 reason.kind=completed。仅成功退出且同会话 final 含非空文本后原子发布第 1 轮，来源 `dsh_headless_jsonl`。错误、未知事件、截断、终态缺失及 final 后事件均拒绝。
+
+离线门禁只启动临时替身，覆盖两个宿主、stdin/EOF、选项拒绝、结果及取消；不等于真实账户验收。显式原生探针：`node scripts/dsh-worker-probe.mjs --run-live <绝对 Bridge 路径> <绝对 DSH 路径> <系统临时目录下专用空目录的绝对路径>`。复用正常本机登录，校验 sample.txt 随机内容和清理，不修改凭据或全局配置；探针不是 OS 沙箱。
 
 ## 验证命令
 

@@ -19,7 +19,7 @@ pub(crate) enum HookEffect {
 
 pub(crate) fn blocked_reason(worker: WorkerKind, screen: &str) -> Option<&'static str> {
     match worker {
-        WorkerKind::OpenCode | WorkerKind::Agy => None,
+        WorkerKind::OpenCode | WorkerKind::Agy | WorkerKind::Dsh => None,
         WorkerKind::Codex => {
             if screen.contains("Trust this directory")
                 || screen.contains("Do you trust the contents of this directory?")
@@ -59,7 +59,7 @@ pub(crate) fn phase_from_title(worker: WorkerKind, title: Option<&str>) -> Optio
     let title = title?.trim();
     let lower = title.to_ascii_lowercase();
     let suffix = match worker {
-        WorkerKind::OpenCode | WorkerKind::Agy => return None,
+        WorkerKind::OpenCode | WorkerKind::Agy | WorkerKind::Dsh => return None,
         WorkerKind::Codex => "codex",
         WorkerKind::Pi => {
             // Pi sets initial ConPTY title to "pi" before extensions/prompt start;

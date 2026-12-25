@@ -259,7 +259,7 @@ impl Session {
         };
         if worker != WorkerKind::Pi && !worker.is_headless() {
             bail!(
-                "structured turn output is only available for Pi, OpenCode, and AGY sessions (session {handle} is {worker}; show only captures the current screen, use read for raw terminal output)"
+                "structured turn output is only available for Pi, OpenCode, AGY, and DSH sessions (session {handle} is {worker}; show only captures the current screen, use read for raw terminal output)"
             );
         }
         let Some(dir) = self.turns_dir.as_deref() else {

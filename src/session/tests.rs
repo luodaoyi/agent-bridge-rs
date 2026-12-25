@@ -3374,7 +3374,7 @@ fn terminal_only_worker_rejects_structured_turn_output_with_clear_message() {
     let session = test_session(SessionPhase::Idle);
     let err = session.read_turn_output(None, 0, 4096).unwrap_err();
     let msg = format!("{err:#}");
-    let supported = "only available for Pi, OpenCode, and AGY sessions";
+    let supported = "only available for Pi, OpenCode, AGY, and DSH sessions";
     assert!(msg.contains(supported), "{msg}");
     assert!(msg.contains("read"), "{msg}");
 }
@@ -4025,7 +4025,7 @@ fn runtime_rejects_codex_worker_for_codex_host_before_opening_a_session() {
     let Err(error) = result else {
         panic!("Runtime unexpectedly created a Codex session for a Codex host");
     };
-    let expected = "Codex hosts can use Pi, OpenCode, or AGY workers, not a Codex worker";
+    let expected = "Codex hosts can use Pi, OpenCode, AGY, or DSH workers, not a Codex worker";
     assert!(error.to_string().contains(expected));
     assert!(host.list().unwrap().is_empty());
 }
