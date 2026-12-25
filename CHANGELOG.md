@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Windows Worker capability probes and headless launches now unwrap pnpm/npm `.cmd` shims that target native `.exe` files (Refs #114).
+
 ## 0.13.0 - 2026-12-22
 
 - Reduced the supported Worker set to Codex, Pi, OpenCode, and Gemini.
