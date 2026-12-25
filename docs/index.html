@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>agent-bridge — Local Rust PTY Multi-Agent Runtime</title>
-  <meta name="description" content="One local Rust PTY daemon for Antigravity, Codex, Grok Build, and Pi Agent — with 15-locale live WebUI and native egui desktop terminal." />
-  <meta property="og:title" content="agent-bridge — One Local Rust PTY Runtime · Every Agent in Sync" />
-  <meta property="og:description" content="Orchestrate Codex, Grok, and Pi from Antigravity or Codex with persistent PTY sessions, live WebUI, and native egui takeover." />
+  <title>agent-bridge v0.14.0 — 本地 Rust PTY + Headless 多 Agent 运行时</title>
+  <meta name="description" content="由 Antigravity (AGY) 或 Codex 调度 Codex、Pi、OpenCode、AGY 与 DSH。7 条受支持路由，统一管理持久化 PTY 与单次 Headless JSON/JSONL，内置 15 种语言 WebUI。" />
+  <meta property="og:title" content="agent-bridge v0.14.0 — 本地 Rust PTY + Headless 多 Agent 运行时" />
+  <meta property="og:description" content="由 Antigravity (AGY) 或 Codex 调度 Codex、Pi、OpenCode、AGY 与 DSH。7 条受支持路由，统一管理持久化 PTY 与单次 Headless JSON/JSONL，内置 15 种语言 WebUI。" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://luodaoyi.github.io/agent-bridge-rs/" />
   <link rel="icon" type="image/svg+xml" href="./assets/logo.svg" />
@@ -45,14 +45,12 @@
     <section class="hero">
       <div class="container hero-grid">
         <div>
-          <div class="hero-badge" data-i18n="hero_badge">Rust 2024 单二进制 · 6 平台预编译 · MIT 开源</div>
+          <div class="hero-badge" data-i18n="hero_badge">v0.14.0 · Rust 单二进制 · 2 宿主 · 5 核心 Worker</div>
           <h1>
-            <span data-i18n="hero_h1_pre">一个本地 Rust PTY 运行时</span><br />
+            <span data-i18n="hero_h1_pre">一个本地 Rust 运行时</span><br />
             <span class="gradient-text" data-i18n="hero_h1_grad">让所有 AI 编程 Agent 协同作战</span>
           </h1>
-          <p class="hero-sub" data-i18n="hero_sub">
-            在 Antigravity 或 Codex 中原生调度 Codex、Grok Build 与 Pi Agent。持久化交互式 PTY 守护进程，内置 15 国语言实时 WebUI 与原生 egui 桌面接管终端。
-          </p>
+          <p class="hero-sub" data-i18n="hero_sub">由 Antigravity (AGY) 或 Codex 调度 Codex、Pi、OpenCode、AGY 与 DSH。7 条受支持路由，统一管理持久化 PTY 与单次 Headless JSON/JSONL，内置 15 种语言 WebUI。</p>
           <div class="hero-install">
             <code id="hero-cmd">pnpm add -g agent-bridge-rs@latest
 agent-bridge install
@@ -71,17 +69,24 @@ agent-bridge doctor --worker all</code>
             <div class="term-dots"><span></span><span></span><span></span></div>
             <span>agent-bridge · 127.0.0.1:47654</span>
           </div>
-          <pre class="term-body"><code><span class="t-muted"># 1. Dispatch a persistent worker</span>
-<span class="t-cyan">$ agent-bridge create --worker codex --cwd ./wt-auth</span>
-<span class="t-green">✓ session=ab_01J9X pid=48192 pipe=runtime-v1</span>
+          <pre class="term-body"><code><span class="t-muted" data-i18n="terminal_pty"># PTY：创建 → 等待 tui-idle → send</span>
+<span class="t-cyan">$ agent-bridge create --worker pi --cwd ./wt-auth --prompt "Review the patch"</span>
+<span class="t-green">✓ session=ab_01J9X process_id=48192 pipe=runtime-v1</span>
 
-<span class="t-muted"># 2. Wait for idle &amp; send adversarial challenge</span>
+<span class="t-muted" data-i18n="terminal_continue"># 等待交互提示符后继续输入</span>
 <span class="t-cyan">$ agent-bridge wait --session ab_01J9X --for tui-idle</span>
 <span class="t-cyan">$ agent-bridge send --session ab_01J9X --text "Fix edge case"</span>
 
-<span class="t-muted"># 3. Detachable live WebUI or native egui takeover</span>
+<span class="t-muted" data-i18n="terminal_headless"># Headless：等待正常退出与完整结果</span>
+<span class="t-cyan">$ agent-bridge create --worker dsh --cwd ./wt-auth --prompt "Audit the patch"</span>
+<span class="t-green">✓ session=ab_01J9Y process_id=52910</span>
+<span class="t-cyan">$ agent-bridge wait --session ab_01J9Y --for exit</span>
+<span class="t-cyan">$ agent-bridge output --session ab_01J9Y --turn 1</span>
+<span class="t-green" data-i18n="terminal_result"># 成功完成后读取第 1 轮；不支持后续输入</span>
+
+<span class="t-muted" data-i18n="terminal_views"># 可分离的本地视图不会续租</span>
 <span class="t-amber">$ agent-bridge terminal --session ab_01J9X</span>
-<span class="t-green">✓ WebUI live at http://127.0.0.1:47654 (15 locales)</span></code></pre>
+<span class="t-green">✓ WebUI live at http://127.0.0.1:47654</span></code></pre>
         </div>
       </div>
     </section>
@@ -95,23 +100,23 @@ agent-bridge doctor --worker all</code>
         <div class="pillars-grid">
           <article class="card">
             <div class="card-icon">🦀</div>
-            <h3 data-i18n="p1_t">单机 Rust 零依赖二进制</h3>
-            <p data-i18n="p1_d">无需 Python 虚拟环境、Node 常驻服务或 tmux，单一预编译二进制覆盖 Win / macOS / Linux (x64 &amp; arm64)。</p>
+            <h3 data-i18n="p1_t">单一 Rust 运行时</h3>
+            <p data-i18n="p1_d">预编译二进制覆盖 Windows / macOS / Linux（x64 与 arm64），内嵌 WebUI；Worker 使用各自本地 CLI。</p>
           </article>
           <article class="card">
             <div class="card-icon">⚡</div>
-            <h3 data-i18n="p2_t">真·持久化交互式 PTY</h3>
-            <p data-i18n="p2_d">子代理常驻后台 PTY，支持多轮对抗打回、WebSocket 实时推流与 WebUI / egui 桌面随时人工接管。</p>
+            <h3 data-i18n="p2_t">持久化 PTY + Headless</h3>
+            <p data-i18n="p2_d">Codex/Pi 支持多轮 PTY 与人工接管；OpenCode/AGY/DSH 采用单次 Headless JSON/JSONL，正常完成后按轮取回结果。</p>
           </article>
           <article class="card">
             <div class="card-icon">🔀</div>
-            <h3 data-i18n="p3_t">2×3 双宿主多执行器矩阵</h3>
-            <p data-i18n="p3_d">支持 Antigravity 与 Codex 作为监督者，按需派发 Codex、Grok 与 Pi，且不侵入用户 ~/.pi/ 配置。</p>
+            <h3 data-i18n="p3_t">2 宿主 × 5 核心 Worker</h3>
+            <p data-i18n="p3_d">AGY → Codex/Pi/DSH；Codex → Pi/OpenCode/AGY/DSH。共 7 条路由，Pi 不读取或修改 ~/.pi/。</p>
           </article>
           <article class="card">
             <div class="card-icon">🛡️</div>
             <h3 data-i18n="p4_t">Windows 实战级深度加固</h3>
-            <p data-i18n="p4_d">根治 exebox-* -1073741502、.cmd 参数损坏、PasteBurst 吞回车，内置 Job Object 进程树清理。</p>
+            <p data-i18n="p4_d">ConPTY、Job Object 与 WinSta0\Default 加固；解包原生、Node 和 Electron shim，Headless Worker 不回退 cmd.exe。</p>
           </article>
         </div>
       </div>
@@ -120,15 +125,15 @@ agent-bridge doctor --worker all</code>
     <section id="matrix" class="section">
       <div class="container">
         <div class="section-header">
-          <h2 data-i18n="matrix_title">交互式 2×3 调度矩阵</h2>
-          <p data-i18n="matrix_sub">点击任意产品节点或调度链路，直观查看监督者、PTY 核心与执行器之间的连接关系。</p>
+          <h2 data-i18n="matrix_title">交互式 2×5 调度矩阵</h2>
+          <p data-i18n="matrix_sub">2 个宿主、5 个核心 Worker、7 条受支持路由。点击节点或路由查看 PTY 与 Headless 的实际调用方式。</p>
         </div>
 
         <div class="matrix-diagram-card">
-          <div id="route-pills" class="route-pills" role="tablist" aria-label="Dispatch routes"></div>
+          <div id="route-pills" class="route-pills" role="group" aria-label="Dispatch routes"></div>
 
           <div class="graph-wrap">
-            <svg id="matrix-graph" class="matrix-svg" viewBox="0 0 980 370" role="img" aria-label="2x3 Supervisor to Worker relationship graph">
+            <svg id="matrix-graph" class="matrix-svg" viewBox="0 0 980 500" role="group" aria-label="Two hosts, five workers, and seven supported routes">
               <defs>
                 <linearGradient id="mgHubGrad" x1="0%" y1="0%" x2="100%" y2="100%">
                   <stop offset="0%" stop-color="#38BDF8" />
@@ -138,77 +143,96 @@ agent-bridge doctor --worker all</code>
               </defs>
 
               <!-- Column labels -->
-              <text x="144" y="26" text-anchor="middle" class="graph-col-label">SUPERVISORS (HOSTS)</text>
-              <text x="490" y="26" text-anchor="middle" class="graph-col-label">PTY RUNTIME HUB</text>
-              <text x="836" y="26" text-anchor="middle" class="graph-col-label">WORKERS (CLIs)</text>
+              <text x="144" y="26" text-anchor="middle" class="graph-col-label">HOSTS (2)</text>
+              <text x="490" y="26" text-anchor="middle" class="graph-col-label">RUST PTY + HEADLESS DAEMON</text>
+              <text x="836" y="26" text-anchor="middle" class="graph-col-label">WORKERS (5)</text>
 
               <!-- Edges: Base + Animated Flow -->
-              <path id="edge-sup-agy-base" class="graph-edge" d="M 264 124 C 330 124, 330 190, 390 190" />
-              <path id="edge-sup-agy" class="graph-edge-flow" d="M 264 124 C 330 124, 330 190, 390 190" />
+              <path id="edge-sup-agy-base" class="graph-edge" d="M 264 118 C 330 118, 330 250, 390 250" />
+              <path id="edge-sup-agy" class="graph-edge-flow" d="M 264 118 C 330 118, 330 250, 390 250" />
 
-              <path id="edge-sup-codex-base" class="graph-edge" d="M 264 256 C 330 256, 330 190, 390 190" />
-              <path id="edge-sup-codex" class="graph-edge-flow" d="M 264 256 C 330 256, 330 190, 390 190" />
+              <path id="edge-sup-codex-base" class="graph-edge" d="M 264 382 C 330 382, 330 250, 390 250" />
+              <path id="edge-sup-codex" class="graph-edge-flow" d="M 264 382 C 330 382, 330 250, 390 250" />
 
-              <path id="edge-wrk-codex-base" class="graph-edge" d="M 590 190 C 650 190, 650 86, 716 86" />
-              <path id="edge-wrk-codex" class="graph-edge-flow" d="M 590 190 C 650 190, 650 86, 716 86" />
+              <path id="edge-wrk-codex-base" class="graph-edge" d="M 590 250 C 650 250, 650 86, 716 86" />
+              <path id="edge-wrk-codex" class="graph-edge-flow" d="M 590 250 C 650 250, 650 86, 716 86" />
 
-              <path id="edge-wrk-grok-base" class="graph-edge" d="M 590 190 C 650 190, 650 190, 716 190" />
-              <path id="edge-wrk-grok" class="graph-edge-flow" d="M 590 190 C 650 190, 650 190, 716 190" />
+              <path id="edge-wrk-pi-base" class="graph-edge" d="M 590 250 C 650 250, 650 176, 716 176" />
+              <path id="edge-wrk-pi" class="graph-edge-flow" d="M 590 250 C 650 250, 650 176, 716 176" />
 
-              <path id="edge-wrk-pi-base" class="graph-edge" d="M 590 190 C 650 190, 650 294, 716 294" />
-              <path id="edge-wrk-pi" class="graph-edge-flow" d="M 590 190 C 650 190, 650 294, 716 294" />
+              <path id="edge-wrk-opencode-base" class="graph-edge" d="M 590 250 C 650 250, 650 266, 716 266" />
+              <path id="edge-wrk-opencode" class="graph-edge-flow" d="M 590 250 C 650 250, 650 266, 716 266" />
+              <path id="edge-wrk-agy-base" class="graph-edge" d="M 590 250 C 650 250, 650 356, 716 356" />
+              <path id="edge-wrk-agy" class="graph-edge-flow" d="M 590 250 C 650 250, 650 356, 716 356" />
+              <path id="edge-wrk-dsh-base" class="graph-edge" d="M 590 250 C 650 250, 650 446, 716 446" />
+              <path id="edge-wrk-dsh" class="graph-edge-flow" d="M 590 250 C 650 250, 650 446, 716 446" />
 
               <!-- Left: Supervisor Antigravity -->
-              <g class="graph-node" data-node="sup-agy" transform="translate(24, 86)">
+              <g class="graph-node" data-node="sup-agy" tabindex="0" role="button" aria-label="Antigravity host" transform="translate(24, 80)">
                 <rect width="240" height="76" rx="16" class="node-box" />
                 <rect x="14" y="15" width="46" height="46" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" />
                 <image href="./assets/icon-antigravity.svg" x="21" y="22" width="32" height="32" />
                 <text x="74" y="34" class="node-title">Antigravity (AGY)</text>
-                <text x="74" y="54" class="node-sub">Gemini · Native Plugin</text>
+                <text x="74" y="54" class="node-sub">AGY host</text>
               </g>
 
               <!-- Left: Supervisor Codex -->
-              <g class="graph-node" data-node="sup-codex" transform="translate(24, 218)">
+              <g class="graph-node" data-node="sup-codex" tabindex="0" role="button" aria-label="Codex host" transform="translate(24, 344)">
                 <rect width="240" height="76" rx="16" class="node-box" />
                 <rect x="14" y="15" width="46" height="46" rx="12" fill="#10A37F" />
                 <image href="./assets/icon-codex.svg" x="22" y="23" width="30" height="30" />
                 <text x="74" y="34" class="node-title">Codex CLI</text>
-                <text x="74" y="54" class="node-sub">GPT · Skill Host</text>
+                <text x="74" y="54" class="node-sub">Codex host</text>
               </g>
 
               <!-- Center: agent-bridge Hub -->
-              <g class="graph-node hub-node active" data-node="hub" transform="translate(390, 128)">
+              <g class="graph-node hub-node active" data-node="hub" transform="translate(390, 188)">
                 <rect width="200" height="124" rx="20" class="node-box hub-box" />
-                <image href="./assets/logo.svg" x="77" y="16" width="46" height="46" />
-                <text x="100" y="84" text-anchor="middle" class="node-title">agent-bridge</text>
-                <text x="100" y="104" text-anchor="middle" class="node-sub">Rust PTY Daemon</text>
+                <image href="./assets/logo.svg" x="77" y="12" width="46" height="46" />
+                <text x="100" y="79" text-anchor="middle" class="node-title">agent-bridge</text>
+                <text x="100" y="104" text-anchor="middle" class="node-sub">Rust PTY + Headless Daemon</text>
               </g>
 
               <!-- Right: Worker Codex -->
-              <g class="graph-node" data-node="wrk-codex" transform="translate(716, 48)">
+              <g class="graph-node" data-node="wrk-codex" tabindex="0" role="button" aria-label="Codex worker" transform="translate(716, 48)">
                 <rect width="240" height="76" rx="16" class="node-box" />
                 <rect x="14" y="15" width="46" height="46" rx="12" fill="#10A37F" />
                 <image href="./assets/icon-codex.svg" x="22" y="23" width="30" height="30" />
                 <text x="74" y="34" class="node-title">Codex CLI</text>
-                <text x="74" y="54" class="node-sub">Worktree + hooks.json</text>
-              </g>
-
-              <!-- Right: Worker Grok -->
-              <g class="graph-node" data-node="wrk-grok" transform="translate(716, 152)">
-                <rect width="240" height="76" rx="16" class="node-box" />
-                <rect x="14" y="15" width="46" height="46" rx="12" fill="#0F172A" stroke="#334155" stroke-width="1" />
-                <image href="./assets/icon-grok.svg" x="22" y="23" width="30" height="30" />
-                <text x="74" y="34" class="node-title">Grok Build</text>
-                <text x="74" y="54" class="node-sub">14 Lifecycle Hooks</text>
+                <text x="74" y="54" class="node-sub">PTY + hooks</text>
               </g>
 
               <!-- Right: Worker Pi -->
-              <g class="graph-node" data-node="wrk-pi" transform="translate(716, 256)">
+              <g class="graph-node" data-node="wrk-pi" tabindex="0" role="button" aria-label="Pi worker" transform="translate(716, 138)">
                 <rect width="240" height="76" rx="16" class="node-box" />
                 <rect x="14" y="15" width="46" height="46" rx="12" fill="#18181B" stroke="#3F3F46" stroke-width="1" />
                 <image href="./assets/icon-pi.svg" x="23" y="24" width="28" height="28" />
                 <text x="74" y="34" class="node-title">Pi Agent</text>
-                <text x="74" y="54" class="node-sub">Zero ~/.pi/ Mutation</text>
+                <text x="74" y="54" class="node-sub">PTY · zero ~/.pi/ write</text>
+              </g>
+
+              <g class="graph-node" data-node="wrk-opencode" tabindex="0" role="button" aria-label="OpenCode worker" transform="translate(716, 228)">
+                <rect width="240" height="76" rx="16" class="node-box" />
+                <rect x="14" y="15" width="46" height="46" rx="12" fill="#1e293b" />
+                <image href="./assets/icon-opencode.svg" x="22" y="23" width="30" height="30" />
+                <text x="74" y="34" class="node-title">OpenCode</text>
+                <text x="74" y="54" class="node-sub">Headless JSONL</text>
+              </g>
+
+              <g class="graph-node" data-node="wrk-agy" tabindex="0" role="button" aria-label="AGY worker" transform="translate(716, 318)">
+                <rect width="240" height="76" rx="16" class="node-box" />
+                <rect x="14" y="15" width="46" height="46" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1" />
+                <image href="./assets/icon-antigravity.svg" x="21" y="22" width="32" height="32" />
+                <text x="74" y="34" class="node-title">AGY CLI</text>
+                <text x="74" y="54" class="node-sub">Headless JSON</text>
+              </g>
+
+              <g class="graph-node" data-node="wrk-dsh" tabindex="0" role="button" aria-label="DSH worker" transform="translate(716, 408)">
+                <rect width="240" height="76" rx="16" class="node-box" />
+                <rect x="14" y="15" width="46" height="46" rx="12" fill="#172554" />
+                <image href="./assets/icon-dsh.svg" x="22" y="23" width="30" height="30" />
+                <text x="74" y="34" class="node-title">DSH</text>
+                <text x="74" y="54" class="node-sub">Headless JSONL</text>
               </g>
             </svg>
           </div>
@@ -233,8 +257,8 @@ agent-bridge doctor --worker all</code>
     <section class="section">
       <div class="container">
         <div class="section-header">
-          <h2 data-i18n="loop_title">对抗式工程闭环：Plan → PTY → Gate → Challenge</h2>
-          <p data-i18n="loop_sub">主 Agent 掌握规划与独立验收，Worker 在持久化 PTY 中迭代返修，人工随时可接管。</p>
+          <h2 data-i18n="loop_title">工程闭环：Plan → PTY / Headless → Gate → Challenge</h2>
+          <p data-i18n="loop_sub">宿主掌握规划与验收。PTY 支持多轮返修；Headless 每次以非空提示词启动，完成后读取结果。</p>
         </div>
         <div class="diagram-frame">
           <img src="./assets/workflow-loop.svg" alt="agent-bridge adversarial closed-loop workflow" />
@@ -292,15 +316,14 @@ agent-bridge doctor --worker all</code>
     <section id="compare" class="section">
       <div class="container">
         <div class="section-header">
-          <h2 data-i18n="cmp_title">GitHub 同类开源项目横向对比（高星 → 低星）</h2>
-          <p data-i18n="cmp_sub">基于 2026 年 12 月 GitHub 公开数据，客观对比运行形态、调度范围与交互能力。</p>
+          <h2 data-i18n="cmp_title">开源项目能力对比</h2>
+          <p data-i18n="cmp_sub">功能依据各项目链接文档整理；星数随时变化，此处不显示排名。</p>
         </div>
         <div class="table-scroll">
           <table>
             <thead>
               <tr>
                 <th data-i18n="th_proj">项目</th>
-                <th data-i18n="th_star">★ Star</th>
                 <th data-i18n="th_stack">技术栈</th>
                 <th data-i18n="th_scope">调度范围</th>
                 <th data-i18n="th_exec">执行模型</th>
@@ -311,7 +334,6 @@ agent-bridge doctor --worker all</code>
             <tbody>
               <tr>
                 <td><a href="https://github.com/openai/codex-plugin-cc" target="_blank" rel="noopener">openai/codex-plugin-cc</a></td>
-                <td>~35.8k</td>
                 <td>JavaScript (Node)</td>
                 <td>Claude Code → Codex</td>
                 <td>One-shot / Job</td>
@@ -320,26 +342,23 @@ agent-bridge doctor --worker all</code>
               </tr>
               <tr>
                 <td><a href="https://github.com/SeemSeam/claude_codex_bridge" target="_blank" rel="noopener">SeemSeam/claude_codex_bridge</a></td>
-                <td>~3.6k</td>
                 <td>Python</td>
                 <td>Multi-CLI workspace</td>
                 <td>tmux / CLI panes</td>
-                <td>❌ (CLI panes)</td>
+                <td>Interactive CLI panes</td>
                 <td>Requires tmux / WSL</td>
               </tr>
               <tr>
                 <td><a href="https://github.com/raysonmeng/agent-bridge" target="_blank" rel="noopener">raysonmeng/agent-bridge</a></td>
-                <td>~444</td>
                 <td>TypeScript (Node)</td>
                 <td>Claude Code ↔ Codex</td>
-                <td>MCP / CLI bridge</td>
+                <td>Persistent app-server / MCP</td>
                 <td>❌</td>
                 <td>Standard Node</td>
               </tr>
               <tr>
                 <td><a href="https://github.com/lbc9168/antigravity-codex-worker" target="_blank" rel="noopener">lbc9168/antigravity-codex-worker</a></td>
-                <td>~194</td>
-                <td>PowerShell</td>
+                <td>Shell / PowerShell</td>
                 <td>AGY → Codex</td>
                 <td>Scripted codex exec</td>
                 <td>❌</td>
@@ -347,16 +366,14 @@ agent-bridge doctor --worker all</code>
               </tr>
               <tr>
                 <td><a href="https://github.com/poliucode/antigravity-codex-mcp" target="_blank" rel="noopener">poliucode/antigravity-codex-mcp</a></td>
-                <td>~104</td>
                 <td>Python</td>
                 <td>AGY → Codex</td>
-                <td>MCP Server</td>
+                <td>MCP / Codex app-server</td>
                 <td>MCP App card</td>
                 <td>Python subprocess</td>
               </tr>
               <tr>
                 <td><a href="https://github.com/Lyl101010/antigravity-codex-monitor" target="_blank" rel="noopener">Lyl101010/antigravity-codex-monitor</a></td>
-                <td>~90</td>
                 <td>Python</td>
                 <td>AGY → Codex / DSH</td>
                 <td>MCP App panel</td>
@@ -365,16 +382,14 @@ agent-bridge doctor --worker all</code>
               </tr>
               <tr class="highlight-row">
                 <td>🔥 <a href="https://github.com/luodaoyi/agent-bridge-rs" target="_blank" rel="noopener">luodaoyi/agent-bridge-rs</a></td>
-                <td>~66</td>
                 <td>Single Rust Binary</td>
-                <td>2×3 (AGY/Codex → Codex/Grok/Pi)</td>
-                <td>Persistent PTY Daemon</td>
-                <td>✅ WebUI (15 locales) + egui</td>
+                <td data-i18n="cmp_self_scope">2 宿主 × 5 Worker（AGY/Codex → Codex/Pi/OpenCode/AGY/DSH）</td>
+                <td data-i18n="cmp_self_exec">持久化 PTY + Headless JSON/JSONL</td>
+                <td>✅ WebUI + egui views</td>
                 <td>✅ ConPTY + WinSta0\Default + PasteBurst</td>
               </tr>
               <tr>
                 <td><a href="https://github.com/agy-codex/antigravity-codex" target="_blank" rel="noopener">agy-codex/antigravity-codex</a></td>
-                <td>~55</td>
                 <td>Shell / PowerShell</td>
                 <td>AGY → Codex</td>
                 <td>codex exec / resume</td>
@@ -383,7 +398,6 @@ agent-bridge doctor --worker all</code>
               </tr>
               <tr>
                 <td><a href="https://github.com/vacuityv/codex-plugin-antigravity" target="_blank" rel="noopener">vacuityv/codex-plugin-antigravity</a></td>
-                <td>~38</td>
                 <td>JavaScript (Node)</td>
                 <td>AGY → Codex</td>
                 <td>Task / Review runner</td>
@@ -424,20 +438,20 @@ agent-bridge doctor --worker all</code>
         </div>
         <div class="faq-list">
           <details class="faq-item" open>
-            <summary data-i18n="q1">为什么采用持久化 Rust PTY 守护进程，而不是一次性 codex exec 或 MCP？</summary>
-            <p data-i18n="a1">一次性命令每次结束都会丢失交互状态，难以人工插手。agent-bridge 将子代理保持在轻量 Rust PTY 守护进程中，既支持多轮 send 打回，又提供实时 WebUI 与 egui 接管窗口。</p>
+            <summary data-i18n="q1">v0.14.0 支持哪些宿主与 Worker？</summary>
+            <p data-i18n="a1">仅支持 AGY 与 Codex 两个宿主。AGY 可调度 Codex、Pi、DSH；Codex 可调度 Pi、OpenCode、AGY、DSH。5 个核心 Worker 共 7 条路由，Codex 宿主不能创建 Codex Worker。</p>
           </details>
           <details class="faq-item">
-            <summary data-i18n="q2">agent-bridge install 会覆盖我原有的 Codex、Grok 或 Pi 配置吗？</summary>
-            <p data-i18n="a2">不会。Codex 采用无损合并保留原有第三方 Hook（如 rtk hook codex）；Grok 仅提醒旧配置而不擅自删除；Pi 完全走私有运行目录 -e 扩展，零写入 ~/.pi/。</p>
+            <summary data-i18n="q2">安装会覆盖现有配置吗？</summary>
+            <p data-i18n="a2">Codex hooks.json 采用无损合并并保留第三方 Hook；Pi 使用私有运行目录中的 -e 扩展，不读取或修改 ~/.pi/。Worker 仍使用各自的本地 CLI 与授权。</p>
           </details>
           <details class="faq-item">
-            <summary data-i18n="q3">关闭浏览器或 egui 接管窗口会杀死后台任务吗？</summary>
-            <p data-i18n="a3">不会。WebUI 与 egui 窗口均为可分离视图，关闭只断开显示；需要终止任务时使用 close、close-client 或 WebUI 一键关闭按钮。</p>
+            <summary data-i18n="q3">关闭视图会结束任务或续租吗？</summary>
+            <p data-i18n="a3">关闭 WebUI 或 egui 只分离视图，不主动终止任务。只读查看不刷新宿主租约；租约为 600 秒，孤儿宽限为 1800 秒。主动终止请使用 close 或 close-client。</p>
           </details>
           <details class="faq-item">
-            <summary data-i18n="q4">如何启用 GitHub Pages 官网或贡献代码？</summary>
-            <p data-i18n="a4">本官网源码位于仓库 docs/ 目录。欢迎查看 AGENTS.md 与 docs/subsystems/README.md 了解完整治理门禁与架构约定。</p>
+            <summary data-i18n="q4">如何读取 Headless 结果，能继续输入吗？</summary>
+            <p data-i18n="a4">OpenCode、AGY、DSH 仅支持非空提示词的单次调用。先 wait --for exit，确认正常退出且输出完整成功，再 output --turn 1；不支持 send、PTY 创建或交互式接管。实际模型与档位未知。</p>
           </details>
         </div>
       </div>

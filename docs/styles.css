@@ -153,6 +153,19 @@ pre {
   text-decoration: none;
 }
 
+.select-pill:focus-visible,
+.icon-btn:focus-visible,
+.cta-pill:focus-visible,
+.copy-btn:focus-visible,
+.tab-btn:focus-visible,
+.route-pill:focus-visible,
+.nav-links a:focus-visible,
+.faq-item summary:focus-visible,
+.graph-node:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
 .cta-pill.primary {
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
   color: #ffffff;
@@ -389,7 +402,7 @@ pre {
   color: var(--text-muted);
 }
 
-/* Interactive 2x3 Relationship Graph */
+/* Interactive host × worker relationship graph */
 .matrix-diagram-card {
   background: var(--bg-card);
   border: 1px solid var(--border);
@@ -442,7 +455,7 @@ pre {
 
 .matrix-svg {
   width: 100%;
-  min-width: 720px;
+  min-width: 780px;
   height: auto;
   display: block;
 }
@@ -482,8 +495,30 @@ pre {
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
 .graph-node {
   cursor: pointer;
+  outline: none;
+}
+
+.graph-node:focus-visible .node-box {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.32));
 }
 
 .node-box {
@@ -591,6 +626,7 @@ pre {
 /* WebUI Showcase */
 .preview-controls {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
   margin-bottom: 18px;
@@ -780,6 +816,16 @@ tr.highlight-row td {
 }
 
 @media (max-width: 600px) {
+  .header-inner {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 66px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+  .header-actions {
+    margin-left: auto;
+  }
   .pillars-grid {
     grid-template-columns: 1fr;
   }

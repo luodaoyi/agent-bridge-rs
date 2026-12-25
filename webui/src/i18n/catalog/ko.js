@@ -2,13 +2,13 @@
 export default {
   "doc.title": "Agent Bridge 세션",
   "doc.description":
-    "Agent Bridge 로컬 세션 콘솔: Codex 슈퍼바이저 및 Grok 서브에이전트 관리",
+    "Agent Bridge 로컬 세션 콘솔: Codex / AGY 슈퍼바이저 및 Codex / Pi / OpenCode / AGY / DSH 서브에이전트 관리",
 
   "app.skipToSessions": "세션 목록으로 건너뛰기",
   "app.brand": "AGENT BRIDGE RUNTIME",
   "app.title": "슈퍼바이저 및 서브에이전트 콘솔",
   "app.subtitle":
-    "각 Codex 세션은 슈퍼바이저 역할을 하며, 해당 세션에서 시작된 Grok 세션이 서브에이전트입니다. 터미널 출력은 WebSocket을 통해 실시간으로 전송됩니다. 페이지를 닫아도 기존 세션은 종료되지 않습니다.",
+    "각 Codex / AGY 세션은 슈퍼바이저 역할을 하며, 해당 세션에서 시작된 Codex / Pi / OpenCode / AGY / DSH 세션이 서브에이전트입니다. 터미널 출력은 WebSocket을 통해 실시간으로 전송됩니다. 페이지를 닫아도 기존 세션은 종료되지 않습니다.",
   "app.runtimeVersion": "Runtime v{version}",
   "app.githubTitle": "GitHub에서 agent-bridge-rs 열기",
   "app.github": "GitHub",
@@ -33,8 +33,8 @@ export default {
   "theme.title": "{label} 테마",
 
   "stats.aria": "세션 통계",
-  "stats.owners": "슈퍼바이저 (Codex)",
-  "stats.sessions": "서브에이전트 (Grok)",
+  "stats.owners": "슈퍼바이저",
+  "stats.sessions": "서브에이전트",
   "stats.working": "작업 중",
   "stats.waiting": "입력 대기",
   "stats.done": "완료 / 유휴",
@@ -51,9 +51,9 @@ export default {
   "connecting.body":
     "로컬 Runtime에 대한 WebSocket 연결을 설정 중입니다. 첫 세션 스냅샷이 즉시 렌더링됩니다.",
 
-  "empty.title": "Grok 세션 없음",
+  "empty.title": "서브에이전트 세션 없음",
   "empty.body":
-    "Codex가 시작한 Grok 세션은 서브에이전트로 여기에 자동 표시되며 터미널 출력과 수명 주기 상태를 보여 줍니다.",
+    "Codex / AGY가 시작한 Codex / Pi / OpenCode / AGY / DSH 세션은 서브에이전트로 여기에 자동 표시되며 터미널 출력과 수명 주기 상태를 보여 줍니다.",
 
   "board.aria": "슈퍼바이저 그룹",
 
@@ -76,8 +76,8 @@ export default {
   "activity.unknown": "알 수 없음",
 
   "client.unmanaged": "추적 안 됨",
-  "client.connected": "Codex 온라인",
-  "client.disconnected": "Codex 연결 끊김",
+  "client.connected": "슈퍼바이저 온라인",
+  "client.disconnected": "슈퍼바이저 연결 끊김",
   "client.orphaned": "자동 정리 대기",
   "client.closing": "정리 중",
   "client.unknown": "알 수 없음",
@@ -91,12 +91,12 @@ export default {
 
   "badge.phase": "PTY 단계: {phase}",
 
-  "group.supervisor": "슈퍼바이저 · Codex",
-  "group.unowned": "레이블 없는 Codex 대화",
+  "group.supervisor": "슈퍼바이저",
+  "group.unowned": "레이블 없는 호스트 대화",
   "group.subagentCount": "서브에이전트 {n}개",
-  "group.closeAll": "이 Codex의 모든 Grok 닫기",
+  "group.closeAll": "이 슈퍼바이저의 모든 서브에이전트 닫기",
   "group.closeAllAria":
-    "슈퍼바이저 {owner} 아래의 모든 Grok 서브에이전트 닫기",
+    "슈퍼바이저 {owner} 아래의 모든 서브에이전트 닫기",
   "group.summary.working": "작업 중 {n}",
   "group.summary.waiting": "입력 대기 {n}",
   "group.summary.done": "완료/유휴 {n}",
@@ -105,15 +105,15 @@ export default {
   "group.idPrefix": "id {id}",
 
   "session.subagent": "서브에이전트",
-  "session.close": "Grok 닫기",
+  "session.close": "세션 닫기",
   "session.closeAria": "서브에이전트 {id} 닫기",
   "session.waitingCollapsed": "대기: {reason}",
-  "session.waitingNote": "Codex 대기 중: {reason}",
+  "session.waitingNote": "슈퍼바이저 대기 중: {reason}",
   "session.meta.id": "세션 ID",
   "session.meta.pid": "프로세스",
   "session.meta.pidValue": "PID {pid}",
   "session.meta.updated": "최근 업데이트",
-  "session.meta.client": "Codex 연결",
+  "session.meta.client": "슈퍼바이저 연결",
   "session.meta.autoClose": "자동 정리 카운트다운",
   "session.meta.hook": "최근 Hook",
   "session.meta.tool": "현재 도구",
@@ -153,8 +153,8 @@ export default {
   "interactive.on": "켜짐",
   "interactive.off": "꺼짐",
   "interactive.aria": "모든 터미널의 대화형 키보드 입력 전환",
-  "interactive.offHint": "모든 Grok 터미널에 키보드 입력 활성화",
-  "interactive.warning": "대화형 모드가 켜져 있습니다. 키 입력과 붙여넣기는 실시간 Grok 세션으로 전송됩니다. 터미널 크기는 항상 보이는 영역에 맞춰 동기화됩니다. 새로고침하면 키보드는 읽기 전용으로 돌아갑니다.",
+  "interactive.offHint": "모든 터미널에 키보드 입력 활성화",
+  "interactive.warning": "대화형 모드가 켜져 있습니다. 키 입력과 붙여넣기는 실시간 세션으로 전송됩니다. 터미널 크기는 항상 보이는 영역에 맞춰 동기화됩니다. 새로고침하면 키보드는 읽기 전용으로 돌아갑니다.",
   "interactive.disconnected": "실시간 채널이 끊겼습니다. 입력은 전송되지 않으며 버퍼에도 남지 않습니다.",
   "interactive.invalidPayload": "터미널 명령 페이로드가 올바르지 않습니다",
   "interactive.sendFailed": "실시간 채널로 터미널 명령을 보내지 못했습니다",
@@ -167,17 +167,17 @@ export default {
   "interactive.dismiss": "닫기",
   "interactive.dismissAria": "확인되지 않은 입력 알림 닫기",
 
-  "action.confirmCloseSession": "{id} 및 해당 Grok 프로세스를 닫으시겠습니까?",
+  "action.confirmCloseSession": "{id} 및 해당 프로세스를 닫으시겠습니까?",
   "action.closedSession":
-    "Grok 세션 {id}을(를) 닫았습니다. 실시간 채널이 업데이트를 푸시합니다.",
+    "세션 {id}을(를) 닫았습니다. 실시간 채널이 업데이트를 푸시합니다.",
   "action.closeFailed": "닫기 실패: {detail}",
   "action.confirmCloseGroup":
-    "Codex “{owner}” 아래 Grok 세션 {count}개를 모두 닫으시겠습니까?",
-  "action.groupEmpty": "이 Codex 그룹에 활성 Grok 세션이 없습니다.",
+    "슈퍼바이저 “{owner}” 아래 서브에이전트 세션 {count}개를 모두 닫으시겠습니까?",
+  "action.groupEmpty": "이 그룹에 활성 서브에이전트 세션이 없습니다.",
   "action.groupPartial":
     "세션 {closed}/{matched}개를 닫음; 실패: {failures}",
   "action.groupClosed":
-    "Codex “{owner}” 아래 Grok 세션 {count}개를 모두 닫았습니다. 실시간 채널이 업데이트를 푸시합니다.",
+    "슈퍼바이저 “{owner}” 아래 서브에이전트 세션 {count}개를 모두 닫았습니다. 실시간 채널이 업데이트를 푸시합니다.",
   "action.failureJoin": ", ",
 
   "server.restart": "Runtime 재시작",

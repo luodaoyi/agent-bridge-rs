@@ -2,7 +2,7 @@
 name = "agent-bridge-rs"
 version = "0.14.0"
 edition = "2024"
-description = "A local runtime server and CLI bridge for Codex and Grok Build subagents"
+description = "Local Rust PTY and headless runtime bridge for Antigravity and Codex multi-agent workflows"
 license = "MIT"
 
 [[bin]]

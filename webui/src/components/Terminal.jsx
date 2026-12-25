@@ -332,7 +332,7 @@ export const Terminal = memo(function Terminal({ id, heightKey, rows, cols, labe
   // forever while successful WebSocket sends keep resetting the other counter.
   const resizeNegativeAckCountRef = useRef(0);
   const connectionStateRef = useRef(connectionState);
-  // Height is scoped to the Codex supervisor group, not the Grok session.
+  // Height is scoped to the supervisor group, not the subagent session.
   const groupHeightKey = heightKey;
 
   interactiveRef.current = interactive;

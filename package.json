@@ -1,7 +1,7 @@
 {
   "name": "@asural/agent-bridge",
   "version": "0.14.0",
-  "description": "A local runtime server and CLI bridge for Codex and Grok Build subagents",
+  "description": "Local Rust PTY and headless runtime bridge for Antigravity and Codex multi-agent workflows",
   "license": "MIT",
   "publishConfig": {
     "access": "public",
@@ -42,7 +42,9 @@
   "keywords": [
     "codex",
     "antigravity",
-    "grok",
+    "pi",
+    "opencode",
+    "dsh",
     "agent",
     "skill",
     "plugin",

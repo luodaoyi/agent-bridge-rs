@@ -1,22 +1,10 @@
 import { useI18n } from "../i18n/index.js";
 
-function Stat({ label, model, value, tone }) {
-  const labelParts = model ? label.split(model) : null;
-
+function Stat({ label, value, tone }) {
   return (
     <div className={`card stat-card ${tone ? `stat-${tone}` : ""}`}>
       <div className="card-body">
-        <div className="subheader">
-          {labelParts?.length === 2 ? (
-            <>
-              {labelParts[0]}
-              <span className="stat-model">{model}</span>
-              {labelParts[1]}
-            </>
-          ) : (
-            label
-          )}
-        </div>
+        <div className="subheader">{label}</div>
         <div className="h1 mb-0 stat-value">{value}</div>
       </div>
     </div>
@@ -32,12 +20,10 @@ export function StatsBar({ stats }) {
     >
       <Stat
         label={t("stats.owners")}
-        model="Codex"
         value={formatNumber(stats.owners)}
       />
       <Stat
         label={t("stats.sessions")}
-        model="Grok"
         value={formatNumber(stats.sessions)}
       />
       <Stat

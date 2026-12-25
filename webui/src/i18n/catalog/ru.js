@@ -2,13 +2,13 @@
 export default {
   "doc.title": "Сессии Agent Bridge",
   "doc.description":
-    "Локальная консоль сессий Agent Bridge: супервизоры Codex и управление субагентами Grok",
+    "Локальная консоль сессий Agent Bridge: супервизоры Codex / AGY и управление субагентами Codex / Pi / OpenCode / AGY / DSH",
 
   "app.skipToSessions": "К списку сессий",
   "app.brand": "AGENT BRIDGE RUNTIME",
   "app.title": "Консоль супервизоров и субагентов",
   "app.subtitle":
-    "Каждая сессия Codex выступает супервизором; запущенные ею сессии Grok являются субагентами. Вывод терминала передаётся в реальном времени по WebSocket. Закрытие страницы не завершает существующие сессии.",
+    "Каждая сессия Codex / AGY выступает супервизором; запущенные ею сессии Codex / Pi / OpenCode / AGY / DSH являются субагентами. Вывод терминала передаётся в реальном времени по WebSocket. Закрытие страницы не завершает существующие сессии.",
   "app.runtimeVersion": "Runtime v{version}",
   "app.githubTitle": "Открыть agent-bridge-rs на GitHub",
   "app.github": "GitHub",
@@ -33,8 +33,8 @@ export default {
   "theme.title": "Тема: {label}",
 
   "stats.aria": "Статистика сессий",
-  "stats.owners": "Супервизоры (Codex)",
-  "stats.sessions": "Субагенты (Grok)",
+  "stats.owners": "Супервизоры",
+  "stats.sessions": "Субагенты",
   "stats.working": "Работает",
   "stats.waiting": "Ожидает",
   "stats.done": "Готово / Простой",
@@ -54,9 +54,9 @@ export default {
   "connecting.body":
     "Устанавливается WebSocket-соединение с локальным Runtime; первый снимок сессий отобразится сразу.",
 
-  "empty.title": "Нет сессий Grok",
+  "empty.title": "Нет сессий субагентов",
   "empty.body":
-    "Сессии Grok, запущенные Codex, автоматически появляются здесь как субагенты и показывают вывод терминала и состояние жизненного цикла.",
+    "Сессии Codex / Pi / OpenCode / AGY / DSH, запущенные Codex / AGY, автоматически появляются здесь как субагенты и показывают вывод терминала и состояние жизненного цикла.",
 
   "board.aria": "Группы супервизоров",
 
@@ -79,8 +79,8 @@ export default {
   "activity.unknown": "Неизвестно",
 
   "client.unmanaged": "Не отслеживается",
-  "client.connected": "Codex в сети",
-  "client.disconnected": "Codex отключён",
+  "client.connected": "Супервизор в сети",
+  "client.disconnected": "Супервизор отключён",
   "client.orphaned": "Ожидание автоочистки",
   "client.closing": "Очистка",
   "client.unknown": "Неизвестно",
@@ -94,12 +94,12 @@ export default {
 
   "badge.phase": "Фаза PTY: {phase}",
 
-  "group.supervisor": "Супервизор · Codex",
-  "group.unowned": "Диалог Codex без метки",
+  "group.supervisor": "Супервизор",
+  "group.unowned": "Диалог хоста без метки",
   "group.subagentCount": "{n} субагентов",
-  "group.closeAll": "Закрыть все Grok этого Codex",
+  "group.closeAll": "Закрыть все субагенты этого супервизора",
   "group.closeAllAria":
-    "Закрыть все субагенты Grok под супервизором {owner}",
+    "Закрыть все субагенты под супервизором {owner}",
   "group.summary.working": "{n} работает",
   "group.summary.waiting": "{n} ожидает",
   "group.summary.done": "{n} готово/простой",
@@ -108,15 +108,15 @@ export default {
   "group.idPrefix": "id {id}",
 
   "session.subagent": "Субагент",
-  "session.close": "Закрыть Grok",
+  "session.close": "Закрыть сессию",
   "session.closeAria": "Закрыть субагента {id}",
   "session.waitingCollapsed": "Ожидание: {reason}",
-  "session.waitingNote": "Ожидание Codex: {reason}",
+  "session.waitingNote": "Ожидание супервизора: {reason}",
   "session.meta.id": "ID сессии",
   "session.meta.pid": "Процесс",
   "session.meta.pidValue": "PID {pid}",
   "session.meta.updated": "Последнее обновление",
-  "session.meta.client": "Подключение Codex",
+  "session.meta.client": "Подключение супервизора",
   "session.meta.autoClose": "Обратный отсчёт автоочистки",
   "session.meta.hook": "Последний Hook",
   "session.meta.tool": "Текущий инструмент",
@@ -156,8 +156,8 @@ export default {
   "interactive.on": "Вкл",
   "interactive.off": "Выкл",
   "interactive.aria": "Переключить интерактивный ввод со всех терминалов",
-  "interactive.offHint": "Включить ввод с клавиатуры во все терминалы Grok",
-  "interactive.warning": "Интерактивный режим включён: нажатия и вставка отправляются в живые сессии Grok. Размер терминала всегда следует видимой области. Перезагрузка вернёт клавиатуру в режим только чтения.",
+  "interactive.offHint": "Включить ввод с клавиатуры во все терминалы",
+  "interactive.warning": "Интерактивный режим включён: нажатия и вставка отправляются в живые сессии. Размер терминала всегда следует видимой области. Перезагрузка вернёт клавиатуру в режим только чтения.",
   "interactive.disconnected": "Живой канал отключён; ввод не отправляется и не буферизуется.",
   "interactive.invalidPayload": "Недопустимые данные команды терминала",
   "interactive.sendFailed": "Не удалось отправить команду терминала по живому каналу",
@@ -170,18 +170,18 @@ export default {
   "interactive.dismiss": "Скрыть",
   "interactive.dismissAria": "Скрыть уведомление о неподтверждённом вводе",
 
-  "action.confirmCloseSession": "Закрыть {id} и его процесс Grok?",
+  "action.confirmCloseSession": "Закрыть {id} и его процесс?",
   "action.closedSession":
-    "Сессия Grok {id} закрыта. Живой канал отправит обновления.",
+    "Сессия {id} закрыта. Живой канал отправит обновления.",
   "action.closeFailed": "Не удалось закрыть: {detail}",
   "action.confirmCloseGroup":
-    "Закрыть все {count} сессий Grok под Codex «{owner}»?",
+    "Закрыть все {count} сессий субагентов под супервизором «{owner}»?",
   "action.groupEmpty":
-    "В этой группе Codex нет активных сессий Grok.",
+    "В этой группе нет активных сессий субагентов.",
   "action.groupPartial":
     "Закрыто {closed}/{matched} сессий; ошибки: {failures}",
   "action.groupClosed":
-    "Закрыты все {count} сессий Grok под Codex «{owner}». Живой канал отправит обновления.",
+    "Закрыты все {count} сессий субагентов под супервизором «{owner}». Живой канал отправит обновления.",
   "action.failureJoin": ", ",
 
   "server.restart": "Перезапустить Runtime",

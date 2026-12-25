@@ -8,8 +8,10 @@ See the [supported host and Worker matrix](../AGENTS.md#项目定位与边界). 
 
 - At least one supported worker CLI installed and authenticated locally:
   - `codex --version`
-  - `grok --version`
   - `pi --version`
+  - `opencode --version` (headless requires stable v2.0.22+ within v2 and the required help contract)
+  - `agy --version`
+  - `dsh --version`
 - Optional for building from source: Rust 2024 toolchain and Node.js (to build `webui/dist`).
 
 ## 1. Install the Global CLI
@@ -52,12 +54,29 @@ Host plugin/skill directories **no longer store duplicate per-host binaries**. B
 | Target | Deployed Artifacts | Notes |
 | --- | --- | --- |
 | **Codex Skill** | `~/.agents/skills/agent-bridge/` | `SKILL.md`, `agents/openai.yaml` |
-| **AGY Native Plugin** | `~/.gemini/config/plugins/agent-bridge/` | `plugin.json`, `skills/{codex,grok,pi}-worker/SKILL.md` |
-| **Grok Hooks** | `~/.grok/hooks/agent-bridge.json` | 14 lifecycle events; preserves legacy `grok-bridge.json` with a manual cleanup reminder |
-| **Codex Hooks** | `~/.codex/hooks.json` | Non-destructively merges `__hook --worker codex` while preserving third-party hooks (such as `rtk hook codex`) |
-| **Pi Agent** | None on install | Session-scoped `-e` extension is materialized inside a private temp runtime dir; never touches `~/.pi/` |
+| **AGY Native Plugin** | `~/.gemini/config/plugins/agent-bridge/` | `plugin.json`, `skills/{codex,pi}-worker/SKILL.md` |
+| **Codex Hooks** | `~/.codex/hooks.json` | 8 lifecycle events; non-destructively merges `__hook --worker codex` while preserving third-party hooks (such as `rtk hook codex`) |
+| **Pi Agent** | None on install | Session-scoped private `-e` extension; never reads or writes `~/.pi/` |
+| **OpenCode / AGY / DSH** | No Worker hooks | Per-invocation headless JSON/JSONL; CLIs must already be installed |
+| **Legacy reminder** | No deployment | Warns about `~/.grok/hooks/grok-bridge.json` (`legacy_grok_bridge_path`); never automatically deletes or modifies it |
 
-Use `--target codex` or `--target agy` if you only want to deploy one host.
+Use `--target codex` or `--target agy` if you only want to deploy one host; the default is `all`.
+
+Codex hosts may dispatch Pi, OpenCode, AGY, or DSH; AGY hosts may dispatch Codex, Pi, or DSH. OpenCode/AGY require recognized Codex hosts; DSH requires recognized AGY/Codex hosts. Unmarked / `unknown` clients retain manual Codex/Pi compatibility only. Host declarations do not grant permissions. `doctor --worker all` checks local availability, not route admission or live task acceptance.
+
+Codex/Pi use PTYs; OpenCode/AGY/DSH require a non-empty prompt and reject terminal creation, follow-up input, Pi policies, and explicit auto-approval. See [usage](usage.md) for separate workflows and `blocked_reason` handling.
+
+### Worker executable overrides
+
+| Variable | Worker |
+| --- | --- |
+| `CODEX_BIN` | Codex |
+| `PI_BIN` | Pi |
+| `OPENCODE_BIN` | OpenCode |
+| `AGY_BIN` | AGY CLI |
+| `DSH_BIN` | DeepSeek Harness |
+
+These override executable discovery; they do not install CLIs or authenticate accounts. Windows discovery respects PATH directory order for `.exe` / `.cmd` / `.bat`. Recognized native `.exe`, Node, and Electron `app.asar` shims are unwrapped directly; headless Workers never fall back to `cmd.exe`. DSH model and effort come from its headless profile, which Bridge does not modify.
 
 ## 3. On-Demand Persistent Runtime & Upgrades
 
@@ -71,9 +90,11 @@ Use `--target codex` or `--target agy` if you only want to deploy one host.
 ## 4. Clean Uninstall
 
 ```bash
-agent-bridge uninstall          # removes managed hooks for both Codex and AGY
+agent-bridge uninstall          # removes managed Codex hooks for both host integrations
 agent-bridge uninstall --target codex
 agent-bridge uninstall --target agy
 ```
 
 `agent-bridge uninstall` removes only `agent-bridge`-managed hook entries and preserves unrelated user hooks (such as `rtk hook codex`). If you also want to remove the installed host skill/plugin directories and global binary, delete `~/.agents/skills/agent-bridge/`, `~/.gemini/config/plugins/agent-bridge/`, and `~/.agent-bridge/` manually.
+
+Legacy `grok-bridge.json` remains reminder-only during install and uninstall; remove it manually if appropriate.
