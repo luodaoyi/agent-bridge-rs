@@ -2,13 +2,13 @@
 export default {
   "doc.title": "Agent Bridge — Sessões",
   "doc.description":
-    "Console local do Agent Bridge: gerenciamento de supervisores Codex e subagentes Grok",
+    "Console local do Agent Bridge: gerenciamento de supervisores Codex / AGY e subagentes Codex / Pi / OpenCode / AGY / DSH",
 
   "app.skipToSessions": "Ir para a lista de sessões",
   "app.brand": "AGENT BRIDGE RUNTIME",
   "app.title": "Console de Supervisores e Subagentes",
   "app.subtitle":
-    "Cada sessão Codex atua como supervisor; as sessões Grok iniciadas por ela são seus subagentes. A saída do terminal é transmitida em tempo real via WebSocket. Fechar a página não encerra as sessões existentes.",
+    "Cada sessão Codex / AGY atua como supervisor; as sessões Codex / Pi / OpenCode / AGY / DSH iniciadas por ela são seus subagentes. A saída do terminal é transmitida em tempo real via WebSocket. Fechar a página não encerra as sessões existentes.",
   "app.runtimeVersion": "Runtime v{version}",
   "app.githubTitle": "Abrir agent-bridge-rs no GitHub",
   "app.github": "GitHub",
@@ -33,8 +33,8 @@ export default {
   "theme.title": "Tema {label}",
 
   "stats.aria": "Estatísticas de sessões",
-  "stats.owners": "Supervisores (Codex)",
-  "stats.sessions": "Subagentes (Grok)",
+  "stats.owners": "Supervisores",
+  "stats.sessions": "Subagentes",
   "stats.working": "Trabalhando",
   "stats.waiting": "Aguardando",
   "stats.done": "Concluído / Ocioso",
@@ -54,9 +54,9 @@ export default {
   "connecting.body":
     "Estabelecendo conexão WebSocket com o Runtime local; o primeiro snapshot de sessão será renderizado imediatamente.",
 
-  "empty.title": "Nenhuma sessão Grok",
+  "empty.title": "Nenhuma sessão de subagente",
   "empty.body":
-    "As sessões Grok iniciadas pelo Codex aparecem automaticamente aqui como subagentes e exibem a saída do terminal e o estado do ciclo de vida.",
+    "As sessões Codex / Pi / OpenCode / AGY / DSH iniciadas pelo Codex / AGY aparecem automaticamente aqui como subagentes e exibem a saída do terminal e o estado do ciclo de vida.",
 
   "board.aria": "Grupos de supervisores",
 
@@ -79,8 +79,8 @@ export default {
   "activity.unknown": "Desconhecido",
 
   "client.unmanaged": "Não rastreado",
-  "client.connected": "Codex online",
-  "client.disconnected": "Codex desconectado",
+  "client.connected": "Supervisor online",
+  "client.disconnected": "Supervisor desconectado",
   "client.orphaned": "Aguardando limpeza automática",
   "client.closing": "Limpando",
   "client.unknown": "Desconhecido",
@@ -94,12 +94,12 @@ export default {
 
   "badge.phase": "Fase PTY: {phase}",
 
-  "group.supervisor": "Supervisor · Codex",
-  "group.unowned": "Conversa Codex não rotulada",
+  "group.supervisor": "Supervisor",
+  "group.unowned": "Conversa do host não rotulada",
   "group.subagentCount": "Subagentes: {n}",
-  "group.closeAll": "Fechar todos os Grok deste Codex",
+  "group.closeAll": "Fechar todos os subagentes deste supervisor",
   "group.closeAllAria":
-    "Fechar todos os subagentes Grok sob o supervisor {owner}",
+    "Fechar todos os subagentes sob o supervisor {owner}",
   "group.summary.working": "Trabalhando: {n}",
   "group.summary.waiting": "Aguardando: {n}",
   "group.summary.done": "Concluídos/ociosos: {n}",
@@ -108,15 +108,15 @@ export default {
   "group.idPrefix": "id {id}",
 
   "session.subagent": "Subagente",
-  "session.close": "Fechar Grok",
+  "session.close": "Fechar sessão",
   "session.closeAria": "Fechar subagente {id}",
   "session.waitingCollapsed": "Aguardando: {reason}",
-  "session.waitingNote": "Aguardando Codex: {reason}",
+  "session.waitingNote": "Aguardando o supervisor: {reason}",
   "session.meta.id": "ID da sessão",
   "session.meta.pid": "Processo",
   "session.meta.pidValue": "PID {pid}",
   "session.meta.updated": "Última atualização",
-  "session.meta.client": "Conexão Codex",
+  "session.meta.client": "Conexão do supervisor",
   "session.meta.autoClose": "Contagem regressiva para limpeza automática",
   "session.meta.hook": "Último Hook",
   "session.meta.tool": "Ferramenta atual",
@@ -163,9 +163,9 @@ export default {
   "interactive.aria":
     "Alternar entrada interativa do teclado para todos os terminais",
   "interactive.offHint":
-    "Habilitar entrada do teclado para todos os terminais Grok",
+    "Habilitar entrada do teclado para todos os terminais",
   "interactive.warning":
-    "Modo interativo ativado: teclas e colagem são enviadas para sessões Grok ativas. O redimensionamento do terminal sempre acompanha a viewport visível. Recarregar restaura o teclado para somente leitura.",
+    "Modo interativo ativado: teclas e colagem são enviadas para sessões ativas. O redimensionamento do terminal sempre acompanha a viewport visível. Recarregar restaura o teclado para somente leitura.",
   "interactive.disconnected":
     "Canal em tempo real desconectado; a entrada não é enviada nem armazenada em buffer.",
   "interactive.invalidPayload":
@@ -185,18 +185,18 @@ export default {
   "interactive.dismissAria": "Dispensar aviso de entrada não confirmada",
 
   "action.confirmCloseSession":
-    "Fechar {id} e seu processo Grok?",
+    "Fechar {id} e seu processo?",
   "action.closedSession":
-    "Sessão Grok {id} fechada. O canal em tempo real enviará atualizações.",
+    "Sessão {id} fechada. O canal em tempo real enviará atualizações.",
   "action.closeFailed": "Falha ao fechar: {detail}",
   "action.confirmCloseGroup":
-    "Fechar todas as {count} sessões Grok sob Codex “{owner}”?",
+    "Fechar todas as {count} sessões de subagentes sob o supervisor “{owner}”?",
   "action.groupEmpty":
-    "Este grupo Codex não possui sessões Grok ativas.",
+    "Este grupo não possui sessões de subagentes ativas.",
   "action.groupPartial":
     "Fechadas {closed}/{matched} sessões; falhas: {failures}",
   "action.groupClosed":
-    "Todas as {count} sessões Grok sob Codex “{owner}” foram fechadas. O canal em tempo real enviará atualizações.",
+    "Todas as {count} sessões de subagentes sob o supervisor “{owner}” foram fechadas. O canal em tempo real enviará atualizações.",
   "action.failureJoin": ", ",
 
   "server.restart": "Reiniciar Runtime",

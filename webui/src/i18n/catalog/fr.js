@@ -2,13 +2,13 @@
 export default {
   "doc.title": "Sessions Agent Bridge",
   "doc.description":
-    "Console locale Agent Bridge : superviseurs Codex et gestion des sous-agents Grok",
+    "Console locale Agent Bridge : superviseurs Codex / AGY et gestion des sous-agents Codex / Pi / OpenCode / AGY / DSH",
 
   "app.skipToSessions": "Aller à la liste des sessions",
   "app.brand": "AGENT BRIDGE RUNTIME",
   "app.title": "Console superviseurs et sous-agents",
   "app.subtitle":
-    "Chaque session Codex fait office de superviseur ; les sessions Grok qu'elle lance sont ses sous-agents. La sortie du terminal est diffusée en temps réel via WebSocket. Fermer la page ne met pas fin aux sessions existantes.",
+    "Chaque session Codex / AGY fait office de superviseur ; les sessions Codex / Pi / OpenCode / AGY / DSH qu'elle lance sont ses sous-agents. La sortie du terminal est diffusée en temps réel via WebSocket. Fermer la page ne met pas fin aux sessions existantes.",
   "app.runtimeVersion": "Runtime v{version}",
   "app.githubTitle": "Ouvrir agent-bridge-rs sur GitHub",
   "app.github": "GitHub",
@@ -33,8 +33,8 @@ export default {
   "theme.title": "Thème {label}",
 
   "stats.aria": "Statistiques des sessions",
-  "stats.owners": "Superviseurs (Codex)",
-  "stats.sessions": "Sous-agents (Grok)",
+  "stats.owners": "Superviseurs",
+  "stats.sessions": "Sous-agents",
   "stats.working": "En cours",
   "stats.waiting": "En attente",
   "stats.done": "Terminé / Inactif",
@@ -54,9 +54,9 @@ export default {
   "connecting.body":
     "Une connexion WebSocket vers le Runtime local est en cours ; le premier instantané de session s’affichera immédiatement.",
 
-  "empty.title": "Aucune session Grok",
+  "empty.title": "Aucune session de sous-agent",
   "empty.body":
-    "Les sessions Grok lancées par Codex apparaissent automatiquement ici comme sous-agents et affichent la sortie du terminal ainsi que l’état du cycle de vie.",
+    "Les sessions Codex / Pi / OpenCode / AGY / DSH lancées par Codex / AGY apparaissent automatiquement ici comme sous-agents et affichent la sortie du terminal ainsi que l’état du cycle de vie.",
 
   "board.aria": "Groupes de superviseurs",
 
@@ -79,8 +79,8 @@ export default {
   "activity.unknown": "Inconnu",
 
   "client.unmanaged": "Non suivi",
-  "client.connected": "Codex en ligne",
-  "client.disconnected": "Codex déconnecté",
+  "client.connected": "Superviseur en ligne",
+  "client.disconnected": "Superviseur déconnecté",
   "client.orphaned": "Nettoyage auto en attente",
   "client.closing": "Nettoyage en cours",
   "client.unknown": "Inconnu",
@@ -94,12 +94,12 @@ export default {
 
   "badge.phase": "Phase PTY : {phase}",
 
-  "group.supervisor": "Superviseur · Codex",
-  "group.unowned": "Conversation Codex sans libellé",
+  "group.supervisor": "Superviseur",
+  "group.unowned": "Conversation hôte sans libellé",
   "group.subagentCount": "{n} sous-agents",
-  "group.closeAll": "Fermer tous les Grok de ce Codex",
+  "group.closeAll": "Fermer tous les sous-agents de ce superviseur",
   "group.closeAllAria":
-    "Fermer tous les sous-agents Grok sous le superviseur {owner}",
+    "Fermer tous les sous-agents sous le superviseur {owner}",
   "group.summary.working": "{n} en cours",
   "group.summary.waiting": "{n} en attente",
   "group.summary.done": "{n} terminé/inactif",
@@ -108,15 +108,15 @@ export default {
   "group.idPrefix": "id {id}",
 
   "session.subagent": "Sous-agent",
-  "session.close": "Fermer Grok",
+  "session.close": "Fermer la session",
   "session.closeAria": "Fermer le sous-agent {id}",
   "session.waitingCollapsed": "En attente : {reason}",
-  "session.waitingNote": "En attente de Codex : {reason}",
+  "session.waitingNote": "En attente du superviseur : {reason}",
   "session.meta.id": "ID de session",
   "session.meta.pid": "Processus",
   "session.meta.pidValue": "PID {pid}",
   "session.meta.updated": "Dernière mise à jour",
-  "session.meta.client": "Connexion Codex",
+  "session.meta.client": "Connexion du superviseur",
   "session.meta.autoClose": "Compte à rebours auto-nettoyage",
   "session.meta.hook": "Dernier Hook",
   "session.meta.tool": "Outil actuel",
@@ -157,8 +157,8 @@ export default {
   "interactive.on": "Activé",
   "interactive.off": "Désactivé",
   "interactive.aria": "Basculer la saisie clavier interactive pour tous les terminaux",
-  "interactive.offHint": "Activer la saisie clavier vers tous les terminaux Grok",
-  "interactive.warning": "Mode interactif activé : frappes et collages sont envoyés aux sessions Grok en direct. Le redimensionnement du terminal suit toujours la zone visible. Un rechargement repasse le clavier en lecture seule.",
+  "interactive.offHint": "Activer la saisie clavier vers tous les terminaux",
+  "interactive.warning": "Mode interactif activé : frappes et collages sont envoyés aux sessions en direct. Le redimensionnement du terminal suit toujours la zone visible. Un rechargement repasse le clavier en lecture seule.",
   "interactive.disconnected": "Canal en direct déconnecté ; la saisie n'est ni envoyée ni mise en mémoire tampon.",
   "interactive.invalidPayload": "Charge utile de commande terminal invalide",
   "interactive.sendFailed": "Échec de l'envoi de la commande terminal via le canal en direct",
@@ -171,18 +171,18 @@ export default {
   "interactive.dismiss": "Ignorer",
   "interactive.dismissAria": "Ignorer l'avis de saisie non confirmée",
 
-  "action.confirmCloseSession": "Fermer {id} et son processus Grok ?",
+  "action.confirmCloseSession": "Fermer {id} et son processus ?",
   "action.closedSession":
-    "Session Grok {id} fermée. Le canal en direct poussera les mises à jour.",
+    "Session {id} fermée. Le canal en direct poussera les mises à jour.",
   "action.closeFailed": "Échec de la fermeture : {detail}",
   "action.confirmCloseGroup":
-    "Fermer les {count} sessions Grok sous Codex « {owner} » ?",
+    "Fermer les {count} sessions de sous-agents sous le superviseur « {owner} » ?",
   "action.groupEmpty":
-    "Ce groupe Codex n’a plus de sessions Grok actives.",
+    "Ce groupe n’a plus de sessions de sous-agents actives.",
   "action.groupPartial":
     "Fermé {closed}/{matched} sessions ; échecs : {failures}",
   "action.groupClosed":
-    "Fermé les {count} sessions Grok sous Codex « {owner} ». Le canal en direct poussera les mises à jour.",
+    "Les {count} sessions de sous-agents sous le superviseur « {owner} » ont été fermées. Le canal en direct poussera les mises à jour.",
   "action.failureJoin": ", ",
 
   "server.restart": "Redémarrer Runtime",

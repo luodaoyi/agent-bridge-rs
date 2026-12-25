@@ -2,13 +2,13 @@
 export default {
   "doc.title": "جلسات Agent Bridge",
   "doc.description":
-    "وحدة تحكم الجلسات المحلية لـ Agent Bridge: إدارة مشرفي Codex ووكلاء Grok الفرعيين",
+    "وحدة تحكم الجلسات المحلية لـ Agent Bridge: إدارة مشرفي Codex / AGY ووكلاء Codex / Pi / OpenCode / AGY / DSH الفرعيين",
 
   "app.skipToSessions": "الانتقال إلى قائمة الجلسات",
   "app.brand": "AGENT BRIDGE RUNTIME",
   "app.title": "وحدة تحكم المشرف والوكيل الفرعي",
   "app.subtitle":
-    "كل جلسة Codex تعمل كمشرف؛ وجلسات Grok التي تُطلقها تظهر كوكلاء فرعيين. يتم بث مخرجات الطرفية في الوقت الفعلي عبر WebSocket. إغلاق الصفحة لا يُنهي الجلسات الحالية.",
+    "كل جلسة Codex / AGY تعمل كمشرف؛ وجلسات Codex / Pi / OpenCode / AGY / DSH التي تُطلقها تظهر كوكلاء فرعيين. يتم بث مخرجات الطرفية في الوقت الفعلي عبر WebSocket. إغلاق الصفحة لا يُنهي الجلسات الحالية.",
   "app.runtimeVersion": "Runtime v{version}",
   "app.githubTitle": "فتح agent-bridge-rs على GitHub",
   "app.github": "GitHub",
@@ -33,8 +33,8 @@ export default {
   "theme.title": "سمة {label}",
 
   "stats.aria": "إحصاءات الجلسات",
-  "stats.owners": "المشرفون (Codex)",
-  "stats.sessions": "الوكلاء الفرعيون (Grok)",
+  "stats.owners": "المشرفون",
+  "stats.sessions": "الوكلاء الفرعيون",
   "stats.working": "يعمل",
   "stats.waiting": "في الانتظار",
   "stats.done": "مكتمل / خامل",
@@ -51,9 +51,9 @@ export default {
   "connecting.body":
     "يُجرى إنشاء اتصال WebSocket بـ Runtime المحلي؛ ستُعرض لقطة الجلسات الأولى فورًا.",
 
-  "empty.title": "لا توجد جلسات Grok",
+  "empty.title": "لا توجد جلسات لوكلاء فرعيين",
   "empty.body":
-    "تظهر جلسات Grok التي يبدأها Codex هنا تلقائيًا كوكلاء فرعيين، وتعرض مخرجات الطرفية وحالة دورة الحياة.",
+    "تظهر جلسات Codex / Pi / OpenCode / AGY / DSH التي يبدأها Codex / AGY هنا تلقائيًا كوكلاء فرعيين، وتعرض مخرجات الطرفية وحالة دورة الحياة.",
 
   "board.aria": "مجموعات المشرفين",
 
@@ -76,8 +76,8 @@ export default {
   "activity.unknown": "غير معروف",
 
   "client.unmanaged": "غير متتبَّع",
-  "client.connected": "Codex متصل",
-  "client.disconnected": "Codex غير متصل",
+  "client.connected": "المشرف متصل",
+  "client.disconnected": "المشرف غير متصل",
   "client.orphaned": "بانتظار التنظيف التلقائي",
   "client.closing": "جارٍ التنظيف",
   "client.unknown": "غير معروف",
@@ -91,12 +91,12 @@ export default {
 
   "badge.phase": "مرحلة PTY: {phase}",
 
-  "group.supervisor": "المشرف · Codex",
-  "group.unowned": "محادثة Codex بلا تسمية",
+  "group.supervisor": "المشرف",
+  "group.unowned": "محادثة مضيف بلا تسمية",
   "group.subagentCount": "{n} وكلاء فرعيون",
-  "group.closeAll": "إغلاق كل Grok لهذا Codex",
+  "group.closeAll": "إغلاق جميع الوكلاء الفرعيين لهذا المشرف",
   "group.closeAllAria":
-    "إغلاق جميع وكلاء Grok الفرعية تحت المشرف {owner}",
+    "إغلاق جميع الوكلاء الفرعيين تحت المشرف {owner}",
   "group.summary.working": "{n} يعمل",
   "group.summary.waiting": "{n} في الانتظار",
   "group.summary.done": "{n} مكتمل/خامل",
@@ -105,15 +105,15 @@ export default {
   "group.idPrefix": "id {id}",
 
   "session.subagent": "وكيل فرعي",
-  "session.close": "إغلاق Grok",
+  "session.close": "إغلاق الجلسة",
   "session.closeAria": "إغلاق الوكيل الفرعي {id}",
   "session.waitingCollapsed": "في الانتظار: {reason}",
-  "session.waitingNote": "في انتظار Codex: {reason}",
+  "session.waitingNote": "في انتظار المشرف: {reason}",
   "session.meta.id": "معرّف الجلسة",
   "session.meta.pid": "العملية",
   "session.meta.pidValue": "PID {pid}",
   "session.meta.updated": "آخر تحديث",
-  "session.meta.client": "اتصال Codex",
+  "session.meta.client": "اتصال المشرف",
   "session.meta.autoClose": "عدّاد التنظيف التلقائي",
   "session.meta.hook": "أحدث Hook",
   "session.meta.tool": "الأداة الحالية",
@@ -151,8 +151,8 @@ export default {
   "interactive.on": "تشغيل",
   "interactive.off": "إيقاف",
   "interactive.aria": "تبديل إدخال لوحة المفاتيح التفاعلي لجميع الطرفيات",
-  "interactive.offHint": "تمكين إدخال لوحة المفاتيح لجميع طرفيات Grok",
-  "interactive.warning": "الوضع التفاعلي مفعّل: تُرسل ضغطات المفاتيح واللصق إلى جلسات Grok المباشرة. تغيير حجم الطرفية يتبع دائمًا نافذة العرض المرئية. إعادة التحميل تعيد إدخال لوحة المفاتيح إلى وضع القراءة فقط.",
+  "interactive.offHint": "تمكين إدخال لوحة المفاتيح لجميع طرفيات",
+  "interactive.warning": "الوضع التفاعلي مفعّل: تُرسل ضغطات المفاتيح واللصق إلى جلسات المباشرة. تغيير حجم الطرفية يتبع دائمًا نافذة العرض المرئية. إعادة التحميل تعيد إدخال لوحة المفاتيح إلى وضع القراءة فقط.",
   "interactive.disconnected": "انقطع الاتصال بالقناة المباشرة؛ لا يُرسل الإدخال ولا يُخزَّن مؤقتًا.",
   "interactive.invalidPayload": "حمولة أمر الطرفية غير صالحة",
   "interactive.sendFailed": "فشل إرسال أمر الطرفية عبر القناة المباشرة",
@@ -165,17 +165,17 @@ export default {
   "interactive.dismiss": "تجاهل",
   "interactive.dismissAria": "تجاهل تنبيه الإدخال غير المؤكد",
 
-  "action.confirmCloseSession": "إغلاق {id} وعملية Grok الخاصة به؟",
+  "action.confirmCloseSession": "إغلاق {id} وعملية الخاصة به؟",
   "action.closedSession":
-    "أُغلقت جلسة Grok {id}. ستدفع القناة المباشرة التحديثات.",
+    "أُغلقت جلسة {id}. ستدفع القناة المباشرة التحديثات.",
   "action.closeFailed": "فشل الإغلاق: {detail}",
   "action.confirmCloseGroup":
-    "إغلاق جميع جلسات Grok البالغ عددها {count} تحت Codex «{owner}»؟",
-  "action.groupEmpty": "لا توجد جلسات Grok نشطة في مجموعة Codex هذه.",
+    "إغلاق جميع جلسات الوكلاء الفرعيين البالغ عددها {count} تحت المشرف «{owner}»؟",
+  "action.groupEmpty": "لا توجد جلسات نشطة لوكلاء فرعيين في هذه المجموعة.",
   "action.groupPartial":
     "أُغلق {closed}/{matched} من الجلسات؛ الإخفاقات: {failures}",
   "action.groupClosed":
-    "أُغلقت جميع جلسات Grok البالغ عددها {count} تحت Codex «{owner}». ستدفع القناة المباشرة التحديثات.",
+    "أُغلقت جميع جلسات الوكلاء الفرعيين البالغ عددها {count} تحت المشرف «{owner}». ستدفع القناة المباشرة التحديثات.",
   "action.failureJoin": "، ",
 
   "server.restart": "إعادة تشغيل Runtime",

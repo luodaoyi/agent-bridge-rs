@@ -21,114 +21,38 @@
     const now = Date.now();
     return {
       sessions: [
-        {
-          session: "gbt-857c-1a21cbb579f-1",
-          owner: "agent-bridge Showcase",
-          client_session_id: "agy:81610fd2-f1b1-44d0-8f85-4a90d2124883",
-          client_kind: "agy",
-          client_state: "connected",
-          worker: "codex",
-          phase: "idle",
-          activity: "done",
-          title: "Ready | Summarize three supported flows",
-          pid: 39980,
+        ...[
+          ["agy-codex-9646ccf7-1", "AGY · Release v0.14 Gate", "agy:9646ccf7-1fb6-4601-b5e8", "agy", "codex", "running", "working", "Working | Verify v0.14 release gate", 39980],
+          ["agy-pi-9646ccf7-2", "AGY · Release v0.14 Gate", "agy:9646ccf7-1fb6-4601-b5e8", "agy", "pi", "idle", "done", "Ready | Confirm Pi isolation", 43812],
+          ["agy-dsh-9646ccf7-3", "AGY · Release v0.14 Gate", "agy:9646ccf7-1fb6-4601-b5e8", "agy", "dsh", "idle", "done", "Completed | Headless JSONL regression summary", 46108],
+          ["codex-opencode-019c7a42-1", "Codex · Cross-Model Audit", "codex:019c7a42-9b12-7731", "codex", "opencode", "running", "working", "Working | Standalone JSONL diff boundary audit", 50122],
+          ["codex-agy-019c7a42-2", "Codex · Cross-Model Audit", "codex:019c7a42-9b12-7731", "codex", "agy", "idle", "done", "Completed | Headless JSON contract check", 51840],
+          ["codex-dsh-019c7a42-3", "Codex · Cross-Model Audit", "codex:019c7a42-9b12-7731", "codex", "dsh", "idle", "done", "Completed | Windows Electron shim verification", 52910],
+          ["codex-pi-019c7a42-4", "Codex · Cross-Model Audit", "codex:019c7a42-9b12-7731", "codex", "pi", "running", "waiting", "Waiting | Hold for audit sign-off", 54016],
+        ].map(([session, owner, client_session_id, client_kind, worker, phase, activity, title, process_id], index) => ({
+          session, owner, client_session_id, client_kind, client_state: "connected", worker, phase, activity, title, process_id,
           cwd: "D:\\sources\\repos-new\\gh\\agent-bridge-rs",
-          hook_event: "stop",
-          hook_at_ms: now - 4000,
-          created_at_ms: now - 60000,
-          updated_at_ms: now - 4000,
-          client_lease_ms: 120000,
-          orphan_grace_ms: 600000,
-        },
-        {
-          session: "grok-912e-4f0b12a88c-2",
-          owner: "agent-bridge Showcase",
-          client_session_id: "agy:81610fd2-f1b1-44d0-8f85-4a90d2124883",
-          client_kind: "agy",
-          client_state: "connected",
-          worker: "grok",
-          phase: "running",
-          activity: "working",
-          title: "Running | Verify dual-channel hook fallback",
-          pid: 41204,
-          cwd: "D:\\sources\\repos-new\\gh\\agent-bridge-rs\\.worktrees\\issue-42",
-          hook_event: "post_tool_use",
-          tool_name: "cargo test",
-          hook_at_ms: now - 1500,
-          created_at_ms: now - 45000,
-          updated_at_ms: now - 1500,
-          client_lease_ms: 120000,
-          orphan_grace_ms: 600000,
-        },
-        {
-          session: "pi-304a-7c9d81b44e-3",
-          owner: "agent-bridge Showcase",
-          client_session_id: "agy:81610fd2-f1b1-44d0-8f85-4a90d2124883",
-          client_kind: "agy",
-          client_state: "connected",
-          worker: "pi",
-          phase: "running",
-          activity: "waiting",
-          waiting_reason: "Waiting for supervisor review or interactive input",
-          title: "Waiting | Audit zero ~/.pi/ config isolation",
-          pid: 43812,
-          cwd: "D:\\sources\\repos-new\\gh\\agent-bridge-rs",
-          hook_event: "user_prompt_submit",
-          hook_at_ms: now - 8000,
-          created_at_ms: now - 30000,
-          updated_at_ms: now - 8000,
-          client_lease_ms: 120000,
-          orphan_grace_ms: 600000,
-        },
-        {
-          session: "pi-772b-0e5a22c91f-4",
-          owner: "CLI Orchestrator",
-          client_session_id: "codex:019c7a42-9b12-7731-a014",
-          client_kind: "codex",
-          client_state: "connected",
-          worker: "pi",
-          phase: "idle",
-          activity: "done",
-          title: "Ready | Audit Cargo.toml dependency hygiene",
-          pid: 50122,
-          cwd: "D:\\sources\\repos-new\\gh\\agent-bridge-rs",
-          hook_event: "stop",
-          hook_at_ms: now - 18000,
-          created_at_ms: now - 90000,
-          updated_at_ms: now - 18000,
-          client_lease_ms: 120000,
-          orphan_grace_ms: 600000,
-        },
+          hook_event: phase === "running" ? "post_tool_use" : phase === "waiting" ? "user_prompt_submit" : "stop",
+          hook_at_ms: now - 1500 - index * 900,
+          created_at_ms: now - 90000 + index * 5000,
+          updated_at_ms: now - 1500 - index * 900,
+          client_lease_ms: 600000,
+          orphan_grace_ms: 1800000,
+          rows: 26,
+          cols: 110,
+          ...(phase === "exited" ? { exit_code: 0 } : {}),
+          ...(phase === "waiting" ? { waiting_reason: "Waiting for audit sign-off" } : {}),
+        })),
       ],
-      logs: {
-        "gbt-857c-1a21cbb579f-1":
-          "\x1b[1;36m>_\x1b[0m \x1b[1mOpenAI Codex\x1b[0m \x1b[90m(v0.172.0)\x1b[0m\r\n" +
-          "   \x1b[90mD:\\sources\\repos-new\\gh\\agent-bridge-rs\x1b[0m\r\n\r\n" +
-          "\x1b[48;5;236m \x1b[37m› Read README.md and reply with a concise 3-bullet summary of the supported flows.\x1b[0m\r\n\r\n" +
-          "\x1b[32m• Explored\x1b[0m\r\n" +
-          "  \x1b[90m└ Read README.md\x1b[0m\r\n\r\n" +
-          "  • \x1b[1;33mCodex → Grok\x1b[0m: Codex plans & verifies while Grok implements.\r\n" +
-          "  • \x1b[1;36mAGY → Codex\x1b[0m: Antigravity plans & challenges while Codex edits in worktree.\r\n" +
-          "  • \x1b[1;35mAGY → Pi\x1b[0m: Antigravity dispatches Pi Agent with zero ~/.pi/ mutation.\r\n\r\n" +
-          "\x1b[32m✓ Worked for 17s\x1b[0m \x1b[90m· Toggle Keyboard in top bar to type interactively!\x1b[0m\r\n",
-        "grok-912e-4f0b12a88c-2":
-          "\x1b[1;33mgrok-build\x1b[0m \x1b[90mv0.8.4 · IPC: agent-bridge-runtime-v1\x1b[0m\r\n\r\n" +
-          "\x1b[36m[pre_tool_use]\x1b[0m edit_file src/hooks/http_fallback.rs\r\n" +
-          "\x1b[36m[post_tool_use]\x1b[0m cargo test hooks::tests --locked\r\n" +
-          "  \x1b[90mrunning 12 tests\x1b[0m\r\n" +
-          "  test hooks::tests::loopback_hook_url_parser_accepts_only_loopback ... \x1b[32mok\x1b[0m\r\n" +
-          "  test hooks::tests::builds_fast_and_encoded_windows_hook_commands ... \x1b[32mok\x1b[0m\r\n" +
-          "  \x1b[32mtest result: ok. 12 passed; 0 failed\x1b[0m\r\n\r\n" +
-          "\x1b[33m⠋ Streaming live output over ws://127.0.0.1:47654/api/events...\x1b[0m\r\n",
-        "pi-304a-7c9d81b44e-3":
-          "\x1b[1;35mpi-agent\x1b[0m \x1b[90m· invoke-only (-e private runtime extension)\x1b[0m\r\n" +
-          "~/.pi/ config status: \x1b[32muntouched (read-only isolation verified)\x1b[0m\r\n\r\n" +
-          "\x1b[33m❯ Waiting for supervisor challenge or interactive takeover...\x1b[0m\r\n",
-        "pi-772b-0e5a22c91f-4":
-          "\x1b[1;35mpi-agent\x1b[0m \x1b[90m--model anthropic/claude-sonnet-4\x1b[0m\r\n" +
-          "\x1b[32m✓\x1b[0m Audited Cargo.lock & Cargo.toml: zero unused features.\r\n" +
-          "\x1b[32m✓\x1b[0m Ready for close-client cleanup.\r\n",
-      },
+      logs: Object.fromEntries([
+        ["agy-codex-9646ccf7-1", "\x1b[1;36m>_\x1b[0m \x1b[1mOpenAI Codex\x1b[0m \x1b[90m(agent-bridge v0.14.0 · IPC: agent-bridge-runtime-v1)\x1b[0m\r\n\x1b[90m   D:\\sources\\repos-new\\gh\\agent-bridge-rs\x1b[0m\r\n\r\n\x1b[48;5;236m \x1b[37m› Verify the 2-Host × 5-Worker matrix, shim unwrapping, and docs parity for v0.14.0.\x1b[0m\r\n\r\n\x1b[32m• Explored\x1b[0m\r\n  \x1b[90m└ Read AGENTS.md, src/worker/dsh.rs, docs/app.js\x1b[0m\r\n\r\n\x1b[36m• Running checks\x1b[0m\r\n  \x1b[90m└ cargo test --all-targets --locked\x1b[0m\r\n  \x1b[32m✓\x1b[0m Codex (PTY)    · hooks.json non-destructive merge\r\n  \x1b[32m✓\x1b[0m Pi (PTY)       · private -e extension (zero ~/.pi/ write)\r\n  \x1b[32m✓\x1b[0m OpenCode       · standalone JSONL (--model passthrough)\r\n  \x1b[32m✓\x1b[0m AGY CLI        · headless JSON (session --settings)\r\n  \x1b[32m✓\x1b[0m DSH (DeepSeek) · headless JSONL (UTF-8 stdin + EOF)\r\n\r\n\x1b[32m✓ Worked for 18s\x1b[0m \x1b[90m· Toggle Keyboard in top bar for interactive PTY takeover.\x1b[0m\r\n"],
+        ["agy-pi-9646ccf7-2", "\x1b[1;35mpi-agent\x1b[0m \x1b[90m· release gate\x1b[0m\r\n~/.pi/ config status: \x1b[32muntouched (read-only isolation verified)\x1b[0m\r\n\r\n\x1b[32m✓\x1b[0m Pi worker completed its release-gate check.\r\n"],
+        ["agy-dsh-9646ccf7-3", "\x1b[1;34mdsh-headless\x1b[0m \x1b[90m· dsh --profile headless --json -\x1b[0m\r\n$ dsh --profile headless --json - < prompt.txt\r\n\x1b[36m{\"type\":\"session\",\"sessionId\":\"agy-dsh-9646ccf7-3\"}\x1b[0m\r\n\x1b[33m{\"type\":\"status\",\"phase\":\"turn_start\"}\x1b[0m\r\n\x1b[90m{\"type\":\"tool_call\",\"id\":\"read-1\",\"name\":\"read\",\"arguments\":{\"path\":\"release-gate.md\"}}\x1b[0m\r\n\x1b[90m{\"type\":\"tool_result\",\"id\":\"read-1\",\"text\":\"release gate notes\"}\x1b[0m\r\n\x1b[32m{\"type\":\"final\",\"sessionId\":\"agy-dsh-9646ccf7-3\",\"reason\":{\"kind\":\"completed\"},\"text\":\"Release gate notes reviewed.\"}\x1b[0m\r\n"],
+        ["codex-opencode-019c7a42-1", "\x1b[1;33mopencode\x1b[0m \x1b[90m· standalone JSONL\x1b[0m\r\n$ opencode run --standalone --format json -- validate the cross-model audit\r\n\x1b[36m{\"type\":\"step_start\",\"timestamp\":1,\"sessionID\":\"codex-opencode-019c7a42-1\",\"part\":{\"type\":\"step-start\",\"sessionID\":\"codex-opencode-019c7a42-1\"}}\x1b[0m\r\n\x1b[90m{\"type\":\"text\",\"sessionID\":\"codex-opencode-019c7a42-1\",\"part\":{\"type\":\"text\",\"sessionID\":\"codex-opencode-019c7a42-1\",\"text\":\"Cross-model audit checks completed.\"}}\x1b[0m\r\n\x1b[32m{\"type\":\"step_finish\",\"timestamp\":1,\"sessionID\":\"codex-opencode-019c7a42-1\",\"part\":{\"type\":\"step-finish\",\"sessionID\":\"codex-opencode-019c7a42-1\",\"messageID\":\"msg_final\",\"reason\":\"stop\"}}\x1b[0m\r\n"],
+        ["codex-agy-019c7a42-2", "\x1b[1;36magy-cli\x1b[0m \x1b[90m· --output-format json\x1b[0m\r\n$ agy --output-format json --disable-slash-commands --no-server --settings '{\"agentMode\":\"\"}' --print \"Validate AGY handoff\"\r\n\x1b[36m{\"conversation_id\":\"codex-agy-019c7a42-2\",\"status\":\"SUCCESS\",\"response\":\"AGY handoff receipt matches the audit contract.\"}\x1b[0m\r\n"],
+        ["codex-dsh-019c7a42-3", "\x1b[1;34mdsh-headless\x1b[0m \x1b[90m· dsh --profile headless --json -\x1b[0m\r\n$ dsh --profile headless --json - < prompt.txt\r\n\x1b[36m{\"type\":\"session\",\"sessionId\":\"codex-dsh-019c7a42-3\"}\x1b[0m\r\n\x1b[33m{\"type\":\"status\",\"phase\":\"turn_start\"}\x1b[0m\r\n\x1b[90m{\"type\":\"text\",\"text\":\"Checking headless completion envelope.\"}\x1b[0m\r\n\x1b[32m{\"type\":\"final\",\"sessionId\":\"codex-dsh-019c7a42-3\",\"reason\":{\"kind\":\"completed\"},\"text\":\"Headless completion envelope validated.\"}\x1b[0m\r\n"],
+        ["codex-pi-019c7a42-4", "\x1b[1;35mpi-agent\x1b[0m \x1b[90m· waiting\x1b[0m\r\n\r\n\x1b[33m❯ Waiting for audit sign-off...\x1b[0m\r\n"],
+      ]),
       cursors: {},
       inputBuffers: {},
     };
@@ -203,12 +127,31 @@
     if (path === "/api/version" && method === "GET") {
       return new Response(
         JSON.stringify({
-          current: "0.10.0",
-          latest: "0.10.0",
+          current: "0.14.0",
+          latest: "0.14.0",
           update_available: false,
           release_url: "https://github.com/luodaoyi/agent-bridge-rs/releases/latest",
           checked_at_ms: Date.now(),
         }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (path === "/api/server" && method === "GET") {
+      return new Response(
+        JSON.stringify({
+          running: true,
+          pid: 17024,
+          version: "0.14.0",
+          installed_version: "0.14.0",
+          upgrade_available: false,
+          active_sessions: state.sessions.length,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (path === "/api/server/restart" && method === "POST") {
+      return new Response(
+        JSON.stringify({ restarting: true, active_sessions: state.sessions.length }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
     }
@@ -277,6 +220,7 @@
       } catch {
         return;
       }
+      const session = state.sessions.find((item) => item.session === msg.session);
       if (msg.type === "terminal_resize") {
         setTimeout(() => {
           this.dispatchMessage(
@@ -284,7 +228,8 @@
               type: "resize_result",
               id: msg.id,
               session: msg.session,
-              ok: true,
+              ok: Boolean(session),
+              ...(!session ? { error: "session not found" } : {}),
             }),
           );
         }, 10);
@@ -292,14 +237,20 @@
       }
       if (msg.type === "terminal_input") {
         setTimeout(() => {
-          this.dispatchMessage(
-            JSON.stringify({
-              type: "input_result",
-              id: msg.id,
-              session: msg.session,
-              ok: true,
-            }),
-          );
+          if (!session || !["codex", "pi"].includes(session.worker)) {
+            this.dispatchMessage(
+              JSON.stringify({
+                type: "input_result",
+                id: msg.id,
+                session: msg.session,
+                ok: false,
+                error: !session
+                  ? "session not found"
+                  : "interactive input is unavailable for headless workers",
+              }),
+            );
+            return;
+          }
           const text = decodeBase64Utf8(msg.data_base64 || "");
           const buf = (state.inputBuffers[msg.session] || "") + text;
           if (text.includes("\r") || text.includes("\n")) {
@@ -320,6 +271,14 @@
             state.inputBuffers[msg.session] = buf;
             appendTerminalOutput(msg.session, text);
           }
+          this.dispatchMessage(
+            JSON.stringify({
+              type: "input_result",
+              id: msg.id,
+              session: msg.session,
+              ok: true,
+            }),
+          );
         }, 15);
       }
     }

@@ -24,6 +24,9 @@ import {
 } from "./index.js";
 import { localeDirection } from "./translate.js";
 import { RTL_LOCALES } from "./constants.js";
+import { StatsBar } from "../components/StatsBar.jsx";
+import { JSDOM } from "jsdom";
+import indexHtml from "../../index.html?raw";
 
 /** Keys intentionally identical to English (brands, protocol, punctuation, abbreviations). */
 const INTENTIONAL_ENGLISH_IDENTICAL = new Set([
@@ -111,19 +114,19 @@ describe("catalog completeness", () => {
     }
     // Spot-check a few high-visibility translations.
     expect(catalogs["zh-CN"]["session.close"]).toBe("关闭会话");
-    expect(catalogs["zh-TW"]["session.close"]).toBe("關閉 Grok");
+    expect(catalogs["zh-TW"]["session.close"]).toBe("關閉工作階段");
     expect(catalogs.fr["connection.connected"]).toMatch(/Canal|direct/i);
     expect(catalogs.de["connection.connected"]).toMatch(/Live-Kanal|verbunden/i);
     expect(catalogs.ru["app.title"]).toMatch(/Консоль|субагент/i);
     expect(catalogs.ja["empty.title"]).toMatch(/セッション/);
     expect(catalogs.ko["header.expandAll"]).toMatch(/펼치/);
-    expect(catalogs.es["session.close"]).toMatch(/Cerrar|Grok/i);
+    expect(catalogs.es["session.close"]).toBe("Cerrar sesión");
     expect(catalogs.id["connection.connected"]).toMatch(/langsung|terhubung/i);
     expect(catalogs.th["app.title"]).toMatch(/คอนโซล|ตัวแทน/i);
-    expect(catalogs.vi["session.close"]).toMatch(/Đóng|Grok/i);
+    expect(catalogs.vi["session.close"]).toBe("Đóng phiên");
     expect(catalogs.ar["app.title"]).toMatch(/وحدة|وكيل/i);
-    expect(catalogs["pt-BR"]["session.close"]).toMatch(/Fechar|Grok/i);
-    expect(catalogs["pt-PT"]["session.close"]).toMatch(/Fechar|Grok/i);
+    expect(catalogs["pt-BR"]["session.close"]).toBe("Fechar sessão");
+    expect(catalogs["pt-PT"]["session.close"]).toBe("Fechar sessão");
     expect(catalogs["pt-PT"]["doc.description"]).toMatch(/Consola|gestão/i);
     expect(catalogs["pt-BR"]["doc.description"]).toMatch(
       /Console|gerenciamento/i,
@@ -132,7 +135,7 @@ describe("catalog completeness", () => {
 
   it("only keeps intentional English-identical catalog values", () => {
     const brandOrProtocol = (value) =>
-      /Grok|Codex|GitHub|WebSocket|Runtime|Release|PTY|Hook|PID|\/api\/|Supervisor|Subagent|Auto|pixels|id \{| · |,\s*$/i.test(
+      /Codex|GitHub|WebSocket|Runtime|Release|PTY|Hook|PID|\/api\/|Supervisor|Subagent|Auto|pixels|id \{| · |,\s*$/i.test(
         value,
       ) || /^[ ·,./\\-]+$/.test(value);
 
@@ -250,6 +253,31 @@ describe("locale detection and persistence", () => {
 });
 
 describe("document direction", () => {
+  it("boots with catalog descriptions for all fifteen locales", () => {
+    const initialDocument = new DOMParser().parseFromString(indexHtml, "text/html");
+    expect(initialDocument.querySelector('meta[name="description"]').content).toBe(
+      catalogs.en["doc.description"],
+    );
+    for (const locale of SUPPORTED_LOCALES) {
+      const page = new JSDOM(indexHtml, {
+        url: "http://localhost/",
+        runScripts: "dangerously",
+        beforeParse(window) {
+          window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+          window.matchMedia = () => ({ matches: false });
+        },
+      });
+      try {
+        expect(page.window.document.documentElement.lang).toBe(locale);
+        expect(page.window.document.querySelector('meta[name="description"]').content).toBe(
+          catalogs[locale]["doc.description"],
+        );
+      } finally {
+        page.window.close();
+      }
+    }
+  });
+
   it("marks only Arabic as rtl and every other locale as ltr", () => {
     expect(RTL_LOCALES).toEqual(["ar"]);
     for (const locale of SUPPORTED_LOCALES) {
@@ -332,6 +360,24 @@ describe("I18nProvider document effects and switching", () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
+  });
+
+  it("renders localized statistics without model badges in every locale", async () => {
+    for (const locale of SUPPORTED_LOCALES) {
+      await act(async () => {
+        root.render(
+          <I18nProvider key={locale} initialLocale={locale}>
+            <StatsBar stats={{ owners: 2, sessions: 5, working: 3, waiting: 1, done: 1 }} />
+          </I18nProvider>,
+        );
+      });
+      const labels = [...container.querySelectorAll(".stat-card .subheader")];
+      expect(labels.map((label) => label.textContent)).toEqual(
+        ["stats.owners", "stats.sessions", "stats.working", "stats.waiting", "stats.done"]
+          .map((key) => catalogs[locale][key]),
+      );
+      expect(container.querySelector(".stat-model")).toBeNull();
+    }
   });
 
   it("applies html lang, document title, and switches locale", async () => {

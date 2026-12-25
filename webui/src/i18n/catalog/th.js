@@ -2,13 +2,13 @@
 export default {
   "doc.title": "เซสชัน Agent Bridge",
   "doc.description":
-    "คอนโซลเซสชันท้องถิ่นของ Agent Bridge: จัดการ Codex ซูเปอร์ไวเซอร์และ Grok ซับเอเจนต์",
+    "คอนโซลเซสชันท้องถิ่นของ Agent Bridge: จัดการ Codex / AGY ซูเปอร์ไวเซอร์และ Codex / Pi / OpenCode / AGY / DSH ซับเอเจนต์",
 
   "app.skipToSessions": "ข้ามไปยังรายการเซสชัน",
   "app.brand": "AGENT BRIDGE RUNTIME",
   "app.title": "คอนโซลซูเปอร์ไวเซอร์และซับเอเจนต์",
   "app.subtitle":
-    "แต่ละเซสชัน Codex ทำหน้าที่เป็นซูเปอร์ไวเซอร์ เซสชัน Grok ที่เปิดใช้จะเป็นซับเอเจนต์ เอาต์พุตเทอร์มินัลถูกส่งแบบเรียลไทม์ผ่าน WebSocket การปิดหน้าเว็บจะไม่ยุติเซสชันที่มีอยู่",
+    "แต่ละเซสชัน Codex / AGY ทำหน้าที่เป็นซูเปอร์ไวเซอร์ เซสชัน Codex / Pi / OpenCode / AGY / DSH ที่เปิดใช้จะเป็นซับเอเจนต์ เอาต์พุตเทอร์มินัลถูกส่งแบบเรียลไทม์ผ่าน WebSocket การปิดหน้าเว็บจะไม่ยุติเซสชันที่มีอยู่",
   "app.runtimeVersion": "Runtime v{version}",
   "app.githubTitle": "เปิด agent-bridge-rs บน GitHub",
   "app.github": "GitHub",
@@ -33,8 +33,8 @@ export default {
   "theme.title": "ชุดสี{label}",
 
   "stats.aria": "สถิติเซสชัน",
-  "stats.owners": "ซูเปอร์ไวเซอร์ (Codex)",
-  "stats.sessions": "ซับเอเจนต์ (Grok)",
+  "stats.owners": "ซูเปอร์ไวเซอร์",
+  "stats.sessions": "ซับเอเจนต์",
   "stats.working": "กำลังทำงาน",
   "stats.waiting": "รออินพุต",
   "stats.done": "เสร็จ / ว่าง",
@@ -51,9 +51,9 @@ export default {
   "connecting.body":
     "กำลังสร้างการเชื่อมต่อ WebSocket ไปยัง Runtime ท้องถิ่น สแนปช็อตเซสชันแรกจะแสดงทันที",
 
-  "empty.title": "ไม่มีเซสชัน Grok",
+  "empty.title": "ไม่มีเซสชันซับเอเจนต์",
   "empty.body":
-    "เซสชัน Grok ที่ Codex เริ่มต้นจะปรากฏที่นี่โดยอัตโนมัติในฐานะซับเอเจนต์ พร้อมแสดงเอาต์พุตเทอร์มินัลและสถานะวงจรชีวิต",
+    "เซสชัน Codex / Pi / OpenCode / AGY / DSH ที่ Codex / AGY เริ่มต้นจะปรากฏที่นี่โดยอัตโนมัติในฐานะซับเอเจนต์ พร้อมแสดงเอาต์พุตเทอร์มินัลและสถานะวงจรชีวิต",
 
   "board.aria": "กลุ่มซูเปอร์ไวเซอร์",
 
@@ -76,8 +76,8 @@ export default {
   "activity.unknown": "ไม่ทราบ",
 
   "client.unmanaged": "ไม่ได้ติดตาม",
-  "client.connected": "Codex ออนไลน์",
-  "client.disconnected": "Codex ตัดการเชื่อมต่อ",
+  "client.connected": "ซูเปอร์ไวเซอร์ออนไลน์",
+  "client.disconnected": "ซูเปอร์ไวเซอร์ตัดการเชื่อมต่อ",
   "client.orphaned": "รอการล้างอัตโนมัติ",
   "client.closing": "กำลังล้าง",
   "client.unknown": "ไม่ทราบ",
@@ -91,12 +91,12 @@ export default {
 
   "badge.phase": "เฟส PTY: {phase}",
 
-  "group.supervisor": "ซูเปอร์ไวเซอร์ · Codex",
-  "group.unowned": "บทสนทนา Codex ที่ไม่มีป้ายกำกับ",
+  "group.supervisor": "ซูเปอร์ไวเซอร์",
+  "group.unowned": "บทสนทนาโฮสต์ที่ไม่มีป้ายกำกับ",
   "group.subagentCount": "ซับเอเจนต์ {n} รายการ",
-  "group.closeAll": "ปิด Grok ทั้งหมดของ Codex นี้",
+  "group.closeAll": "ปิดซับเอเจนต์ทั้งหมดของซูเปอร์ไวเซอร์นี้",
   "group.closeAllAria":
-    "ปิด Grok ซับเอเจนต์ทั้งหมดภายใต้ซูเปอร์ไวเซอร์ {owner}",
+    "ปิด ซับเอเจนต์ทั้งหมดภายใต้ซูเปอร์ไวเซอร์ {owner}",
   "group.summary.working": "กำลังทำงาน {n}",
   "group.summary.waiting": "รออินพุต {n}",
   "group.summary.done": "เสร็จ/ว่าง {n}",
@@ -105,15 +105,15 @@ export default {
   "group.idPrefix": "id {id}",
 
   "session.subagent": "ซับเอเจนต์",
-  "session.close": "ปิด Grok",
+  "session.close": "ปิดเซสชัน",
   "session.closeAria": "ปิดซับเอเจนต์ {id}",
   "session.waitingCollapsed": "รอ: {reason}",
-  "session.waitingNote": "รอ Codex: {reason}",
+  "session.waitingNote": "รอซูเปอร์ไวเซอร์: {reason}",
   "session.meta.id": "รหัสเซสชัน",
   "session.meta.pid": "โปรเซส",
   "session.meta.pidValue": "PID {pid}",
   "session.meta.updated": "อัปเดตล่าสุด",
-  "session.meta.client": "การเชื่อมต่อ Codex",
+  "session.meta.client": "การเชื่อมต่อซูเปอร์ไวเซอร์",
   "session.meta.autoClose": "นับถอยหลังการล้างอัตโนมัติ",
   "session.meta.hook": "Hook ล่าสุด",
   "session.meta.tool": "เครื่องมือปัจจุบัน",
@@ -151,8 +151,8 @@ export default {
   "interactive.on": "เปิด",
   "interactive.off": "ปิด",
   "interactive.aria": "สลับการป้อนแป้นพิมพ์แบบโต้ตอบสำหรับเทอร์มินัลทั้งหมด",
-  "interactive.offHint": "เปิดการป้อนแป้นพิมพ์ไปยังเทอร์มินัล Grok ทั้งหมด",
-  "interactive.warning": "โหมดโต้ตอบเปิดอยู่: การกดแป้นและการวางจะถูกส่งไปยังเซสชัน Grok ที่ทำงานอยู่ การปรับขนาดเทอร์มินัลจะตามวิวพอร์ตที่มองเห็นเสมอ การโหลดใหม่จะรีเซ็ตแป้นพิมพ์เป็นแบบอ่านอย่างเดียว",
+  "interactive.offHint": "เปิดการป้อนแป้นพิมพ์ไปยังเทอร์มินัล ทั้งหมด",
+  "interactive.warning": "โหมดโต้ตอบเปิดอยู่: การกดแป้นและการวางจะถูกส่งไปยังเซสชัน ที่ทำงานอยู่ การปรับขนาดเทอร์มินัลจะตามวิวพอร์ตที่มองเห็นเสมอ การโหลดใหม่จะรีเซ็ตแป้นพิมพ์เป็นแบบอ่านอย่างเดียว",
   "interactive.disconnected": "ช่องถ่ายทอดสดขาดการเชื่อมต่อ อินพุตจะไม่ถูกส่งและไม่ถูกบัฟเฟอร์",
   "interactive.invalidPayload": "เพย์โหลดคำสั่งเทอร์มินัลไม่ถูกต้อง",
   "interactive.sendFailed": "ส่งคำสั่งเทอร์มินัลผ่านช่องถ่ายทอดสดไม่สำเร็จ",
@@ -165,17 +165,17 @@ export default {
   "interactive.dismiss": "ปิด",
   "interactive.dismissAria": "ปิดการแจ้งเตือนอินพุตที่ไม่ได้รับการยืนยัน",
 
-  "action.confirmCloseSession": "ปิด {id} และโปรเซส Grok ของมันหรือไม่?",
+  "action.confirmCloseSession": "ปิด {id} และโปรเซส ของมันหรือไม่?",
   "action.closedSession":
-    "ปิดเซสชัน Grok {id} แล้ว ช่องถ่ายทอดสดจะพุชการอัปเดต",
+    "ปิดเซสชัน {id} แล้ว ช่องถ่ายทอดสดจะพุชการอัปเดต",
   "action.closeFailed": "ปิดไม่สำเร็จ: {detail}",
   "action.confirmCloseGroup":
-    "ปิดเซสชัน Grok ทั้ง {count} รายการภายใต้ Codex “{owner}” หรือไม่?",
-  "action.groupEmpty": "กลุ่ม Codex นี้ไม่มีเซสชัน Grok ที่ใช้งานอยู่",
+    "ปิดเซสชันซับเอเจนต์ทั้ง {count} รายการภายใต้ซูเปอร์ไวเซอร์ “{owner}” หรือไม่?",
+  "action.groupEmpty": "กลุ่มนี้ไม่มีเซสชันซับเอเจนต์ที่ใช้งานอยู่",
   "action.groupPartial":
     "ปิดแล้ว {closed}/{matched} เซสชัน ความล้มเหลว: {failures}",
   "action.groupClosed":
-    "ปิดเซสชัน Grok ทั้ง {count} รายการภายใต้ Codex “{owner}” แล้ว ช่องถ่ายทอดสดจะพุชการอัปเดต",
+    "ปิดเซสชันซับเอเจนต์ทั้ง {count} รายการภายใต้ซูเปอร์ไวเซอร์ “{owner}” แล้ว ช่องถ่ายทอดสดจะพุชการอัปเดต",
   "action.failureJoin": ", ",
 
   "server.restart": "รีสตาร์ต Runtime",

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Updated WebUI copy across all 15 locales for the five core Workers: Codex, Pi, OpenCode, AGY, and DSH.
+- Aligned `agents/openai.yaml` and package manifest descriptions / keywords with the two-host PTY and headless runtime.
+- Overhauled bilingual READMEs, static website copy, and subsystem docs for the seven supported dispatch routes and headless boundaries.
+- Refreshed five-Worker mock screenshots for the WebUI previews.
+
 ## 0.14.0 - 2026-12-25
 
 - Added DeepSeek Harness (`--worker dsh`) as the fifth core Worker for recognized AGY and Codex hosts, with profile-based headless JSONL, UTF-8 stdin prompts, strict completed-final validation, 5-second capability probes, lifecycle cleanup, and DSH WebUI badges (Issue #151).

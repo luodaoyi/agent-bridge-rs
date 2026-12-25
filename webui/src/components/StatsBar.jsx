@@ -32,12 +32,10 @@ export function StatsBar({ stats }) {
     >
       <Stat
         label={t("stats.owners")}
-        model="Codex"
         value={formatNumber(stats.owners)}
       />
       <Stat
         label={t("stats.sessions")}
-        model="Grok"
         value={formatNumber(stats.sessions)}
       />
       <Stat

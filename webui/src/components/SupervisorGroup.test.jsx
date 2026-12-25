@@ -29,7 +29,7 @@ function baseSession(overrides = {}) {
     client_session_id: "thread-tabs",
     client_state: "connected",
     phase: "running",
-    title: "Very Long Grok Title That Must Never Appear On Tabs",
+    title: "Very Long Subagent Title That Must Never Appear On Tabs",
     cwd: "C:\\work\\tabs",
     process_id: 11,
     updated_at_ms: Date.now(),
@@ -336,7 +336,7 @@ describe("SupervisorGroup session tabs", () => {
     expect(session.open).toBe(false);
 
     const closeBtn = [...panel.querySelectorAll("button")].find((button) =>
-      button.textContent.includes("Close Grok") ||
+      button.textContent.includes("Close Session") ||
       button.getAttribute("aria-label")?.includes("gbt-2"),
     );
     expect(closeBtn).not.toBeUndefined();
@@ -356,7 +356,7 @@ describe("SupervisorGroup session tabs", () => {
     expect(closeAll).not.toBeNull();
     // No standalone body row for close-all / closeHint.
     expect(container.textContent).not.toMatch(
-      /terminates all Grok subagent processes/i,
+      /terminates all subagent processes/i,
     );
     expect(
       details.querySelector(

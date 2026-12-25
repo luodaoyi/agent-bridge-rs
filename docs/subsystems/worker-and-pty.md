@@ -4,15 +4,15 @@
 
 ## 职责与边界
 
-- [src/worker.rs](../../src/worker.rs)：负责定位可执行文件（`GROK_BIN`/`CODEX_BIN`/`PI_BIN` 覆写与 `PATH` 发现）、剥离父宿主环境变量、拼装 Grok/Codex/Pi 命令行参数、探测状态目录可写性（Pi 采用仅调用模式返回 `None`，不触碰 `~/.pi/`）、识别 TUI 阻塞界面和窗口标题阶段。
+- [src/worker.rs](../../src/worker.rs)：负责定位可执行文件（`CODEX_BIN`/`PI_BIN`/`OPENCODE_BIN`/`AGY_BIN`/`DSH_BIN` 覆写与 `PATH` 发现）、剥离父宿主环境变量、拼装 Codex/Pi PTY 及 OpenCode/AGY/DSH headless 命令行参数、探测状态目录可写性（Pi 采用仅调用模式返回 `None`，不触碰 `~/.pi/`）、识别 TUI 阻塞界面和窗口标题阶段。
 - [src/session.rs](../../src/session.rs)：管理 ConPTY / Unix PTY 会话、有界 VT100 屏幕快照与增量游标流、Hook 事件状态合并、租约超时回收及 Windows Job Object / Unix 进程组级联终止。
 
 ## 关键符号与行为契约
 
 - [src/session/registry.rs](../../src/session/registry.rs) 的 `SessionHost::stop_accepting(true)` 在同一把锁内检查准入状态和会话登记表。只有仍接收会话且登记表为空时，才会关闭准入并允许自动升级。已退出但尚未移除的会话也会阻止自动升级。
 - **Windows 二进制与 `.cmd` shim 解析**（`resolve_worker_bin`、`parse_windows_node_cmd_shim`、`build_probe_command`）：
-  - 当未设置 `CODEX_BIN` / `GROK_BIN` 时，Windows 按 `PATH` 目录顺位查找 `.exe` / `.cmd` / `.bat`，确保 pnpm 安装的新版 `codex.CMD` 优先于桌面端自带旧版 `codex.exe`。
-  - 命中 npm/pnpm `.cmd` 包装脚本时直接解析为 `node.exe <script.js>` 离散参数启动，避免 `cmd.exe` 元字符破坏 Prompt；非 node shim 时回退 `cmd.exe /d /c`。
+  - 当未设置对应的 `*_BIN` 时，Windows 按 `PATH` 目录顺位查找 `.exe` / `.cmd` / `.bat`，确保 pnpm 安装的新版 `codex.CMD` 优先于桌面端自带旧版 `codex.exe`。
+  - 命中已识别的 `.cmd` 包装脚本时直接解包原生 `.exe`、Node 或 Electron `app.asar` 入口并以离散参数启动，避免 shell 元字符破坏 Prompt。OpenCode/AGY/DSH headless 遇到未知 shim 必须拒绝，不回退 `cmd.exe`。
   - `doctor` 探活与 `create` 启动必须共用意图一致的 `build_probe_command` / `build_worker_command`。
 - **Codex 参数映射与 Windows 桌面隔离修复**（`build_worker_command`、`preferred_default_desktop_wide`、`start_detached_server`、`run_windows_job_child`）：
   - `--always-approve` 默认映射 `-s workspace-write -a never`（支持自定义 `--sandbox`）；
@@ -23,21 +23,20 @@
   - Codex 普通 `send --text` 将括号粘贴体与提交回车放进同一个 `WriterItem`：先写入并 flush `\x1b[200~<input>\x1b[201~`，再等待 `CODEX_PASTE_SUBMIT_DELAY`（200ms），最后单独写入并 flush `\r`。这样避开 Codex 0.172+ TUI 的 PasteBurst 窗口，同时避免其他输入或终端响应插入两次写入之间。
   - 队列按粘贴体与回车的总字节数一次性准入；完成、写入或 flush 失败、关闭取消时均释放完整预算，停止 writer 时也释放尚未处理的队列项预算。
   - 延迟期间每约 20ms 检查 `shutdown`；关闭会取消后续回车，不记录 writer 错误。
-  - 单字节 ASCII 控制输入和所有 `write_raw` 均无后续写入，原始字节不变；Grok 仍在一次写入中发送 `\x1b[200~<input>\x1b[201~\r`。
+  - 单字节 ASCII 控制输入和所有 `write_raw` 均无后续写入，原始字节不变。
 - **Pi Agent 仅调用模式与会话级 `-e` 扩展桥接**（`ensure_pi_bridge_extension`、`worker_bin_exists_for_launch`、`pi_missing_install_hint`）：
   - `worker_state_dir(WorkerKind::Pi, _)` 返回 `None`，不读写任何用户本地 `~/.pi/` 配置或环境。
   - 若本机未安装 `pi` 且未设置有效 `PI_BIN`，`create --worker pi` 与 `doctor --worker pi` 快速失败并提示用户本机安装 Pi Agent。
   - 启动时将内嵌的 [hooks/pi/agent-bridge-pi.mjs](../../hooks/pi/agent-bridge-pi.mjs) 物化到系统临时运行时目录，并通过 `-e <path>` 按会话注入，将 Pi 原生生命周期事件转发给 `agent-bridge __hook --worker pi`。同时为每个 Pi 会话分配独占的轮次输出目录（`AGENT_BRIDGE_TURNS_DIR`，随会话 `Drop` 清理），正常 `agent_settled` 原子落盘 `turn-<N>.txt` 后再发送 `Stop` Hook；明确失败或中断分别转发为 `StopFailure` 或 `Interrupt`，供 `agent-bridge output` 按轮次完整导出（`--out <path>`）或 UTF-8 安全分页取回。
   - Windows ConPTY 下子进程自然快速退出时，`mark_exit` 须立即关闭 writer 并释放 `master` 句柄触发 `ClosePseudoConsole`，使 reader 排空剩余输出并到达 EOF；`WaitCondition::TuiIdle` 在 `process_done` 置位后即刻结束等待，避免无意义的 180 秒阻塞。
 - **阻塞与标题启发式**（`blocked_reason`、`phase_from_title`）：
-  - 识别 Codex / Grok 的目录信任提示、Hook 审查提示、审批弹窗及标题栏运行/空闲态。
+  - 识别 Codex 的目录信任提示、Hook 审查提示、审批弹窗及 Codex/Pi 标题栏运行/空闲态；Pi 的结构化权限或输入等待也可提供 `blocked_reason`。Headless 不提供交互提示词恢复。
 
 ## 单次推理档位与启动回执
 
-`create` 与创建态 `terminal` 支持 `--effort off|minimal|low|medium|high|xhigh|max`；挂接已有会话不能改档位。仅显式指定档位时才要求 Worker 声明可用能力，不改变旧的 `--model` 或缺省调用。按次参数以离散 argv 传给 Worker，不改配置文件、不发模型请求来探测能力。
+Codex/Pi 的 `create` 与创建态 `terminal` 可使用 `--effort off|minimal|low|medium|high|xhigh|max`，最终以各 Worker 的能力为准；挂接已有会话不能改档位。AGY 的单次档位必须有本机帮助支持，OpenCode 和 DSH 拒绝显式档位。仅显式指定档位时才要求 Worker 声明可用能力，不改变旧的 `--model` 或缺省调用。按次参数以离散 argv 传给 Worker，不改配置文件、不发模型请求来探测能力。
 
 - Codex：用单次 `-c model_reasoning_effort="…"`（`off` 转 `none`）；先查本机 `--version` 和 `--help`，以已核实的稳定版 v0.100.0 和 v0.179.0 配置源码作为保守下限，后者才纳入 `max`。参数可传不等于具体模型支持该档位。
-- Grok：仅使用本机 `--help` 宣告的 `--effort`（`off` 转 `none`），没有可靠证据时拒绝显式档位。
 - Pi：使用 `--thinking`；保留旧的 `provider/model:档位`，相同档位不重复传，冲突在启动前拒绝。本机帮助宣告该参数后，Pi 1.10.0 已核实原生档位；更早版本以本机列出的档位为准。
 
 `doctor` 的 `worker_capabilities` 记录本机可用性（未安装、未知、可用）、观察到的版本、独立的选项状态和支持档位。启动和查询回执 `launch.requested` 保留请求；`launch.applied` 记实际传递的原生值，包括旧 Pi 后缀；`launch.effective` 无可信 Worker 回报时为未知。不要用版本、命令行或界面回显填补生效值。
@@ -46,7 +45,7 @@
 
 `wait` 和 `show` 的可选 `outcome` 独立于旧的等待字段。仅 PTY 启发式空闲为 `pty_idle`；结构化 Hook 区分 `turn_completed`、`turn_failed`、`turn_interrupted` 与未确认结束 `settled_unconfirmed`。明确的权限等待为 `permission_waiting`，无法确认类型的输入等待为 `input_waiting`。进程停止、非零退出、停滞和 Runtime 重启也各有结果。旧 `satisfied` 仅表示等待条件达成。完成 Hook 不是完整报告或工程验收；只有 Pi 本轮已落盘时 Wait/Show 才同时给出 `result_turn`。采纳新报告时须用此轮次读取；没有回执不能将历史 `latest` 当作当前结果。 Pi 按实际开始和结束的顺序转发生命周期事件；同会话重叠提交时不声称该轮结果可归属；观察到该轮结束后，新的串行轮次可正常取得回执。需要重试时先核对原会话并确认停止。没有可信结构化额度错误时不报告额度不足，也不切换模型。 `doctor` 的 `worker_capabilities.result` 给出 Worker 类型能提供的证据来源、完整输出通道和额度支持；它不是本次调用的回执，不能覆盖可用性或版本未知。
 
-Pi 的 `output --out` 以首个响应锁定轮次，验证同会话、轮次和连续偏移；若来源或总长度改变，不覆盖现有报告。其他 Worker 未提供完整轮次导出时只能读取终端，不能将屏幕内容等同于完整结果。
+Pi 的 `output --out` 以首个响应锁定轮次，验证同会话、轮次和连续偏移；若来源或总长度改变，不覆盖现有报告。OpenCode/AGY/DSH 在正常退出且结构化终态验证通过后也可按第 1 轮导出；Codex 未提供完整轮次导出时只能读取终端，不能将屏幕内容等同于完整结果。
 
 同一任务给 `create` 自己生成的唯一 `--owner` 标签，记录 Runtime 与返回的会话句柄。丢失响应时先 `list` 对照原 owner，只在与原 Runtime 和唯一会话一致时继续；未取得确定结果不要重发创建、输入或采纳输出。对同一会话 `close --session` 后核实结束，再决定是否启动写入者。owner 标签用于关联，不是认证或跨重启的通用去重令牌。
 
@@ -62,23 +61,13 @@ AGY 跑在现有 Runtime 创建的进程组或 Job Object 里；`close --session
 
 ## OpenCode 单次 Worker（#114）
 
-候选：仅识别为 Codex 的宿主可 `create --worker opencode --prompt …`。无标记手工调用、AGY/OpenCode 宿主、终端式创建、后续输入、Hooks、Pi 角色策略和权限放宽均不支持。不会回退到其他 Worker，也不提供受限审计角色。
+核心 Worker：仅识别为 Codex 的宿主可 `create --worker opencode --prompt …`。无标记手工调用、AGY/OpenCode 宿主、终端式创建、后续输入、Hooks、Pi 角色策略和权限放宽均不支持。不会回退到其他 Worker，也不提供受限审计角色。
 
-`doctor --worker opencode` 按 `OPENCODE_BIN`、PATH 分别检查一次 `--version` 和 `run --help`，不登录、不发推理请求。只接纳已知参数契约的稳定 v2.0.22 及以后 v2 版本，并要求帮助宣告 `--standalone` 和 `--format` 的 `json` 值。按 [官方 CLI](https://opencode.ai/docs/cli/) 与 [v2.0.22 命令定义](https://github.com/anomalyco/opencode/blob/v2.0.22/packages/cli/src/commands/commands.ts)，Bridge 在指定工作目录启动 `opencode run --standalone --format json [--model provider/model] -- <prompt>`，不接入默认共享服务，不恢复既有 OpenCode 会话；每次调用单独创建。Windows 只接受原生可执行文件或可直接解包为 Node 调用的 npm/pnpm shim，不使用 `cmd.exe` 传递提示词。正常保留本机 OpenCode 登录、配置、权限与默认模型；显式原生模型按原样传递，省略 provider 的不完整标识不会派发，未知提供者的 CLI 错误不会生成报告。尚未验证 `--effort` 或 `#variant` 的映射，显式指定时拒绝，不向下游静默传错值。未指定模型时不覆盖原生默认，无法核对的实际生效选项仍为未知。
+`doctor --worker opencode` 按 `OPENCODE_BIN`、PATH 分别检查一次 `--version` 和 `run --help`，不登录、不发推理请求。只接纳已知参数契约的稳定 v2.0.22 及以后 v2 版本，并要求帮助宣告 `--standalone` 和 `--format` 的 `json` 值。按 [官方 CLI](https://opencode.ai/docs/cli/) 与 [v2.0.22 命令定义](https://github.com/anomalyco/opencode/blob/v2.0.22/packages/cli/src/commands/commands.ts)，Bridge 在指定工作目录启动 `opencode run --standalone --format json [--model provider/model] -- <prompt>`，不接入默认共享服务，不恢复既有 OpenCode 会话；每次调用单独创建。Windows 只接受原生可执行文件或可直接解包为原生 `.exe` / Node 调用的 npm/pnpm shim，不使用 `cmd.exe` 传递提示词。正常保留本机 OpenCode 登录、配置、权限与默认模型；显式原生模型按原样传递，省略 provider 的不完整标识不会派发，未知提供者的 CLI 错误不会生成报告。尚未验证 `--effort` 或 `#variant` 的映射，显式指定时拒绝，不向下游静默传错值。未指定模型时不覆盖原生默认，无法核对的实际生效选项仍为未知。
 
 现有 Runtime 进程组和 Job Object 负责关闭。按 [官方 JSONL 实现](https://github.com/anomalyco/opencode/blob/v2.0.22/packages/cli/src/run/noninteractive.ts) 检查 stdout：同次启动的事件和 part 要属于同一个原生会话，仅提取最终助手消息中的非空文本（丢弃先前工具步的旁白），必须有绑定最终消息的 `step_finish`（`reason=stop`），其后只接受同一消息补发的非重复文本片段；进程必须成功退出，才原子发布 `output --session <handle> --turn 1`（来源 `opencode_headless_jsonl`）。错误、缺失终态、非零退出或超限均不发布报告，包括上游漏发终止事件的情形；不查私有数据库弥补，也不把诊断内容当结果或声称工具副作用已验证。CLI 原生会话并不是可复用的 Bridge 凭证。
 
-默认离线测试用替身覆盖启动、输出和关闭，不需要真实登录。独立原生验收尚未运行：在有授权并能限制额外写入的环境使用同一待验构建，执行 `node scripts/opencode-worker-probe.mjs --run-live <绝对 Bridge 路径> <绝对 OpenCode 路径> <系统临时目录下专用空目录的绝对路径> [provider/model]`。复用本机登录，不读取或复制凭据；原生 CLI 仍可能写其自身历史或缓存，探针不是文件系统沙箱。真实证据应包含版本、平台、原生模型传参、随机读取、来源和关闭，不以离线替身代替。
-
-## Cursor Agent 单次 Worker（#115）
-
-候选：只接受已识别的 Codex 宿主 `create --worker cursor-agent --prompt …`。不开放 Cursor 宿主、无标记调用、AGY 派发、交互终端创建、后续输入、Hooks、受限审计角色或权限覆盖。
-
-使用已安装的 [Cursor Agent CLI](https://cursor.com/cli)，按 `CURSOR_AGENT_BIN` 与 PATH 中的 `cursor-agent` 解析；通用名 `agent` 需经 `CURSOR_AGENT_BIN` 明确选择，不尝试编辑器启动入口 `cursor`。`doctor --worker cursor-agent` 只查本机 `--version` 和 `--help`，要求 CLI 的日期及修订版本（如 `2026.10.22-27dcf5f`）和明确的 `--print`、`--output-format` JSON 能力；`--model` 以实际帮助为准。仅改变该子进程的工作目录及明确指定的模型 ID，保留原生登录、配置和审批策略；不加 `--force`、`--trust`、续跑、后台或云代理参数。无单次 `--effort` 映射，显式指定时直接拒绝。已传递不等于实际生效。
-
-按 [Cursor 支持说明](https://forum.cursor.com/t/cursor-cli-on-windows-official-way-to-run-headless-without-powershell-wrapper/179972) 的 JSON 模式，Bridge 以离散 argv 启动 `agent --print --output-format json [--model <native-id>] -- <prompt>`，stdout 必须只含一个结构化成功结果：`type=result`、`subtype=success`、`is_error=false`、非空原生会话 ID 和文本，并且进程成功退出。未观察到完整结果（例如审批或登录等待）、错误、非零退出、超限和取消不发布报告；不推断审批状态、模型或实际副作用。结果按 Bridge 会话原子写入，通过 `output --session <handle> --turn 1` 读取（来源 `cursor_agent_headless_json`）。现有 Runtime 进程组或 Job Object 负责停止本次拥有的进程。
-
-Windows 原生发行版有 PowerShell 包装入口，但供应商尚未文档化稳定的直接启动路径；本候选只接受原生可执行文件或可解包为直接 Node 调用的 npm/pnpm shim，不把提示词交给通用 shell。遇到原生包装脚本或缺少安全入口时只报告阻塞，不安装、不切 WSL、不改用户配置。macOS/Linux 和 Windows 的真实账户验收均未运行。默认离线覆盖用替身；经授权、确认可限制额外写入后，使用待验二进制和当前原生登录执行 `node scripts/cursor-agent-worker-probe.mjs --run-live <绝对 Bridge 路径> <绝对 Cursor Agent 路径> <系统临时目录下专用空目录的绝对路径> [模型]`。记录真实版本/平台、请求与传递参数、随机文件读取、无越界写入和本次关闭；探针不修改登录配置，不替代 OS 隔离。
+Windows 原生可用性探针已在 #149 记录：pnpm `opencode.cmd` 直接解包 `.exe` 后，在未设置 `OPENCODE_BIN` 时报告 `availability=available`、版本 `1.19.6`，因低于 v2.0.22 而报告 `headless=unsupported`。这只证明该平台和版本的可发现性，不是 headless 推理验收；其他平台和版本须独立取证。本次文档更新未运行真实 CLI。默认离线测试用替身覆盖启动、输出和关闭，不需要真实登录。完整原生验收需另行执行：在有授权并能限制额外写入的环境使用同一待验构建，执行 `node scripts/opencode-worker-probe.mjs --run-live <绝对 Bridge 路径> <绝对 OpenCode 路径> <系统临时目录下专用空目录的绝对路径> [provider/model]`。复用本机登录，不读取或复制凭据；原生 CLI 仍可能写其自身历史或缓存，探针不是文件系统沙箱。真实证据应包含版本、平台、原生模型传参、随机读取、来源和关闭，不以离线替身代替。
 
 ## DeepSeek Harness 单次 Worker（#151）
 

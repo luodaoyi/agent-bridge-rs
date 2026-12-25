@@ -2,13 +2,13 @@
 export default {
   "doc.title": "Agent Bridge 会话管理",
   "doc.description":
-    "Agent Bridge 本机会话控制台：Codex / AGY 监督者与 Codex / Grok 子代理状态管理",
+    "Agent Bridge 本机会话控制台：Codex / AGY 监督者与 Codex / Pi / OpenCode / AGY / DSH 子代理状态管理",
 
   "app.skipToSessions": "跳到会话列表",
   "app.brand": "AGENT BRIDGE RUNTIME",
   "app.title": "监督者与子代理控制台",
   "app.subtitle":
-    "Codex 或 AGY 会话作为监督者，其启动的 Codex / Grok 会话作为子代理。终端输出通过 WebSocket 实时推送，关闭页面不会终止已有会话。",
+    "Codex 或 AGY 会话作为监督者，其启动的 Codex / Pi / OpenCode / AGY / DSH 会话作为子代理。终端输出通过 WebSocket 实时推送，关闭页面不会终止已有会话。",
   "app.runtimeVersion": "Runtime v{version}",
   "app.githubTitle": "在 GitHub 打开 agent-bridge-rs",
   "app.github": "GitHub",
@@ -53,7 +53,7 @@ export default {
 
   "empty.title": "暂无子代理会话",
   "empty.body":
-    "Codex 或 AGY 启动的 Codex / Grok 会话会自动以子代理形式出现在这里，同时显示终端输出和生命周期状态。",
+    "Codex 或 AGY 启动的 Codex / Pi / OpenCode / AGY / DSH 会话会自动以子代理形式出现在这里，同时显示终端输出和生命周期状态。",
 
   "board.aria": "监督者分组",
 

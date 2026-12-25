@@ -298,7 +298,7 @@ describe("App", () => {
     ).toBe(true);
   });
 
-  it("can collapse a single Grok session without collapsing its Codex group", async () => {
+  it("can collapse a single subagent session without collapsing its Codex group", async () => {
     await renderAppAndConnect();
     const session = container.querySelector(
       'details.session[data-session="gbt-a"]',
@@ -759,14 +759,14 @@ describe("App", () => {
     await pickLocale("fr");
     expect(document.documentElement.lang).toBe("fr");
     expect(window.localStorage.getItem("agent-bridge-locale")).toBe("fr");
-    expect(container.textContent).toMatch(/Canal en direct connecté|sous-agent|Fermer Grok/i);
+    expect(container.textContent).toMatch(/Canal en direct connecté|sous-agent|Fermer la session/i);
     expect(container.textContent).toContain("ask_user:confirm_path");
     expect(container.textContent).toContain("WAIT_TITLE_RAW");
     expect(MockXTerm.instances[0].written).toEqual(terminalTextBefore);
 
     await pickLocale("de");
     expect(document.documentElement.lang).toBe("de");
-    expect(container.textContent).toMatch(/Live-Kanal verbunden|Grok schließen/i);
+    expect(container.textContent).toMatch(/Live-Kanal verbunden|Sitzung schließen/i);
     expect(container.textContent).toContain("ask_user:confirm_path");
     expect(MockXTerm.instances[0].written).toEqual(terminalTextBefore);
   });

@@ -2,13 +2,13 @@
 export default {
   "doc.title": "Agent Bridge Sitzungen",
   "doc.description":
-    "Agent Bridge lokale Sitzungskonsole: Codex-Supervisoren und Grok-Subagenten-Verwaltung",
+    "Agent Bridge lokale Sitzungskonsole: Supervisoren (Codex / AGY) und Subagenten (Codex / Pi / OpenCode / AGY / DSH) verwalten",
 
   "app.skipToSessions": "Zur Sitzungsliste springen",
   "app.brand": "AGENT BRIDGE RUNTIME",
   "app.title": "Supervisor- und Subagenten-Konsole",
   "app.subtitle":
-    "Jede Codex-Sitzung dient als Supervisor; die von ihr gestarteten Grok-Sitzungen sind ihre Subagenten. Terminalausgaben werden in Echtzeit über WebSocket übertragen. Das Schließen der Seite beendet bestehende Sitzungen nicht.",
+    "Jede Sitzung von Codex oder AGY dient als Supervisor; die von ihr gestarteten Sitzungen von Codex / Pi / OpenCode / AGY / DSH sind ihre Subagenten. Terminalausgaben werden in Echtzeit über WebSocket übertragen. Das Schließen der Seite beendet bestehende Sitzungen nicht.",
   "app.runtimeVersion": "Runtime v{version}",
   "app.githubTitle": "agent-bridge-rs auf GitHub öffnen",
   "app.github": "GitHub",
@@ -33,8 +33,8 @@ export default {
   "theme.title": "{label}-Design",
 
   "stats.aria": "Sitzungsstatistik",
-  "stats.owners": "Supervisoren (Codex)",
-  "stats.sessions": "Subagenten (Grok)",
+  "stats.owners": "Supervisoren",
+  "stats.sessions": "Subagenten",
   "stats.working": "Aktiv",
   "stats.waiting": "Wartet",
   "stats.done": "Fertig / Leerlauf",
@@ -54,9 +54,9 @@ export default {
   "connecting.body":
     "Eine WebSocket-Verbindung zum lokalen Runtime wird aufgebaut; der erste Sitzungs-Snapshot wird sofort gerendert.",
 
-  "empty.title": "Keine Grok-Sitzungen",
+  "empty.title": "Keine Subagenten-Sitzungen",
   "empty.body":
-    "Von Codex gestartete Grok-Sitzungen erscheinen hier automatisch als Subagenten und zeigen Terminalausgabe sowie Lebenszyklusstatus.",
+    "Von Codex oder AGY gestartete Sitzungen von Codex / Pi / OpenCode / AGY / DSH erscheinen hier automatisch als Subagenten und zeigen Terminalausgabe sowie Lebenszyklusstatus.",
 
   "board.aria": "Supervisor-Gruppen",
 
@@ -79,8 +79,8 @@ export default {
   "activity.unknown": "Unbekannt",
 
   "client.unmanaged": "Nicht verfolgt",
-  "client.connected": "Codex verbunden",
-  "client.disconnected": "Codex getrennt",
+  "client.connected": "Supervisor verbunden",
+  "client.disconnected": "Supervisor getrennt",
   "client.orphaned": "Wartet auf Auto-Bereinigung",
   "client.closing": "Wird bereinigt",
   "client.unknown": "Unbekannt",
@@ -94,12 +94,12 @@ export default {
 
   "badge.phase": "PTY-Phase: {phase}",
 
-  "group.supervisor": "Supervisor · Codex",
-  "group.unowned": "Unbeschriftete Codex-Unterhaltung",
+  "group.supervisor": "Supervisor",
+  "group.unowned": "Unbeschriftete Host-Unterhaltung",
   "group.subagentCount": "{n} Subagenten",
-  "group.closeAll": "Alle Grok dieses Codex schließen",
+  "group.closeAll": "Alle Subagenten dieses Supervisors schließen",
   "group.closeAllAria":
-    "Alle Grok-Subagenten unter Supervisor {owner} schließen",
+    "Alle Subagenten unter Supervisor {owner} schließen",
   "group.summary.working": "{n} aktiv",
   "group.summary.waiting": "{n} wartend",
   "group.summary.done": "{n} fertig/leerlauf",
@@ -108,15 +108,15 @@ export default {
   "group.idPrefix": "id {id}",
 
   "session.subagent": "Subagent",
-  "session.close": "Grok schließen",
+  "session.close": "Sitzung schließen",
   "session.closeAria": "Subagent {id} schließen",
   "session.waitingCollapsed": "Wartet: {reason}",
-  "session.waitingNote": "Wartet auf Codex: {reason}",
+  "session.waitingNote": "Wartet auf Supervisor: {reason}",
   "session.meta.id": "Sitzungs-ID",
   "session.meta.pid": "Prozess",
   "session.meta.pidValue": "PID {pid}",
   "session.meta.updated": "Zuletzt aktualisiert",
-  "session.meta.client": "Codex-Verbindung",
+  "session.meta.client": "Supervisor-Verbindung",
   "session.meta.autoClose": "Auto-Bereinigungs-Countdown",
   "session.meta.hook": "Letzter Hook",
   "session.meta.tool": "Aktuelles Werkzeug",
@@ -157,8 +157,8 @@ export default {
   "interactive.on": "An",
   "interactive.off": "Aus",
   "interactive.aria": "Interaktive Tastatureingabe für alle Terminals umschalten",
-  "interactive.offHint": "Tastatureingabe an alle Grok-Terminals aktivieren",
-  "interactive.warning": "Interaktiver Modus ist an: Tasten und Einfügen gehen an live Grok-Sitzungen. Die Terminalgröße folgt stets dem sichtbaren Viewport. Neu laden stellt die Tastatur auf Nur-Lesen zurück.",
+  "interactive.offHint": "Tastatureingabe an alle Terminals aktivieren",
+  "interactive.warning": "Interaktiver Modus ist an: Tastatureingaben und eingefügter Text werden an aktive Subagenten-Sitzungen gesendet. Die Terminalgröße folgt stets dem sichtbaren Viewport. Neu laden stellt die Tastatur auf Nur-Lesen zurück.",
   "interactive.disconnected": "Live-Kanal getrennt; Eingaben werden weder gesendet noch zwischengespeichert.",
   "interactive.invalidPayload": "Ungültige Terminalbefehlsdaten",
   "interactive.sendFailed": "Terminalbefehl konnte über den Live-Kanal nicht gesendet werden",
@@ -171,18 +171,18 @@ export default {
   "interactive.dismiss": "Ausblenden",
   "interactive.dismissAria": "Hinweis zu unbestätigten Eingaben ausblenden",
 
-  "action.confirmCloseSession": "{id} und seinen Grok-Prozess schließen?",
+  "action.confirmCloseSession": "{id} und seinen Prozess schließen?",
   "action.closedSession":
-    "Grok-Sitzung {id} geschlossen. Live-Kanal pusht Updates.",
+    "Sitzung {id} geschlossen. Live-Kanal pusht Updates.",
   "action.closeFailed": "Schließen fehlgeschlagen: {detail}",
   "action.confirmCloseGroup":
-    "Alle {count} Grok-Sitzungen unter Codex „{owner}“ schließen?",
+    "Alle {count} Subagenten-Sitzungen unter Supervisor „{owner}“ schließen?",
   "action.groupEmpty":
-    "Diese Codex-Gruppe hat keine aktiven Grok-Sitzungen mehr.",
+    "Diese Gruppe hat keine aktiven Subagenten-Sitzungen mehr.",
   "action.groupPartial":
     "{closed}/{matched} Sitzungen geschlossen; Fehler: {failures}",
   "action.groupClosed":
-    "Alle {count} Grok-Sitzungen unter Codex „{owner}“ geschlossen. Live-Kanal pusht Updates.",
+    "Alle {count} Subagenten-Sitzungen unter Supervisor „{owner}“ geschlossen. Live-Kanal pusht Updates.",
   "action.failureJoin": ", ",
 
   "server.restart": "Runtime neu starten",

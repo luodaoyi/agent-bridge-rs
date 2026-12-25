@@ -2,13 +2,13 @@
 export default {
   "doc.title": "Sesi Agent Bridge",
   "doc.description":
-    "Konsol sesi lokal Agent Bridge: manajemen supervisor Codex dan subagen Grok",
+    "Konsol sesi lokal Agent Bridge: manajemen supervisor Codex / AGY dan subagen Codex / Pi / OpenCode / AGY / DSH",
 
   "app.skipToSessions": "Loncat ke daftar sesi",
   "app.brand": "AGENT BRIDGE RUNTIME",
   "app.title": "Konsol Supervisor & Subagen",
   "app.subtitle":
-    "Setiap sesi Codex berperan sebagai supervisor; sesi Grok yang diluncurkannya menjadi subagen. Output terminal dikirim secara real time melalui WebSocket. Menutup halaman tidak menghentikan sesi yang sudah ada.",
+    "Setiap sesi Codex / AGY berperan sebagai supervisor; sesi Codex / Pi / OpenCode / AGY / DSH yang diluncurkannya menjadi subagen. Output terminal dikirim secara real time melalui WebSocket. Menutup halaman tidak menghentikan sesi yang sudah ada.",
   "app.runtimeVersion": "Runtime v{version}",
   "app.githubTitle": "Buka agent-bridge-rs di GitHub",
   "app.github": "GitHub",
@@ -33,8 +33,8 @@ export default {
   "theme.title": "Tema {label}",
 
   "stats.aria": "Statistik sesi",
-  "stats.owners": "Supervisor (Codex)",
-  "stats.sessions": "Subagen (Grok)",
+  "stats.owners": "Supervisor",
+  "stats.sessions": "Subagen",
   "stats.working": "Bekerja",
   "stats.waiting": "Menunggu",
   "stats.done": "Selesai / Menganggur",
@@ -51,9 +51,9 @@ export default {
   "connecting.body":
     "Koneksi WebSocket ke Runtime lokal sedang dibuat; snapshot sesi pertama akan ditampilkan segera.",
 
-  "empty.title": "Tidak ada sesi Grok",
+  "empty.title": "Tidak ada sesi subagen",
   "empty.body":
-    "Sesi Grok yang dimulai oleh Codex muncul secara otomatis di sini sebagai subagen serta menampilkan keluaran terminal dan status siklus hidup.",
+    "Sesi Codex / Pi / OpenCode / AGY / DSH yang dimulai oleh Codex / AGY muncul secara otomatis di sini sebagai subagen serta menampilkan keluaran terminal dan status siklus hidup.",
 
   "board.aria": "Grup supervisor",
 
@@ -76,8 +76,8 @@ export default {
   "activity.unknown": "Tidak diketahui",
 
   "client.unmanaged": "Tidak dilacak",
-  "client.connected": "Codex daring",
-  "client.disconnected": "Codex terputus",
+  "client.connected": "Supervisor daring",
+  "client.disconnected": "Supervisor terputus",
   "client.orphaned": "Menunggu pembersihan otomatis",
   "client.closing": "Membersihkan",
   "client.unknown": "Tidak diketahui",
@@ -91,12 +91,12 @@ export default {
 
   "badge.phase": "Fase PTY: {phase}",
 
-  "group.supervisor": "Supervisor · Codex",
-  "group.unowned": "Percakapan Codex tanpa label",
+  "group.supervisor": "Supervisor",
+  "group.unowned": "Percakapan host tanpa label",
   "group.subagentCount": "{n} subagen",
-  "group.closeAll": "Tutup semua Grok untuk Codex ini",
+  "group.closeAll": "Tutup semua subagen untuk supervisor ini",
   "group.closeAllAria":
-    "Tutup semua subagen Grok di bawah supervisor {owner}",
+    "Tutup semua subagen di bawah supervisor {owner}",
   "group.summary.working": "{n} bekerja",
   "group.summary.waiting": "{n} menunggu",
   "group.summary.done": "{n} selesai/menganggur",
@@ -105,15 +105,15 @@ export default {
   "group.idPrefix": "id {id}",
 
   "session.subagent": "Subagen",
-  "session.close": "Tutup Grok",
+  "session.close": "Tutup sesi",
   "session.closeAria": "Tutup subagen {id}",
   "session.waitingCollapsed": "Menunggu: {reason}",
-  "session.waitingNote": "Menunggu Codex: {reason}",
+  "session.waitingNote": "Menunggu supervisor: {reason}",
   "session.meta.id": "ID sesi",
   "session.meta.pid": "Proses",
   "session.meta.pidValue": "PID {pid}",
   "session.meta.updated": "Terakhir diperbarui",
-  "session.meta.client": "Koneksi Codex",
+  "session.meta.client": "Koneksi supervisor",
   "session.meta.autoClose": "Hitung mundur pembersihan otomatis",
   "session.meta.hook": "Hook terbaru",
   "session.meta.tool": "Alat saat ini",
@@ -151,8 +151,8 @@ export default {
   "interactive.on": "Aktif",
   "interactive.off": "Nonaktif",
   "interactive.aria": "Alihkan input keyboard interaktif untuk semua terminal",
-  "interactive.offHint": "Aktifkan input keyboard ke semua terminal Grok",
-  "interactive.warning": "Mode interaktif aktif: ketukan tombol dan tempel dikirim ke sesi Grok langsung. Perubahan ukuran terminal selalu mengikuti viewport yang terlihat. Memuat ulang mengatur ulang input keyboard ke hanya-baca.",
+  "interactive.offHint": "Aktifkan input keyboard ke semua terminal",
+  "interactive.warning": "Mode interaktif aktif: ketukan tombol dan tempel dikirim ke sesi langsung. Perubahan ukuran terminal selalu mengikuti viewport yang terlihat. Memuat ulang mengatur ulang input keyboard ke hanya-baca.",
   "interactive.disconnected": "Saluran langsung terputus; input tidak dikirim dan tidak di-buffer.",
   "interactive.invalidPayload": "Muatan perintah terminal tidak valid",
   "interactive.sendFailed": "Gagal mengirim perintah terminal melalui saluran langsung",
@@ -165,17 +165,17 @@ export default {
   "interactive.dismiss": "Abaikan",
   "interactive.dismissAria": "Abaikan pemberitahuan input yang tak terkonfirmasi",
 
-  "action.confirmCloseSession": "Tutup {id} dan proses Grok-nya?",
+  "action.confirmCloseSession": "Tutup {id} dan proses pekerjanya?",
   "action.closedSession":
-    "Sesi Grok {id} ditutup. Saluran langsung akan mengirim pembaruan.",
+    "Sesi {id} ditutup. Saluran langsung akan mengirim pembaruan.",
   "action.closeFailed": "Penutupan gagal: {detail}",
   "action.confirmCloseGroup":
-    "Tutup semua {count} sesi Grok di bawah Codex “{owner}”?",
-  "action.groupEmpty": "Grup Codex ini tidak memiliki sesi Grok aktif.",
+    "Tutup semua {count} sesi subagen di bawah supervisor “{owner}”?",
+  "action.groupEmpty": "Grup ini tidak memiliki sesi subagen aktif.",
   "action.groupPartial":
     "Ditutup {closed}/{matched} sesi; kegagalan: {failures}",
   "action.groupClosed":
-    "Semua {count} sesi Grok di bawah Codex “{owner}” ditutup. Saluran langsung akan mengirim pembaruan.",
+    "Semua {count} sesi subagen di bawah supervisor “{owner}” ditutup. Saluran langsung akan mengirim pembaruan.",
   "action.failureJoin": ", ",
 
   "server.restart": "Mulai Ulang Runtime",

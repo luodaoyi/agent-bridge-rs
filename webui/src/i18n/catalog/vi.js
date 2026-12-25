@@ -2,13 +2,13 @@
 export default {
   "doc.title": "Phiên Agent Bridge",
   "doc.description":
-    "Bảng điều khiển phiên cục bộ Agent Bridge: quản lý giám sát viên Codex và agent con Grok",
+    "Bảng điều khiển phiên cục bộ Agent Bridge: quản lý giám sát viên Codex / AGY và agent con Codex / Pi / OpenCode / AGY / DSH",
 
   "app.skipToSessions": "Chuyển đến danh sách phiên",
   "app.brand": "AGENT BRIDGE RUNTIME",
   "app.title": "Bảng điều khiển Giám sát viên & Agent con",
   "app.subtitle":
-    "Mỗi phiên Codex đóng vai trò giám sát viên; các phiên Grok do nó khởi chạy là agent con. Đầu ra terminal được đẩy theo thời gian thực qua WebSocket. Đóng trang không kết thúc các phiên hiện có.",
+    "Mỗi phiên Codex / AGY đóng vai trò giám sát viên; các phiên Codex / Pi / OpenCode / AGY / DSH do nó khởi chạy là agent con. Đầu ra terminal được đẩy theo thời gian thực qua WebSocket. Đóng trang không kết thúc các phiên hiện có.",
   "app.runtimeVersion": "Runtime v{version}",
   "app.githubTitle": "Mở agent-bridge-rs trên GitHub",
   "app.github": "GitHub",
@@ -33,8 +33,8 @@ export default {
   "theme.title": "Chủ đề {label}",
 
   "stats.aria": "Thống kê phiên",
-  "stats.owners": "Giám sát viên (Codex)",
-  "stats.sessions": "Agent con (Grok)",
+  "stats.owners": "Giám sát viên",
+  "stats.sessions": "Agent con",
   "stats.working": "Đang làm việc",
   "stats.waiting": "Đang chờ",
   "stats.done": "Hoàn tất / Rảnh",
@@ -51,9 +51,9 @@ export default {
   "connecting.body":
     "Đang thiết lập kết nối WebSocket tới Runtime cục bộ; ảnh chụp phiên đầu tiên sẽ được hiển thị ngay.",
 
-  "empty.title": "Chưa có phiên Grok",
+  "empty.title": "Chưa có phiên agent con",
   "empty.body":
-    "Các phiên Grok do Codex khởi chạy sẽ tự động xuất hiện tại đây dưới dạng tác nhân con, đồng thời hiển thị đầu ra terminal và trạng thái vòng đời.",
+    "Các phiên Codex / Pi / OpenCode / AGY / DSH do Codex / AGY khởi chạy sẽ tự động xuất hiện tại đây dưới dạng tác nhân con, đồng thời hiển thị đầu ra terminal và trạng thái vòng đời.",
 
   "board.aria": "Nhóm giám sát viên",
 
@@ -76,8 +76,8 @@ export default {
   "activity.unknown": "Không xác định",
 
   "client.unmanaged": "Chưa theo dõi",
-  "client.connected": "Codex trực tuyến",
-  "client.disconnected": "Codex đã ngắt",
+  "client.connected": "Giám sát viên trực tuyến",
+  "client.disconnected": "Giám sát viên đã ngắt kết nối",
   "client.orphaned": "Chờ dọn dẹp tự động",
   "client.closing": "Đang dọn dẹp",
   "client.unknown": "Không xác định",
@@ -91,12 +91,12 @@ export default {
 
   "badge.phase": "Giai đoạn PTY: {phase}",
 
-  "group.supervisor": "Giám sát viên · Codex",
-  "group.unowned": "Cuộc hội thoại Codex chưa gắn nhãn",
+  "group.supervisor": "Giám sát viên",
+  "group.unowned": "Cuộc hội thoại máy chủ chưa gắn nhãn",
   "group.subagentCount": "{n} agent con",
-  "group.closeAll": "Đóng tất cả Grok của Codex này",
+  "group.closeAll": "Đóng tất cả agent con của giám sát viên này",
   "group.closeAllAria":
-    "Đóng tất cả agent con Grok dưới giám sát viên {owner}",
+    "Đóng tất cả agent con dưới giám sát viên {owner}",
   "group.summary.working": "{n} đang làm việc",
   "group.summary.waiting": "{n} đang chờ",
   "group.summary.done": "{n} hoàn tất/rảnh",
@@ -105,15 +105,15 @@ export default {
   "group.idPrefix": "id {id}",
 
   "session.subagent": "Agent con",
-  "session.close": "Đóng Grok",
+  "session.close": "Đóng phiên",
   "session.closeAria": "Đóng agent con {id}",
   "session.waitingCollapsed": "Đang chờ: {reason}",
-  "session.waitingNote": "Đang chờ Codex: {reason}",
+  "session.waitingNote": "Đang chờ giám sát viên: {reason}",
   "session.meta.id": "ID phiên",
   "session.meta.pid": "Tiến trình",
   "session.meta.pidValue": "PID {pid}",
   "session.meta.updated": "Cập nhật lần cuối",
-  "session.meta.client": "Kết nối Codex",
+  "session.meta.client": "Kết nối giám sát viên",
   "session.meta.autoClose": "Đếm ngược dọn dẹp tự động",
   "session.meta.hook": "Hook gần nhất",
   "session.meta.tool": "Công cụ hiện tại",
@@ -151,8 +151,8 @@ export default {
   "interactive.on": "Bật",
   "interactive.off": "Tắt",
   "interactive.aria": "Bật/tắt nhập bàn phím tương tác cho mọi terminal",
-  "interactive.offHint": "Bật nhập bàn phím tới mọi terminal Grok",
-  "interactive.warning": "Chế độ tương tác đang bật: phím bấm và dán được gửi tới các phiên Grok đang chạy. Kích thước terminal luôn theo viewport hiển thị. Tải lại trang sẽ đặt bàn phím về chỉ đọc.",
+  "interactive.offHint": "Bật nhập bàn phím tới mọi terminal",
+  "interactive.warning": "Chế độ tương tác đang bật: phím bấm và dán được gửi tới các phiên đang chạy. Kích thước terminal luôn theo viewport hiển thị. Tải lại trang sẽ đặt bàn phím về chỉ đọc.",
   "interactive.disconnected": "Kênh trực tiếp đã ngắt; đầu vào không được gửi và không được đệm.",
   "interactive.invalidPayload": "Payload lệnh terminal không hợp lệ",
   "interactive.sendFailed": "Không gửi được lệnh terminal qua kênh trực tiếp",
@@ -165,17 +165,17 @@ export default {
   "interactive.dismiss": "Bỏ qua",
   "interactive.dismissAria": "Bỏ qua thông báo đầu vào chưa xác nhận",
 
-  "action.confirmCloseSession": "Đóng {id} và tiến trình Grok của nó?",
+  "action.confirmCloseSession": "Đóng {id} và tiến trình của nó?",
   "action.closedSession":
-    "Đã đóng phiên Grok {id}. Kênh trực tiếp sẽ đẩy cập nhật.",
+    "Đã đóng phiên {id}. Kênh trực tiếp sẽ đẩy cập nhật.",
   "action.closeFailed": "Đóng thất bại: {detail}",
   "action.confirmCloseGroup":
-    "Đóng tất cả {count} phiên Grok dưới Codex “{owner}”?",
-  "action.groupEmpty": "Nhóm Codex này không có phiên Grok đang hoạt động.",
+    "Đóng tất cả {count} phiên agent con dưới giám sát viên “{owner}”?",
+  "action.groupEmpty": "Nhóm này không có phiên agent con đang hoạt động.",
   "action.groupPartial":
     "Đã đóng {closed}/{matched} phiên; lỗi: {failures}",
   "action.groupClosed":
-    "Đã đóng tất cả {count} phiên Grok dưới Codex “{owner}”. Kênh trực tiếp sẽ đẩy cập nhật.",
+    "Đã đóng tất cả {count} phiên agent con dưới giám sát viên “{owner}”. Kênh trực tiếp sẽ đẩy cập nhật.",
   "action.failureJoin": ", ",
 
   "server.restart": "Khởi động lại Runtime",

@@ -2,13 +2,13 @@
 export default {
   "doc.title": "Agent Bridge 工作階段管理",
   "doc.description":
-    "Agent Bridge 本機工作階段主控台：Codex 監督者與 Grok 子代理狀態管理",
+    "Agent Bridge 本機工作階段主控台：Codex / AGY 監督者與 Codex / Pi / OpenCode / AGY / DSH 子代理狀態管理",
 
   "app.skipToSessions": "跳到工作階段列表",
   "app.brand": "AGENT BRIDGE RUNTIME",
   "app.title": "監督者與子代理主控台",
   "app.subtitle":
-    "Codex 工作階段作為監督者，其啟動的 Grok 工作階段作為子代理。終端輸出透過 WebSocket 即時推送，關閉頁面不會終止現有工作階段。",
+    "Codex / AGY 工作階段作為監督者，其啟動的 Codex / Pi / OpenCode / AGY / DSH 工作階段作為子代理。終端輸出透過 WebSocket 即時推送，關閉頁面不會終止現有工作階段。",
   "app.runtimeVersion": "Runtime v{version}",
   "app.githubTitle": "在 GitHub 開啟 agent-bridge-rs",
   "app.github": "GitHub",
@@ -33,8 +33,8 @@ export default {
   "theme.title": "{label}主題",
 
   "stats.aria": "工作階段統計",
-  "stats.owners": "監督者（Codex）",
-  "stats.sessions": "子代理（Grok）",
+  "stats.owners": "監督者",
+  "stats.sessions": "子代理",
   "stats.working": "工作中",
   "stats.waiting": "等待輸入",
   "stats.done": "完成 / 閒置",
@@ -51,9 +51,9 @@ export default {
   "connecting.body":
     "正在透過 WebSocket 連線至本機 Runtime；收到第一份工作階段資料後，頁面會立即更新。",
 
-  "empty.title": "目前沒有 Grok 工作階段",
+  "empty.title": "目前沒有子代理工作階段",
   "empty.body":
-    "Codex 啟動的 Grok 工作階段會自動以子代理形式出現在這裡，同時顯示終端輸出與生命週期狀態。",
+    "Codex / AGY 啟動的 Codex / Pi / OpenCode / AGY / DSH 工作階段會自動以子代理形式出現在這裡，同時顯示終端輸出與生命週期狀態。",
 
   "board.aria": "監督者群組",
 
@@ -76,8 +76,8 @@ export default {
   "activity.unknown": "狀態未知",
 
   "client.unmanaged": "未追蹤",
-  "client.connected": "Codex 已連線",
-  "client.disconnected": "Codex 連線中斷",
+  "client.connected": "監督者已連線",
+  "client.disconnected": "監督者連線中斷",
   "client.orphaned": "等待自動關閉",
   "client.closing": "正在關閉",
   "client.unknown": "未知",
@@ -91,11 +91,11 @@ export default {
 
   "badge.phase": "PTY 階段：{phase}",
 
-  "group.supervisor": "監督者 · Codex",
-  "group.unowned": "未標記的 Codex 工作階段",
+  "group.supervisor": "監督者",
+  "group.unowned": "未標記的宿主工作階段",
   "group.subagentCount": "{n} 個子代理",
-  "group.closeAll": "關閉該 Codex 下的全部 Grok 工作階段",
-  "group.closeAllAria": "關閉監督者 {owner} 下的全部 Grok 工作階段",
+  "group.closeAll": "關閉該監督者下的全部子代理",
+  "group.closeAllAria": "關閉監督者 {owner} 下的全部 工作階段",
   "group.summary.working": "工作中 {n}",
   "group.summary.waiting": "等待輸入 {n}",
   "group.summary.done": "完成或閒置 {n}",
@@ -104,15 +104,15 @@ export default {
   "group.idPrefix": "id {id}",
 
   "session.subagent": "子代理",
-  "session.close": "關閉 Grok",
+  "session.close": "關閉工作階段",
   "session.closeAria": "關閉子代理 {id}",
   "session.waitingCollapsed": "等待：{reason}",
-  "session.waitingNote": "等待 Codex：{reason}",
+  "session.waitingNote": "等待監督者：{reason}",
   "session.meta.id": "工作階段 ID",
   "session.meta.pid": "處理程序",
   "session.meta.pidValue": "PID {pid}",
   "session.meta.updated": "最近更新",
-  "session.meta.client": "Codex 連線",
+  "session.meta.client": "監督者連線",
   "session.meta.autoClose": "自動關閉倒數",
   "session.meta.hook": "最近 Hook",
   "session.meta.tool": "目前工具",
@@ -149,8 +149,8 @@ export default {
   "interactive.on": "開",
   "interactive.off": "關",
   "interactive.aria": "開啟或關閉所有終端的鍵盤輸入",
-  "interactive.offHint": "開啟所有 Grok 終端的鍵盤輸入",
-  "interactive.warning": "互動模式已開啟。按鍵操作與貼上內容會傳送到對應的 Grok 工作階段；終端尺寸會隨顯示區域自動調整。重新整理頁面後，互動模式會自動關閉。",
+  "interactive.offHint": "開啟所有 終端的鍵盤輸入",
+  "interactive.warning": "互動模式已開啟。按鍵操作與貼上內容會傳送到對應的 工作階段；終端尺寸會隨顯示區域自動調整。重新整理頁面後，互動模式會自動關閉。",
   "interactive.disconnected": "即時通道已中斷；輸入不會傳送，也不會暫存。",
   "interactive.invalidPayload": "終端命令參數無效",
   "interactive.sendFailed": "無法透過即時通道傳送終端命令",
@@ -163,16 +163,16 @@ export default {
   "interactive.dismiss": "忽略",
   "interactive.dismissAria": "忽略未確認輸入提示",
 
-  "action.confirmCloseSession": "確定要關閉工作階段 {id} 及其 Grok 處理程序嗎？",
-  "action.closedSession": "已關閉 Grok 工作階段 {id}，狀態將透過即時通道更新。",
+  "action.confirmCloseSession": "確定要關閉工作階段 {id} 及其 處理程序嗎？",
+  "action.closedSession": "已關閉 工作階段 {id}，狀態將透過即時通道更新。",
   "action.closeFailed": "關閉失敗：{detail}",
   "action.confirmCloseGroup":
-    "確定要關閉 Codex「{owner}」下的全部 {count} 個 Grok 工作階段嗎？",
-  "action.groupEmpty": "該 Codex 群組中已無可關閉的 Grok 工作階段。",
+    "確定要關閉監督者「{owner}」下的全部 {count} 個子代理工作階段嗎？",
+  "action.groupEmpty": "該群組中已無可關閉的子代理工作階段。",
   "action.groupPartial":
     "已關閉 {closed}/{matched} 個工作階段；失敗：{failures}",
   "action.groupClosed":
-    "已關閉 Codex「{owner}」下的全部 {count} 個 Grok 工作階段，狀態將透過即時通道更新。",
+    "已關閉監督者「{owner}」下的全部 {count} 個子代理工作階段，狀態將透過即時通道更新。",
   "action.failureJoin": "、",
 
   "server.restart": "重啟 Runtime",

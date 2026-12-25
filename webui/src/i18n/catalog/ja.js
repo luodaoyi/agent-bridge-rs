@@ -2,13 +2,13 @@
 export default {
   "doc.title": "Agent Bridge セッション",
   "doc.description":
-    "Agent Bridge ローカルセッションコンソール：Codex スーパーバイザーと Grok サブエージェント管理",
+    "Agent Bridge ローカルセッションコンソール：Codex / AGY スーパーバイザーと Codex / Pi / OpenCode / AGY / DSH サブエージェント管理",
 
   "app.skipToSessions": "セッション一覧へスキップ",
   "app.brand": "AGENT BRIDGE RUNTIME",
   "app.title": "スーパーバイザー／サブエージェント コンソール",
   "app.subtitle":
-    "各 Codex セッションはスーパーバイザーとして機能し、そこから起動された Grok セッションがサブエージェントとなります。ターミナル出力は WebSocket 経由でリアルタイムに配信されます。ページを閉じても既存のセッションは終了しません。",
+    "各 Codex / AGY セッションはスーパーバイザーとして機能し、そこから起動された Codex / Pi / OpenCode / AGY / DSH セッションがサブエージェントとなります。ターミナル出力は WebSocket 経由でリアルタイムに配信されます。ページを閉じても既存のセッションは終了しません。",
   "app.runtimeVersion": "Runtime v{version}",
   "app.githubTitle": "GitHub で agent-bridge-rs を開く",
   "app.github": "GitHub",
@@ -33,8 +33,8 @@ export default {
   "theme.title": "{label}テーマ",
 
   "stats.aria": "セッション統計",
-  "stats.owners": "スーパーバイザー（Codex）",
-  "stats.sessions": "サブエージェント（Grok）",
+  "stats.owners": "スーパーバイザー",
+  "stats.sessions": "サブエージェント",
   "stats.working": "作業中",
   "stats.waiting": "入力待ち",
   "stats.done": "完了 / アイドル",
@@ -51,9 +51,9 @@ export default {
   "connecting.body":
     "ローカル Runtime への WebSocket 接続を確立中です。最初のセッションスナップショットはすぐに表示されます。",
 
-  "empty.title": "Grok セッションはありません",
+  "empty.title": "サブエージェントのセッションはありません",
   "empty.body":
-    "Codex が起動した Grok セッションは、サブエージェントとしてここに自動表示され、端末出力とライフサイクル状態が示されます。",
+    "Codex / AGY が起動した Codex / Pi / OpenCode / AGY / DSH セッションは、サブエージェントとしてここに自動表示され、端末出力とライフサイクル状態が示されます。",
 
   "board.aria": "スーパーバイザーグループ",
 
@@ -76,8 +76,8 @@ export default {
   "activity.unknown": "不明",
 
   "client.unmanaged": "未追跡",
-  "client.connected": "Codex オンライン",
-  "client.disconnected": "Codex 切断",
+  "client.connected": "スーパーバイザーがオンライン",
+  "client.disconnected": "スーパーバイザー切断",
   "client.orphaned": "自動クリーンアップ待ち",
   "client.closing": "クリーンアップ中",
   "client.unknown": "不明",
@@ -91,12 +91,12 @@ export default {
 
   "badge.phase": "PTY フェーズ：{phase}",
 
-  "group.supervisor": "スーパーバイザー · Codex",
-  "group.unowned": "ラベルなしの Codex 会話",
+  "group.supervisor": "スーパーバイザー",
+  "group.unowned": "ラベルなしのホスト会話",
   "group.subagentCount": "{n} 個のサブエージェント",
-  "group.closeAll": "この Codex の全 Grok を閉じる",
+  "group.closeAll": "このスーパーバイザーの全サブエージェントを閉じる",
   "group.closeAllAria":
-    "スーパーバイザー {owner} 下のすべての Grok サブエージェントを閉じる",
+    "スーパーバイザー {owner} 下のすべての サブエージェントを閉じる",
   "group.summary.working": "{n} 作業中",
   "group.summary.waiting": "{n} 入力待ち",
   "group.summary.done": "{n} 完了/アイドル",
@@ -105,15 +105,15 @@ export default {
   "group.idPrefix": "id {id}",
 
   "session.subagent": "サブエージェント",
-  "session.close": "Grok を閉じる",
+  "session.close": "セッションを閉じる",
   "session.closeAria": "サブエージェント {id} を閉じる",
   "session.waitingCollapsed": "待機：{reason}",
-  "session.waitingNote": "Codex 待機中：{reason}",
+  "session.waitingNote": "スーパーバイザー待機中：{reason}",
   "session.meta.id": "セッション ID",
   "session.meta.pid": "プロセス",
   "session.meta.pidValue": "PID {pid}",
   "session.meta.updated": "最終更新",
-  "session.meta.client": "Codex 接続",
+  "session.meta.client": "スーパーバイザー接続",
   "session.meta.autoClose": "自動クリーンアップ カウントダウン",
   "session.meta.hook": "最新 Hook",
   "session.meta.tool": "現在のツール",
@@ -154,8 +154,8 @@ export default {
   "interactive.on": "オン",
   "interactive.off": "オフ",
   "interactive.aria": "すべての端末の対話キーボード入力を切り替え",
-  "interactive.offHint": "すべての Grok 端末へのキーボード入力を有効化",
-  "interactive.warning": "対話モードがオンです。キー入力と貼り付けは稼働中の Grok セッションに送られます。端末サイズは常に表示領域に追従します。再読み込みでキーボードは読み取り専用に戻ります。",
+  "interactive.offHint": "すべての 端末へのキーボード入力を有効化",
+  "interactive.warning": "対話モードがオンです。キー入力と貼り付けは稼働中の セッションに送られます。端末サイズは常に表示領域に追従します。再読み込みでキーボードは読み取り専用に戻ります。",
   "interactive.disconnected": "ライブチャネル切断中。入力は送信されず、バッファにも残りません。",
   "interactive.invalidPayload": "端末コマンドのペイロードが無効です",
   "interactive.sendFailed": "ライブチャネル経由で端末コマンドを送信できませんでした",
@@ -168,18 +168,18 @@ export default {
   "interactive.dismiss": "閉じる",
   "interactive.dismissAria": "未確認入力のお知らせを閉じる",
 
-  "action.confirmCloseSession": "{id} とその Grok プロセスを閉じますか？",
+  "action.confirmCloseSession": "{id} とその プロセスを閉じますか？",
   "action.closedSession":
-    "Grok セッション {id} を閉じました。ライブチャネルが更新をプッシュします。",
+    "セッション {id} を閉じました。ライブチャネルが更新をプッシュします。",
   "action.closeFailed": "クローズに失敗：{detail}",
   "action.confirmCloseGroup":
-    "Codex「{owner}」下の {count} 個の Grok セッションをすべて閉じますか？",
+    "スーパーバイザー「{owner}」下の {count} 個のサブエージェントセッションをすべて閉じますか？",
   "action.groupEmpty":
-    "この Codex グループにアクティブな Grok セッションはありません。",
+    "このグループにアクティブなサブエージェントセッションはありません。",
   "action.groupPartial":
     "{closed}/{matched} セッションを閉じました。失敗：{failures}",
   "action.groupClosed":
-    "Codex「{owner}」下の {count} 個の Grok セッションをすべて閉じました。ライブチャネルが更新をプッシュします。",
+    "スーパーバイザー「{owner}」下の {count} 個のサブエージェントセッションをすべて閉じました。ライブチャネルが更新をプッシュします。",
   "action.failureJoin": "、",
 
   "server.restart": "Runtime を再起動",

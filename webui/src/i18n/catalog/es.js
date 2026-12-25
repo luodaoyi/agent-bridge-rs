@@ -2,13 +2,13 @@
 export default {
   "doc.title": "Sesiones Agent Bridge",
   "doc.description":
-    "Consola local de sesiones Agent Bridge: supervisores Codex y gestión de subagentes Grok",
+    "Consola local de sesiones Agent Bridge: supervisores Codex / AGY y gestión de subagentes Codex / Pi / OpenCode / AGY / DSH",
 
   "app.skipToSessions": "Saltar a la lista de sesiones",
   "app.brand": "AGENT BRIDGE RUNTIME",
   "app.title": "Consola de supervisores y subagentes",
   "app.subtitle":
-    "Cada sesión de Codex actúa como supervisor; las sesiones de Grok que lanza son sus subagentes. La salida del terminal se transmite en tiempo real vía WebSocket. Cerrar la página no detiene las sesiones existentes.",
+    "Cada sesión de Codex / AGY actúa como supervisor; las sesiones de Codex / Pi / OpenCode / AGY / DSH que lanza son sus subagentes. La salida del terminal se transmite en tiempo real vía WebSocket. Cerrar la página no detiene las sesiones existentes.",
   "app.runtimeVersion": "Runtime v{version}",
   "app.githubTitle": "Abrir agent-bridge-rs en GitHub",
   "app.github": "GitHub",
@@ -33,8 +33,8 @@ export default {
   "theme.title": "Tema {label}",
 
   "stats.aria": "Estadísticas de sesiones",
-  "stats.owners": "Supervisores (Codex)",
-  "stats.sessions": "Subagentes (Grok)",
+  "stats.owners": "Supervisores",
+  "stats.sessions": "Subagentes",
   "stats.working": "En curso",
   "stats.waiting": "En espera",
   "stats.done": "Listo / Inactivo",
@@ -51,9 +51,9 @@ export default {
   "connecting.body":
     "Se está estableciendo una conexión WebSocket con el Runtime local; la primera instantánea de sesión se mostrará de inmediato.",
 
-  "empty.title": "No hay sesiones Grok",
+  "empty.title": "No hay sesiones de subagentes",
   "empty.body":
-    "Las sesiones de Grok iniciadas por Codex aparecen aquí automáticamente como subagentes y muestran la salida del terminal y el estado del ciclo de vida.",
+    "Las sesiones de Codex / Pi / OpenCode / AGY / DSH iniciadas por Codex / AGY aparecen aquí automáticamente como subagentes y muestran la salida del terminal y el estado del ciclo de vida.",
 
   "board.aria": "Grupos de supervisores",
 
@@ -76,8 +76,8 @@ export default {
   "activity.unknown": "Desconocido",
 
   "client.unmanaged": "Sin seguimiento",
-  "client.connected": "Codex en línea",
-  "client.disconnected": "Codex desconectado",
+  "client.connected": "Supervisor en línea",
+  "client.disconnected": "Supervisor desconectado",
   "client.orphaned": "Limpieza automática pendiente",
   "client.closing": "Limpiando",
   "client.unknown": "Desconocido",
@@ -91,12 +91,12 @@ export default {
 
   "badge.phase": "Fase PTY: {phase}",
 
-  "group.supervisor": "Supervisor · Codex",
-  "group.unowned": "Conversación Codex sin etiqueta",
+  "group.supervisor": "Supervisor",
+  "group.unowned": "Conversación del anfitrión sin etiqueta",
   "group.subagentCount": "{n} subagentes",
-  "group.closeAll": "Cerrar todos los Grok de este Codex",
+  "group.closeAll": "Cerrar todos los subagentes de este supervisor",
   "group.closeAllAria":
-    "Cerrar todos los subagentes Grok bajo el supervisor {owner}",
+    "Cerrar todos los subagentes bajo el supervisor {owner}",
   "group.summary.working": "{n} en curso",
   "group.summary.waiting": "{n} en espera",
   "group.summary.done": "{n} listo/inactivo",
@@ -105,15 +105,15 @@ export default {
   "group.idPrefix": "id {id}",
 
   "session.subagent": "Subagente",
-  "session.close": "Cerrar Grok",
+  "session.close": "Cerrar sesión",
   "session.closeAria": "Cerrar el subagente {id}",
   "session.waitingCollapsed": "En espera: {reason}",
-  "session.waitingNote": "Esperando a Codex: {reason}",
+  "session.waitingNote": "Esperando al supervisor: {reason}",
   "session.meta.id": "ID de sesión",
   "session.meta.pid": "Proceso",
   "session.meta.pidValue": "PID {pid}",
   "session.meta.updated": "Última actualización",
-  "session.meta.client": "Conexión Codex",
+  "session.meta.client": "Conexión del supervisor",
   "session.meta.autoClose": "Cuenta atrás de limpieza automática",
   "session.meta.hook": "Último Hook",
   "session.meta.tool": "Herramienta actual",
@@ -151,8 +151,8 @@ export default {
   "interactive.on": "Activado",
   "interactive.off": "Desactivado",
   "interactive.aria": "Alternar la entrada de teclado interactiva para todos los terminales",
-  "interactive.offHint": "Activar la entrada de teclado hacia todos los terminales Grok",
-  "interactive.warning": "El modo interactivo está activado: las pulsaciones y el pegado se envían a las sesiones Grok en vivo. El redimensionado del terminal siempre sigue el área visible. Al recargar, la entrada de teclado vuelve a solo lectura.",
+  "interactive.offHint": "Activar la entrada de teclado hacia todos los terminales",
+  "interactive.warning": "El modo interactivo está activado: las pulsaciones y el pegado se envían a las sesiones en vivo. El redimensionado del terminal siempre sigue el área visible. Al recargar, la entrada de teclado vuelve a solo lectura.",
   "interactive.disconnected": "Canal en vivo desconectado; la entrada no se envía ni se almacena en búfer.",
   "interactive.invalidPayload": "Carga útil de comando de terminal no válida",
   "interactive.sendFailed": "No se pudo enviar el comando de terminal por el canal en vivo",
@@ -165,17 +165,17 @@ export default {
   "interactive.dismiss": "Descartar",
   "interactive.dismissAria": "Descartar aviso de entrada no confirmada",
 
-  "action.confirmCloseSession": "¿Cerrar {id} y su proceso Grok?",
+  "action.confirmCloseSession": "¿Cerrar {id} y su proceso?",
   "action.closedSession":
-    "Sesión Grok {id} cerrada. El canal en vivo enviará las actualizaciones.",
+    "Sesión {id} cerrada. El canal en vivo enviará las actualizaciones.",
   "action.closeFailed": "Error al cerrar: {detail}",
   "action.confirmCloseGroup":
-    "¿Cerrar las {count} sesiones Grok bajo Codex «{owner}»?",
-  "action.groupEmpty": "Este grupo Codex no tiene sesiones Grok activas.",
+    "¿Cerrar las {count} sesiones de subagentes bajo el supervisor «{owner}»?",
+  "action.groupEmpty": "Este grupo no tiene sesiones de subagentes activas.",
   "action.groupPartial":
     "Cerradas {closed}/{matched} sesiones; fallos: {failures}",
   "action.groupClosed":
-    "Cerradas las {count} sesiones Grok bajo Codex «{owner}». El canal en vivo enviará las actualizaciones.",
+    "Cerradas las {count} sesiones de subagentes bajo el supervisor «{owner}». El canal en vivo enviará las actualizaciones.",
   "action.failureJoin": ", ",
 
   "server.restart": "Reiniciar Runtime",

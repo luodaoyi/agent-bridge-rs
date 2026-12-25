@@ -2,13 +2,13 @@
 export default {
   "doc.title": "Agent Bridge Sessions",
   "doc.description":
-    "Agent Bridge local session console: Codex / AGY supervisors and Codex / Grok subagent management",
+    "Agent Bridge local session console: Codex / AGY supervisors and Codex / Pi / OpenCode / AGY / DSH subagent management",
 
   "app.skipToSessions": "Skip to session list",
   "app.brand": "AGENT BRIDGE RUNTIME",
   "app.title": "Supervisor & Subagent Console",
   "app.subtitle":
-    "Each Codex or AGY session serves as a supervisor; the Codex / Grok sessions it launches are its sub-agents. Terminal output is pushed in real time via WebSocket. Closing the page does not terminate existing sessions.",
+    "Each Codex or AGY session serves as a supervisor; the Codex / Pi / OpenCode / AGY / DSH sessions it launches are its sub-agents. Terminal output is pushed in real time via WebSocket. Closing the page does not terminate existing sessions.",
   "app.runtimeVersion": "Runtime v{version}",
   "app.githubTitle": "Open agent-bridge-rs on GitHub",
   "app.github": "GitHub",
@@ -53,7 +53,7 @@ export default {
 
   "empty.title": "No subagent sessions",
   "empty.body":
-    "Codex or Grok sessions started by Codex / AGY appear here automatically as subagents, with terminal output and lifecycle status.",
+    "Codex / Pi / OpenCode / AGY / DSH sessions started by Codex / AGY appear here automatically as subagents, with terminal output and lifecycle status.",
 
   "board.aria": "Supervisor groups",
 
