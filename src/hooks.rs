@@ -103,7 +103,7 @@ impl HookSpec {
 fn events_for(worker: WorkerKind) -> &'static [HookSpec] {
     match worker {
         WorkerKind::Codex => &CODEX_HOOK_EVENTS,
-        WorkerKind::Pi | WorkerKind::OpenCode | WorkerKind::Agy => &[],
+        WorkerKind::Pi | WorkerKind::OpenCode | WorkerKind::Agy | WorkerKind::Dsh => &[],
     }
 }
 
@@ -117,7 +117,7 @@ pub(crate) fn run_ingress_fail_open(worker: WorkerKind) {
 
     let env_name = match worker {
         WorkerKind::Codex | WorkerKind::Pi => CODEX_PROVIDER_SESSION_ENV_NAME,
-        WorkerKind::OpenCode | WorkerKind::Agy => return,
+        WorkerKind::OpenCode | WorkerKind::Agy | WorkerKind::Dsh => return,
     };
     let provider_session_id = env::var(env_name).ok();
     let Some((provider_session_id, event)) =
@@ -377,7 +377,7 @@ pub(crate) fn hook_file_path(worker: WorkerKind) -> Result<PathBuf> {
             env::var_os("HOME"),
             env::var_os("USERPROFILE"),
         ),
-        WorkerKind::OpenCode | WorkerKind::Agy => {
+        WorkerKind::OpenCode | WorkerKind::Agy | WorkerKind::Dsh => {
             bail!("Headless Worker does not install global hooks")
         }
         WorkerKind::Pi => {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added DeepSeek Harness (`--worker dsh`) as the fifth core Worker for recognized AGY and Codex hosts, with profile-based headless JSONL, UTF-8 stdin prompts, strict completed-final validation, 5-second capability probes, lifecycle cleanup, and DSH WebUI badges (Issue #151).
+
 - Replaced the standalone Gemini CLI Worker with the AGY headless Worker; the four core Workers are Codex, Pi, OpenCode, and AGY.
 
 - Windows Worker capability probes and headless launches now unwrap pnpm/npm `.cmd` shims that target native `.exe` files (Refs #114).

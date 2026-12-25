@@ -13,8 +13,8 @@
 </p>
 
 <p align="center">
-  <strong>One native Rust PTY daemon for the bounded 2×3 supervisor/worker matrix.<br />
-  Orchestrate <code>Codex</code>, <code>Grok</code>, and <code>Pi</code> from <code>Antigravity</code> or <code>Codex</code> — with live WebUI &amp; native desktop takeover.</strong>
+  <strong>One native Rust runtime for two hosts and five core Workers.<br />
+  Orchestrate <code>Codex</code>, <code>Pi</code>, <code>OpenCode</code>, <code>AGY</code>, and <code>DSH</code> from <code>Antigravity</code> or <code>Codex</code> — with live WebUI &amp; native desktop takeover.</strong>
 </p>
 
 <p align="center">
@@ -49,13 +49,13 @@
 </p>
 
 > [!NOTE]
-> `agent-bridge` is a 100% local-first runtime with zero cloud relays, zero credential extraction, and zero telemetry — invoking only your locally installed official CLIs (`codex`, `pi`, `opencode`, `agy`) over isolated `agent-bridge-runtime-v1-*` IPC and `127.0.0.1:47654` loopback endpoints. See [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md) for boundaries and release history.
+> `agent-bridge` is a 100% local-first runtime with zero cloud relays, zero credential extraction, and zero telemetry — invoking only your locally installed official CLIs (`codex`, `pi`, `opencode`, `agy`, `dsh`) over isolated `agent-bridge-runtime-v1-*` IPC and `127.0.0.1:47654` loopback endpoints. See [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md) for boundaries and release history.
 
 ---
 
 ## ⚡ 30-Second Quick Start
 
-> **Prerequisites**: Install and authenticate at least one worker CLI on your machine (`codex --version`, `pi --version`, `opencode --version`, or `agy --version`). `agent-bridge` invokes `pi` as-is and never mutates `~/.pi/`.
+> **Prerequisites**: Install and authenticate at least one worker CLI on your machine (`codex --version`, `pi --version`, `opencode --version`, `agy --version`, or `dsh --version`). `agent-bridge` invokes `pi` as-is and never mutates `~/.pi/`.
 
 > [!TIP]
 > **Install via CLI in one command:**
@@ -104,7 +104,7 @@ Compared against open-source **Codex / Antigravity bridges, MCP wrappers, and su
 | [`lbc9168/antigravity-codex-worker`](https://github.com/lbc9168/antigravity-codex-worker) | ~194 | PowerShell | `AGY → Codex` only | Scripted `codex exec` | ❌ | ❌ | PowerShell wrapper |
 | [`poliucode/antigravity-codex-mcp`](https://github.com/poliucode/antigravity-codex-mcp) | ~104 | Python | `AGY → Codex` only | MCP Server | MCP App card | ❌ | Python subprocess |
 | [`Lyl101010/antigravity-codex-monitor`](https://github.com/Lyl101010/antigravity-codex-monitor) | ~90 | Python | `AGY → Codex / DSH` | MCP App side panel | MCP App panel | ❌ | Python subprocess |
-| **🔥 [`luodaoyi/agent-bridge-rs`](https://github.com/luodaoyi/agent-bridge-rs) (This Repo)** | **~66** | **Single Rust Binary** | **2×3 Matrix (`AGY/Codex → Codex/Grok/Pi`)** | **Persistent Interactive PTY Daemon** | **✅ Tabler + xterm.js (`15` locales + RTL, 1-click keyboard takeover)** | **✅ `egui` terminal + Setup TUI** | **✅ ConPTY + Job Object + `WinSta0\Default` + `--no-daemon` + `PasteBurst`** |
+| **🔥 [`luodaoyi/agent-bridge-rs`](https://github.com/luodaoyi/agent-bridge-rs) (This Repo)** | **~66** | **Single Rust Binary** | **Two hosts, five core Workers (see admission matrix)** | **Persistent Interactive PTY Daemon** | **✅ Tabler + xterm.js (`15` locales + RTL, 1-click keyboard takeover)** | **✅ `egui` terminal + Setup TUI** | **✅ ConPTY + Job Object + `WinSta0\Default` + `--no-daemon` + `PasteBurst`** |
 | [`agy-codex/antigravity-codex`](https://github.com/agy-codex/antigravity-codex) | ~55 | Shell / PowerShell | `AGY → Codex` only | `codex exec` / `resume` / `fork` | Sidecar card only | ❌ | Shell / PowerShell |
 | [`vacuityv/codex-plugin-antigravity`](https://github.com/vacuityv/codex-plugin-antigravity) | ~38 | JavaScript (Node) | `AGY → Codex` only | Review / task runner | ❌ | ❌ | Standard Node child |
 
@@ -114,7 +114,7 @@ Compared against open-source **Codex / Antigravity bridges, MCP wrappers, and su
 | --- | --- | --- |
 | **Zero-Dependency Native Runtime** | Require Python venvs, Node daemons, `tmux`, or WSL | **One prebuilt Rust binary** for 6 targets (`win32`/`linux`/`darwin` × `x64`/`arm64`) with embedded WebUI assets (`include_bytes!`) |
 | **True Interactive PTY Persistence** | Spawn one-shot `codex exec` jobs; hard to inspect or steer mid-flight | Keeps **live PTY sessions** alive in one daemon; inspect via WebSocket stream or take over interactively in **WebUI** / **native `egui` window** without killing workers on close |
-| **Dual-Host, Multi-Worker Matrix** | Locked to `AGY → Codex` or `Claude → Codex` only | Supports both **Antigravity** and **Codex** as supervisors dispatching **Codex**, **Grok Build**, and **Pi Agent** |
+| **Dual-Host, Multi-Worker Matrix** | Locked to `AGY → Codex` or `Claude → Codex` only | Supports both **Antigravity** and **Codex** as supervisors dispatching the five core Workers within the admission matrix below |
 | **Battle-Tested Windows Engineering** | Break on `exebox-*` `-1073741502`, `.cmd` shims, `PasteBurst`, or leaked child processes | Solves `WinSta0\Default` desktop reset, `--no-daemon` guard, `.cmd` → `node.exe` unwrapping, `200ms` `PasteBurst` submit split, and Job Object process-tree containment |
 
 ---
@@ -136,6 +136,30 @@ Compared against open-source **Codex / Antigravity bridges, MCP wrappers, and su
 | **Codex → OpenCode** | `codex` plans and reviews | `opencode` runs a single headless task | Private server and structured JSONL result |
 | **Codex → AGY** | `codex` plans and reviews | `agy` runs a single headless task | Session settings, structured JSON result, optional model and effort |
 | **Codex → Pi** | `codex` plans and reviews | `pi` executes implementation tasks | Invoke-only with optional `--model provider/id[:thinking]` |
+| **AGY → DSH** | Antigravity plans and reviews | `dsh` runs a single headless task | Headless profile, UTF-8 stdin, validated JSONL final |
+| **Codex → DSH** | `codex` plans and reviews | `dsh` runs a single headless task | Same profile and result contract as AGY → DSH |
+
+The five core Workers are Codex, Pi, OpenCode, AGY, and DSH (DeepSeek Harness).
+OpenCode and AGY require a recognized Codex host. DSH accepts recognized AGY and Codex hosts;
+unmarked clients cannot launch it. Codex hosts cannot launch a Codex Worker.
+
+Use `agent-bridge create --worker dsh --cwd <path> --prompt <text>`, wait for a successful
+`wait --session <handle> --for exit`, then read `output --session <handle> --turn 1`
+(source `dsh_headless_jsonl`). DSH receives `--profile headless --json -` and the prompt
+as UTF-8 stdin followed by EOF. Only a complete single-session JSONL stream ending in a
+non-empty `final` with `reason.kind=completed`, plus successful process exit, publishes a result.
+DSH rejects `--model`, `--effort`, `--always-approve`, `--pi-policy`, and terminal creation;
+model and effort belong to the DSH profile. Follow-up input is unsupported.
+
+DSH discovery uses `DSH_BIN`, PATH (Windows exe/cmd/bat), then the platform installation:
+`%LOCALAPPDATA%/Programs/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd` on Windows,
+`/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh` on macOS,
+or `~/.local/bin/dsh` on other Unix systems. `agent-bridge doctor --worker dsh` (also in `all`)
+probes `--version` and `--profile headless --help` for `--json`, with a 5-second timeout per probe.
+It does not run inference or change profile configuration. Actual model and effort remain unknown.
+Offline tests use synthetic CLIs; native acceptance requires an explicit
+`node scripts/dsh-worker-probe.mjs --run-live <absolute-bridge> <absolute-dsh> <absolute-dedicated-temp-root>`.
+See [Worker lifecycle](docs/subsystems/worker-and-pty.md) for result and cleanup boundaries.
 
 ---
 
@@ -156,7 +180,7 @@ The embedded **Tabler + xterm.js** console (`http://127.0.0.1:47654`) streams li
   </tr>
 </table>
 
-- **Zero-Jitter Supervisor Grouping &amp; Tabs**: Groups persistent workers (`Codex` / `Grok` / `Pi`) under each online supervisor (`AGY` / `Codex`) in deterministic creation order with fixed 7-slot metadata grids so live hook updates never cause layout jumps.
+- **Zero-Jitter Supervisor Grouping &amp; Tabs**: Groups persistent workers (`Codex` / `Pi` / `OpenCode` / `AGY` / `DSH`) under each online supervisor (`AGY` / `Codex`) in deterministic creation order with fixed 7-slot metadata grids so live hook updates never cause layout jumps.
 - **Read-Only Live Stream + 1-Click Takeover**: Streams color ANSI output safely in read-only mode by default; toggle **Keyboard** in the top bar (or launch the native `egui` window) for interactive input. Closing the browser or `egui` window detaches cleanly without terminating the worker.
 - **Full Hook &amp; Lease Telemetry**: Inspect session ID, PID, working directory, supervisor lease state, and live lifecycle hooks (`session_start`, `user_prompt_submit`, `pre_tool_use`, `post_tool_use`, `stop`), plus 1-click session or group cleanup.
 - **Auto / Light / Dark &amp; 15 Locales**: Ships built-in translations for `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `ru`, `es`, `fr`, `de`, `id`, `th`, `vi`, `ar` (with RTL layout), `pt-BR`, and `pt-PT`.
@@ -244,7 +268,7 @@ Antigravity's tool shell runs on a restricted `WinSta0\exebox-*` desktop whose D
 <details>
 <summary><strong>Q5: Is there any telemetry, token extraction, or account ban risk?</strong></summary>
 
-Zero telemetry and zero token extraction. `agent-bridge` only invokes your locally authenticated `codex`, `grok`, and `pi` binaries over standard local PTYs and binds strictly to loopback (`127.0.0.1:47654`) and owner-only IPC pipes/sockets.
+Zero telemetry and zero token extraction. `agent-bridge` only invokes your locally authenticated `codex`, `pi`, `opencode`, `agy`, and `dsh` binaries over standard local PTYs and binds strictly to loopback (`127.0.0.1:47654`) and owner-only IPC pipes/sockets.
 </details>
 
 ---

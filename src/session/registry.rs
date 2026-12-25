@@ -281,6 +281,9 @@ impl SessionHost {
         if worker == WorkerKind::OpenCode {
             worker::opencode::validate_selection(model.as_deref(), effort.is_some())?;
         }
+        if worker == WorkerKind::Dsh {
+            worker::dsh::validate_selection(model.as_deref(), effort.is_some())?;
+        }
         validate_model(model.as_deref())?;
         worker::validate_headless_create(worker, prompt.as_deref(), always_approve)?;
         if pi_policy.is_some() && worker != WorkerKind::Pi {

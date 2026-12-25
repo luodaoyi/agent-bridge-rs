@@ -2,6 +2,38 @@ use super::*;
 use crate::protocol::WaitCondition;
 
 #[test]
+fn dsh_create_and_doctor_parse_with_headless_constraints() {
+    let args = |values: &[&str]| values.iter().map(|value| (*value).into()).collect();
+    assert!(parse_args(args(&["create", "--worker", "dsh", "--prompt", "PONG"])).is_ok());
+    assert!(matches!(
+        parse_args(args(&["doctor", "--worker", "dsh"])),
+        Ok(Action::Doctor(DoctorTarget::Dsh))
+    ));
+    let error = "invalid".parse::<DoctorTarget>().unwrap_err().to_string();
+    assert_eq!(
+        error,
+        "unsupported doctor worker target: invalid; expected 'all', 'codex', 'pi', 'opencode', 'agy', or 'dsh'"
+    );
+    for values in [
+        vec!["create", "--worker", "dsh"],
+        vec!["create", "--worker", "dsh", "--prompt", "  "],
+        vec![
+            "create",
+            "--worker",
+            "dsh",
+            "--prompt",
+            "PONG",
+            "--always-approve",
+        ],
+        vec!["create", "--worker", "dsh", "--pi-policy", "policy.json"],
+        vec!["terminal", "--worker", "dsh"],
+        vec!["__hook", "--worker", "dsh"],
+    ] {
+        assert!(parse_args(args(&values)).is_err(), "{values:?}");
+    }
+}
+
+#[test]
 fn pi_policy_requires_explicit_pi_worker_and_survives_cli_parsing() {
     let action = parse_args(vec![
         "create".into(),

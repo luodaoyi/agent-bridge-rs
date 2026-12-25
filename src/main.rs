@@ -16,6 +16,7 @@ fn main() {
     let worker = internal_args.next().and_then(|arg| match arg.to_str()? {
         "__opencode-headless" => Some(protocol::WorkerKind::OpenCode),
         "__agy-headless" => Some(protocol::WorkerKind::Agy),
+        "__dsh-headless" => Some(protocol::WorkerKind::Dsh),
         _ => None,
     });
     if let Some(worker) = worker {

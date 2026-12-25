@@ -35,6 +35,7 @@ pub(crate) fn resolve_worker_bin(worker: WorkerKind) -> OsString {
         WorkerKind::Pi => ("PI_BIN", "pi", default_pi_bin()),
         WorkerKind::OpenCode => return super::opencode::resolve_bin(),
         WorkerKind::Agy => return super::agy::resolve_agy_bin(),
+        WorkerKind::Dsh => return super::dsh::resolve_bin(),
     };
     if let Some(value) = env::var_os(env_key).filter(|value| !value.is_empty()) {
         return value;
@@ -71,14 +72,14 @@ pub(super) fn is_windows_cmd_script(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"))
 }
 
-fn strip_enclosing_quotes(token: &str) -> &str {
+pub(super) fn strip_enclosing_quotes(token: &str) -> &str {
     token
         .strip_prefix('"')
         .and_then(|rest| rest.strip_suffix('"'))
         .unwrap_or(token)
 }
 
-fn expand_cmd_dir_token(token: &str, cmd_dir: &Path) -> Option<PathBuf> {
+pub(super) fn expand_cmd_dir_token(token: &str, cmd_dir: &Path) -> Option<PathBuf> {
     let unquoted = strip_enclosing_quotes(token.trim());
     for prefix in ["%~dp0\\", "%~dp0/", "%~dp0", "%dp0%\\", "%dp0%/", "%dp0%"] {
         if let Some(rest) = unquoted.strip_prefix(prefix) {
@@ -94,6 +95,30 @@ fn expand_cmd_dir_token(token: &str, cmd_dir: &Path) -> Option<PathBuf> {
     None
 }
 
+pub(super) fn tokenize_cmd_line(line: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    for ch in line.chars() {
+        match ch {
+            '"' => {
+                in_quotes = !in_quotes;
+                current.push(ch);
+            }
+            c if c.is_whitespace() && !in_quotes => {
+                if !current.is_empty() {
+                    tokens.push(std::mem::take(&mut current));
+                }
+            }
+            c => current.push(c),
+        }
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    tokens
+}
+
 pub(crate) fn parse_windows_node_cmd_shim(
     cmd_dir: &Path,
     content: &str,
@@ -103,26 +128,7 @@ pub(crate) fn parse_windows_node_cmd_shim(
         if !line.contains("%*") || !line.to_ascii_lowercase().contains("node_modules") {
             continue;
         }
-        let mut tokens = Vec::new();
-        let mut current = String::new();
-        let mut in_quotes = false;
-        for ch in line.chars() {
-            match ch {
-                '"' => {
-                    in_quotes = !in_quotes;
-                    current.push(ch);
-                }
-                c if c.is_whitespace() && !in_quotes => {
-                    if !current.is_empty() {
-                        tokens.push(std::mem::take(&mut current));
-                    }
-                }
-                c => current.push(c),
-            }
-        }
-        if !current.is_empty() {
-            tokens.push(current);
-        }
+        let tokens = tokenize_cmd_line(line);
 
         if tokens.len() == 2 && tokens[1] == "%*" {
             let unquoted = strip_enclosing_quotes(&tokens[0]);
@@ -532,7 +538,7 @@ pub(crate) fn build_worker_command_with_options(
                 command.arg(prompt);
             }
         }
-        WorkerKind::OpenCode | WorkerKind::Agy => {
+        WorkerKind::OpenCode | WorkerKind::Agy | WorkerKind::Dsh => {
             bail!("{worker} worker requires the headless launch path")
         }
         WorkerKind::Pi => {
