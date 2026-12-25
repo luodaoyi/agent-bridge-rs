@@ -32,7 +32,7 @@
         ].map(([session, owner, client_session_id, client_kind, worker, phase, activity, title, process_id], index) => ({
           session, owner, client_session_id, client_kind, client_state: "connected", worker, phase, activity, title, process_id,
           cwd: "D:\\sources\\repos-new\\gh\\agent-bridge-rs",
-          hook_event: phase === "running" ? "post_tool_use" : phase === "waiting" ? "user_prompt_submit" : "stop",
+          hook_event: activity === "waiting" ? "user_prompt_submit" : phase === "running" ? "post_tool_use" : "stop",
           hook_at_ms: now - 1500 - index * 900,
           created_at_ms: now - 90000 + index * 5000,
           updated_at_ms: now - 1500 - index * 900,
@@ -40,8 +40,7 @@
           orphan_grace_ms: 1800000,
           rows: 26,
           cols: 110,
-          ...(phase === "exited" ? { exit_code: 0 } : {}),
-          ...(phase === "waiting" ? { waiting_reason: "Waiting for audit sign-off" } : {}),
+          ...(activity === "waiting" ? { waiting_reason: "Waiting for audit sign-off" } : {}),
         })),
       ],
       logs: Object.fromEntries([
@@ -258,6 +257,14 @@
             state.inputBuffers[msg.session] = "";
             if (!cmd) {
               appendTerminalOutput(msg.session, "\r\n❯ ");
+              this.dispatchMessage(
+                JSON.stringify({
+                  type: "input_result",
+                  id: msg.id,
+                  session: msg.session,
+                  ok: true,
+                }),
+              );
               return;
             }
             let reply = `\r\n\x1b[32m[PTY]\x1b[0m executed "${cmd}" -> exit 0 (demo)\r\n`;
