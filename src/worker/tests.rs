@@ -5,6 +5,40 @@ use std::{ffi::OsString, fs, path::Path};
 use crate::protocol::{CodexSandboxMode, SessionPhase, WorkerKind};
 
 #[test]
+fn dsh_admission_selection_and_protocol_contract() {
+    use crate::protocol::{ClientKind, LaunchEffort};
+    let worker: WorkerKind = "dsh".parse().unwrap();
+    assert_eq!(worker, WorkerKind::Dsh);
+    assert_eq!(worker.as_str(), "dsh");
+    assert_eq!(worker.headless_result_source(), Some("dsh_headless_jsonl"));
+    assert_eq!(serde_json::to_string(&worker).unwrap(), "\"dsh\"");
+    assert_eq!(
+        serde_json::from_str::<WorkerKind>("\"dsh\"").unwrap(),
+        worker
+    );
+    for host in [Some(ClientKind::Agy), Some(ClientKind::Codex)] {
+        validate_host_worker(host, worker).unwrap();
+    }
+    for host in [None, Some(ClientKind::Unknown)] {
+        assert!(validate_host_worker(host, worker).is_err());
+    }
+    assert!(validate_host_worker(Some(ClientKind::Agy), WorkerKind::OpenCode).is_err());
+    assert!(validate_host_worker(Some(ClientKind::Agy), WorkerKind::Agy).is_err());
+    validate_headless_create(worker, Some("PONG"), false).unwrap();
+    for prompt in [None, Some(""), Some(" \n")] {
+        assert!(validate_headless_create(worker, prompt, false).is_err());
+    }
+    assert!(validate_headless_create(worker, Some("PONG"), true).is_err());
+    dsh::validate_selection(None, false).unwrap();
+    assert!(dsh::validate_selection(Some(""), false).is_err());
+    assert!(dsh::validate_selection(None, true).is_err());
+    let absent = std::ffi::OsStr::new("must-not-probe-dsh");
+    assert!(plan_worker_launch(worker, absent, Some("model".into()), None).is_err());
+    assert!(plan_worker_launch(worker, absent, None, Some(LaunchEffort::Low)).is_err());
+    assert_eq!(dsh::launch_args(), ["--profile", "headless", "--json", "-"]);
+}
+
+#[test]
 fn restricted_pi_launch_disables_discovery_and_preserves_policy_as_one_argument() {
     let mut command = build_worker_command(
         WorkerKind::Pi,
@@ -408,7 +442,51 @@ fn builds_pi_command_with_session_extension_and_no_local_state_dir() {
 }
 
 #[test]
-fn agy_worker_is_only_available_to_codex_hosts() {
+fn parses_dsh_desktop_windows_cmd_shim() {
+    let dir = Path::new("bin");
+    let shim = concat!(
+        "@echo off\r\n",
+        "setlocal DisableDelayedExpansion\r\n",
+        "set \"ELECTRON_RUN_AS_NODE=1\"\r\n",
+        "\"%~dp0..\\..\\..\\..\\DeepSeek Harness.exe\" --expose-internals \"%~dp0..\\..\\..\\app.asar\\dsh\\node_modules\\@deepseek-ai\\dsh-desktop-host\\lib\\cli.js\" %*\r\n",
+        "exit /b %errorlevel%\r\n"
+    );
+    let (exe, args) = dsh::parse_dsh_desktop_cmd_shim(dir, shim).unwrap();
+    let mut expected_exe = dir.to_path_buf();
+    expected_exe.extend(["..", "..", "..", "..", "DeepSeek Harness.exe"]);
+    let mut expected_cli = dir.to_path_buf();
+    expected_cli.extend([
+        "..",
+        "..",
+        "..",
+        "app.asar",
+        "dsh",
+        "node_modules",
+        "@deepseek-ai",
+        "dsh-desktop-host",
+        "lib",
+        "cli.js",
+    ]);
+    assert_eq!(exe, expected_exe.into_os_string());
+    assert_eq!(
+        args,
+        vec![
+            OsString::from("--expose-internals"),
+            expected_cli.into_os_string()
+        ]
+    );
+    assert_eq!(
+        dsh::parse_dsh_desktop_cmd_shim(dir, &shim.replace("ELECTRON_RUN_AS_NODE=1", "FOO=1")),
+        None
+    );
+    assert_eq!(
+        dsh::parse_dsh_desktop_cmd_shim(dir, &shim.replace(" %*\r\n", " --extra %*\r\n")),
+        None
+    );
+}
+
+#[test]
+fn core_worker_host_admission_matrix() {
     use crate::protocol::ClientKind;
 
     let mut approved = 0;
@@ -423,11 +501,13 @@ fn agy_worker_is_only_available_to_codex_hosts() {
             WorkerKind::Pi,
             WorkerKind::Agy,
             WorkerKind::OpenCode,
+            WorkerKind::Dsh,
         ] {
             let expected = match worker {
                 WorkerKind::Agy | WorkerKind::OpenCode => host == Some(ClientKind::Codex),
                 WorkerKind::Codex => host != Some(ClientKind::Codex),
                 WorkerKind::Pi => true,
+                WorkerKind::Dsh => matches!(host, Some(ClientKind::Agy | ClientKind::Codex)),
             };
             assert_eq!(validate_host_worker(host, worker).is_ok(), expected);
             if matches!(host, Some(ClientKind::Agy | ClientKind::Codex)) && expected {
@@ -435,7 +515,7 @@ fn agy_worker_is_only_available_to_codex_hosts() {
             }
         }
     }
-    assert_eq!(approved, 5);
+    assert_eq!(approved, 7);
     assert!(worker_state_dir(WorkerKind::Agy, Path::new(".")).is_none());
     assert_eq!(blocked_reason(WorkerKind::Agy, "Approve command"), None);
 }

@@ -1,3 +1,4 @@
+mod dsh;
 mod headless;
 mod io;
 mod opencode;

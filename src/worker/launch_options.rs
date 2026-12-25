@@ -78,6 +78,9 @@ pub(crate) fn plan_worker_launch(
     model: Option<String>,
     effort: Option<LaunchEffort>,
 ) -> Result<WorkerLaunch> {
+    if worker == WorkerKind::Dsh {
+        super::dsh::validate_selection(model.as_deref(), effort.is_some())?;
+    }
     let requested = effort.map(|value| value.as_str());
     let existing = if worker == WorkerKind::Pi {
         model
@@ -168,7 +171,7 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         effort_levels: Vec::new(),
         headless: worker.is_headless().then_some(Unknown),
         result: match worker {
-            WorkerKind::OpenCode | WorkerKind::Agy => WorkerResultCapabilities {
+            WorkerKind::OpenCode | WorkerKind::Agy | WorkerKind::Dsh => WorkerResultCapabilities {
                 completion_evidence: "unverified",
                 output: "unverified",
                 quota: Unknown,
@@ -205,6 +208,8 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
     result.availability = Available;
     let help_args: &[&str] = if worker == WorkerKind::OpenCode {
         &["run", "--help"]
+    } else if worker == WorkerKind::Dsh {
+        &["--profile", "headless", "--help"]
     } else {
         &["--help"]
     };
@@ -229,6 +234,8 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
                 && version >= Version::new(2, 0, 22)
                 && option_line(&help, "--standalone").is_some()
                 && declared_json_format(&help, "--format")
+        } else if worker == WorkerKind::Dsh {
+            option_line(&help, "--json").is_some()
         } else {
             option_line(&help, "--print").is_some()
                 && declared_json_format(&help, "--output-format")
@@ -241,7 +248,7 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
             result.headless = Some(Unsupported);
         }
     }
-    result.model = if option_line(&help, "--model").is_some() {
+    result.model = if worker != WorkerKind::Dsh && option_line(&help, "--model").is_some() {
         Available
     } else {
         Unsupported
@@ -359,6 +366,7 @@ fn reported_version(worker: WorkerKind, output: &str) -> Option<Version> {
         WorkerKind::Pi => &["pi"],
         WorkerKind::OpenCode => &["opencode", "OpenCode"],
         WorkerKind::Agy => &["agy", "Antigravity CLI", "Antigravity"],
+        WorkerKind::Dsh => &["dsh", "DeepSeek Harness"],
     };
     let candidate = product_names
         .iter()
@@ -376,6 +384,7 @@ fn probe_text(worker: WorkerKind, bin: &OsStr, args: &[&str]) -> Option<String> 
     let mut output = tempfile::tempfile().ok()?;
     let mut command = match worker {
         WorkerKind::OpenCode => super::opencode::build_command(bin).ok()?,
+        WorkerKind::Dsh => super::dsh::build_command(bin).ok()?,
         _ => build_probe_command(bin),
     };
     #[cfg(windows)]
@@ -390,7 +399,8 @@ fn probe_text(worker: WorkerKind, bin: &OsStr, args: &[&str]) -> Option<String> 
         .stderr(output.try_clone().ok()?)
         .spawn()
         .ok()?;
-    if !wait_for_probe(&mut child, Duration::from_secs(2))
+    let timeout = if worker == WorkerKind::Dsh { 5 } else { 2 };
+    if !wait_for_probe(&mut child, Duration::from_secs(timeout))
         .ok()?
         .success()
     {

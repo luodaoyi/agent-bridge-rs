@@ -333,8 +333,12 @@ async function runAll() {
           '.some(key => Object.hasOwn(process.env, key)) }) + "\\n");',
         'if (argv.includes("--version")) { const file = ' + JSON.stringify(versionOverride) +
           '; console.log(require("node:fs").existsSync(file) ? require("node:fs").readFileSync(file, "utf8") : ' +
-          JSON.stringify(worker === 'opencode' ? '2.0.22' : '1.10.0') + '); process.exit(0); }',
+          JSON.stringify(worker === 'dsh' ? '0.3.0-rc.4' : worker === 'opencode' ? '2.0.22' : '1.10.0') + '); process.exit(0); }',
         "if (argv.includes('--help')) {",
+        '  if (' + JSON.stringify(worker) + ' === "dsh") {',
+        '    if (argv.join(" ") !== "--profile headless --help") process.exit(2);',
+        '    console.log("  --json  JSONL events"); process.exit(0);',
+        '  }',
         '  if (' + JSON.stringify(worker) + ' === "opencode") {',
         '    if (argv[0] !== "run") process.exit(2);',
         '    const path = ' + JSON.stringify(openCodeHelp) + ', fs = require("node:fs");',
@@ -387,6 +391,20 @@ async function runAll() {
         '    console.error(JSON.stringify({ conversation_id: "diagnostic", status: "SUCCESS", response: "stderr only" }));',
         '    console.log(JSON.stringify({ conversation_id: "fixture-cid", status: prompt === "fail AGY fixture" ? "ERROR" : "SUCCESS", response: input }));',
         '  }',
+        '} else if (' + JSON.stringify(worker) + ' === "dsh") {',
+        '  if (argv.join(" ") !== "--profile headless --json -") process.exit(2);',
+        '  const chunks = [];',
+        '  process.stdin.on("data", chunk => chunks.push(chunk));',
+        '  process.stdin.on("end", () => {',
+        '    const prompt = Buffer.concat(chunks).toString("utf8");',
+        '    appendFileSync(' + JSON.stringify(trace) + ', JSON.stringify({worker:"dsh", stdin:prompt, pid:process.pid}) + "\\n");',
+        '    const sessionId = "dsh-fixture-" + process.pid;',
+        '    console.log(JSON.stringify({type:"session",sessionId}));',
+        '    if (prompt === "hold DSH fixture") { setTimeout(() => {}, 20000); return; }',
+        '    console.error(JSON.stringify({type:"error",message:"stderr only"}));',
+        '    if (prompt === "fail DSH fixture") { console.log(JSON.stringify({type:"error"})); return; }',
+        '    console.log(JSON.stringify({type:"final",sessionId,reason:{kind:"completed"},text:prompt}));',
+        '  });',
         '} else { setTimeout(() => {}, 20000); }',
       ].join('\n'));
       const win = process.platform === 'win32';
@@ -401,6 +419,8 @@ async function runAll() {
     makeStub('agy');
     // Exercise PATH discovery of Windows .cmd stubs without AGY_BIN.
     delete isoEnv.AGY_BIN;
+    makeStub('dsh');
+    delete isoEnv.DSH_BIN;
     for (const worker of ['claude', 'claude-code', 'anthropic', 'anthropic-agent', 'unknown-worker']) makeStub(worker);
     const hostEnv = {
       codex: { CODEX_THREAD_ID: 'fixture-codex-host' },
@@ -514,6 +534,7 @@ async function runAll() {
         assert.ok(probes.every(entry => entry.worker === worker && !entry.inheritedHost &&
           (worker === 'opencode'
             ? ['--version', 'run --help'].includes(entry.argv.join(' '))
+            : worker === 'dsh' ? ['--version', '--profile headless --help'].includes(entry.argv.join(' '))
             : entry.argv.length === 1 && ['--version', '--help'].includes(entry.argv[0]))));
         if (!override) assert.equal(probes[0]?.argv[0], '--version');
         return result.stdout.split('\n').filter(line => line.trim().startsWith('{'))
@@ -836,6 +857,78 @@ async function runAll() {
       assert.ok(readTrace().slice(beforeAgyDenied.length).every(entry => entry.worker === 'agy' &&
         entry.argv.length === 1 && ['--version', '--help'].includes(entry.argv[0])), 'unsupported effort must never dispatch');
       assert.deepStrictEqual(success(['list']).sessions, [], 'AGY fixture sessions must be cleaned up');
+      const dshDoctor = discover(undefined, 'dsh');
+      assert.equal(dshDoctor.version, '0.3.0-rc.4');
+      assert.equal(dshDoctor.headless, 'available');
+      assert.equal(dshDoctor.model, 'unsupported');
+      assert.equal(dshDoctor.effort, 'unsupported');
+      assert.deepStrictEqual(dshDoctor.result, {
+        completion_evidence: 'dsh_headless_jsonl', output: 'dsh_headless_jsonl', quota: 'unknown',
+      });
+      const startDsh = (prompt, host) => success([
+        'create', '--worker', 'dsh', '--cwd', cwd, '--prompt', prompt,
+      ], host).session;
+      for (const host of ['agy', 'codex']) {
+        const prompt = 'DSH UTF-8 中文 & | < > % ^ "\n' + 'large stdin '.repeat(1500);
+        const before = readTrace().length;
+        const id = startDsh(prompt, host);
+        try {
+          const state = success(['wait', '--session', id, '--for', 'exit', '--timeout-ms', '5000'], host);
+          assert(state.satisfied && !state.timed_out && state.exit_code === 0);
+          const launches = readTrace().slice(before);
+          const proc = launches.find(entry => entry.worker === 'dsh' && entry.argv?.includes('--json'));
+          assert(proc, 'DSH process did not start');
+          assert.equal(realPath(proc.cwd), expectedCwd);
+          assert.equal(proc.inheritedHost, false);
+          assert.deepStrictEqual(proc.argv, ['--profile', 'headless', '--json', '-']);
+          assert.equal(launches.find(entry => entry.stdin !== undefined)?.stdin, prompt);
+          const report = success(['output', '--session', id, '--turn', '1', '--limit', '65536'], host);
+          assert.equal(report.source, 'dsh_headless_jsonl');
+          let text = report.text, page = report;
+          while (!page.eof) {
+            page = success(['output', '--session', id, '--turn', '1', '--offset', String(page.next_offset), '--limit', '65536'], host);
+            text += page.text;
+          }
+          assert.equal(text, prompt);
+          const receipt = success(['show', '--session', id], host).launch;
+          for (const selection of ['requested', 'applied', 'effective']) {
+            assert.equal(receipt[selection].model ?? null, null);
+            assert.equal(receipt[selection].effort ?? null, null);
+          }
+          assert.notStrictEqual(bridge(['send', '--session', id, '--text', 'again'], host).status, 0);
+        } finally { success(['close', '--session', id], host); }
+      }
+      const beforeDshDenied = readTrace();
+      for (const host of ['agy', 'codex', 'manual']) {
+        for (const options of [['--model', 'fixture/model'], ['--effort', 'low'], ['--always-approve'],
+          ['--pi-policy', join(home, 'no-policy')], ['--prompt', ' ']]) {
+          assert.notStrictEqual(bridge(['create', '--worker', 'dsh', '--cwd', cwd, '--prompt', 'denied', ...options], host).status, 0);
+        }
+        assert.notStrictEqual(bridge(['terminal', '--worker', 'dsh', '--cwd', cwd], host).status, 0);
+        assert.notStrictEqual(bridge(['create', '--worker', 'dsh', '--cwd', cwd], host).status, 0);
+      }
+      assert.notStrictEqual(bridge(['create', '--worker', 'dsh', '--cwd', cwd, '--prompt', 'denied'], 'manual').status, 0);
+      assert.deepStrictEqual(readTrace(), beforeDshDenied, 'denied DSH options/hosts must not probe or launch');
+      const failedDsh = startDsh('fail DSH fixture', 'codex');
+      try {
+        const state = success(['wait', '--session', failedDsh, '--for', 'exit', '--timeout-ms', '5000'], 'codex');
+        assert.notStrictEqual(state.exit_code, 0);
+        assert.notStrictEqual(bridge(['output', '--session', failedDsh, '--turn', '1'], 'codex').status, 0);
+      } finally { success(['close', '--session', failedDsh], 'codex'); }
+      const beforeHold = readTrace().length;
+      const heldDsh = startDsh('hold DSH fixture', 'agy');
+      let dshClosed = false;
+      try {
+        const proc = await poll(() => readTrace().slice(beforeHold).find(entry => entry.stdin === 'hold DSH fixture'),
+          'DSH cancellation fixture did not receive EOF');
+        assert.equal(success(['close', '--session', heldDsh], 'agy').accepted, true);
+        dshClosed = true;
+        await poll(() => {
+          try { process.kill(proc.pid, 0); return false; }
+          catch (error) { if (error.code === 'ESRCH') return true; throw error; }
+        }, 'DSH child remained after closing its owning session');
+      } finally { if (!dshClosed) success(['close', '--session', heldDsh], 'agy'); }
+      assert.deepStrictEqual(success(['list']).sessions, []);
       const beforeRejected = readTrace();
       for (const [host, worker] of [
         ['codex', 'codex'], ['codex', 'gemini'], ['codex', 'unknown-worker'], ['agy', 'unknown-worker'],

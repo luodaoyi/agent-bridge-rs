@@ -965,6 +965,7 @@ fn core_worker_names_round_trip_and_retired_workers_are_rejected() {
         (WorkerKind::Pi, "pi", None),
         (WorkerKind::OpenCode, "opencode", Some("opencode_headless_jsonl")),
         (WorkerKind::Agy, "agy", Some("agy_headless_json")),
+        (WorkerKind::Dsh, "dsh", Some("dsh_headless_jsonl")),
     ] {
         assert_eq!(name.parse::<WorkerKind>().unwrap(), worker);
         assert_eq!(worker.as_str(), name);
