@@ -385,6 +385,7 @@ fn probe_text(worker: WorkerKind, bin: &OsStr, args: &[&str]) -> Option<String> 
     let mut command = match worker {
         WorkerKind::OpenCode => super::opencode::build_command(bin).ok()?,
         WorkerKind::Dsh => super::dsh::build_command(bin).ok()?,
+        WorkerKind::Agy => super::build_agy_command(bin).ok()?,
         _ => build_probe_command(bin),
     };
     #[cfg(windows)]
