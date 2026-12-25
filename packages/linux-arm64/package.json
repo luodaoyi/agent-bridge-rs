@@ -1,6 +1,6 @@
 {
   "name": "@asural/agent-bridge-linux-arm64",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "Linux ARM64 native binary for agent-bridge",
   "license": "MIT",
   "os": [

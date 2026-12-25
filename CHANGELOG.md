@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.14.0 - 2026-12-25
+
 - Added DeepSeek Harness (`--worker dsh`) as the fifth core Worker for recognized AGY and Codex hosts, with profile-based headless JSONL, UTF-8 stdin prompts, strict completed-final validation, 5-second capability probes, lifecycle cleanup, and DSH WebUI badges (Issue #151).
 
 - Replaced the standalone Gemini CLI Worker with the AGY headless Worker; the four core Workers are Codex, Pi, OpenCode, and AGY.
