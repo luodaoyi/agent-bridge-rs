@@ -6,7 +6,7 @@ pub(crate) mod opencode;
 mod state;
 
 pub(crate) use activity::*;
-pub(crate) use agy::agy_launch_args;
+pub(crate) use agy::{agy_launch_args, build_agy_command};
 pub(crate) use command::*;
 pub(crate) use launch_options::*;
 pub(crate) use state::*;

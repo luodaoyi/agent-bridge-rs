@@ -67,7 +67,7 @@ pub(crate) fn run(worker: WorkerKind, mut args: impl Iterator<Item = OsString>) 
     let program = args.next().context("missing headless executable")?;
     let mut command = match worker {
         WorkerKind::OpenCode => crate::worker::opencode::build_command(program.as_os_str())?,
-        WorkerKind::Agy => crate::worker::build_probe_command(program.as_os_str()),
+        WorkerKind::Agy => crate::worker::build_agy_command(program.as_os_str())?,
         _ => bail!("worker does not use the headless launch path"),
     };
     command

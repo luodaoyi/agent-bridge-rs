@@ -510,3 +510,26 @@ esac
     fs::write(&cli, "#!/bin/sh\nprintf 'agy 1.4.4\\n'\n").unwrap();
     assert!(plan_worker_launch(WorkerKind::Agy, cli.as_os_str(), None, None).is_err());
 }
+
+#[cfg(windows)]
+#[test]
+fn agy_rejects_unrecognized_cmd_shim_instead_of_cmd_exe() {
+    let dir = tempfile::tempdir().unwrap();
+    let bad = dir.path().join("agy.cmd");
+    fs::write(&bad, "@echo off\r\ncalc.exe %*\r\n").unwrap();
+    assert!(build_agy_command(bad.as_os_str()).is_err());
+
+    let exe = dir.path().join("agy.exe");
+    fs::write(&exe, b"").unwrap();
+    let ok_exe = build_agy_command(exe.as_os_str()).unwrap();
+    assert_eq!(ok_exe.get_program(), exe.as_os_str());
+
+    let good = dir.path().join("agy-shim.cmd");
+    fs::write(
+        &good,
+        "@echo off\r\n\"node.exe\" \"%~dp0\\node_modules\\agy\\bin\\agy.js\" %*\r\n",
+    )
+    .unwrap();
+    let ok_shim = build_agy_command(good.as_os_str()).unwrap();
+    assert_eq!(ok_shim.get_program(), OsString::from("node.exe"));
+}

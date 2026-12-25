@@ -1,6 +1,6 @@
-use std::{env, ffi::OsString, path::PathBuf};
+use std::{env, ffi::OsStr, ffi::OsString, fs, path::Path, path::PathBuf};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 
 use super::WorkerLaunch;
 
@@ -48,6 +48,23 @@ pub(crate) fn validate_agy_create(prompt: Option<&str>, always_approve: bool) ->
         bail!("AGY worker requires a non-empty --prompt");
     }
     Ok(())
+}
+
+pub(crate) fn build_agy_command(bin: &OsStr) -> Result<std::process::Command> {
+    let path = Path::new(bin);
+    if cfg!(windows) && super::command::is_windows_cmd_script(path) {
+        let parent = path
+            .parent()
+            .context("AGY cmd shim has no parent directory")?;
+        let content = fs::read_to_string(path).context("could not read AGY cmd shim")?;
+        let (program, prefix) = super::parse_windows_node_cmd_shim(parent, &content)
+            .context("AGY requires an executable or a recognized npm/pnpm shim")?;
+        let mut command = std::process::Command::new(program);
+        command.args(prefix);
+        super::strip_parent_host_env_std(&mut command);
+        return Ok(command);
+    }
+    Ok(super::build_probe_command(bin))
 }
 
 pub(crate) fn agy_launch_args(prompt: &str, launch: &WorkerLaunch) -> Vec<OsString> {
