@@ -168,7 +168,7 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         effort_levels: Vec::new(),
         headless: worker.is_headless().then_some(Unknown),
         result: match worker {
-            WorkerKind::OpenCode | WorkerKind::Gemini => WorkerResultCapabilities {
+            WorkerKind::OpenCode | WorkerKind::Agy => WorkerResultCapabilities {
                 completion_evidence: "unverified",
                 output: "unverified",
                 quota: Unknown,
@@ -212,8 +212,17 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         return result;
     };
     if let Some(source) = worker.headless_result_source() {
-        let headless = if worker == WorkerKind::Gemini {
-            option_line(&help, "--prompt").is_some() && gemini_json_output(&help)
+        let headless = if worker == WorkerKind::Agy {
+            [
+                "--print",
+                "--disable-slash-commands",
+                "--no-server",
+                "--settings",
+            ]
+            .iter()
+            .all(|flag| option_line(&help, flag).is_some())
+                && option_line(&help, "--output-format")
+                    .is_some_and(|line| words(line).any(|value| value == "json"))
         } else if worker == WorkerKind::OpenCode {
             version.major == 2
                 && version.pre.is_empty()
@@ -237,7 +246,6 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
     } else {
         Unsupported
     };
-    let version = version;
     let flag = match worker {
         WorkerKind::Codex if option_line(&help, "--config").is_some() => {
             // Tagged config + protocol: 0.100.0 has the first six levels; 0.179.0 also has max.
@@ -272,7 +280,7 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
             }
             "--thinking"
         }
-        WorkerKind::Codex => {
+        WorkerKind::Agy => {
             let Some(line) = option_line(&help, "--effort") else {
                 result.effort = Unsupported;
                 return result;
@@ -344,39 +352,13 @@ fn declared_json_format(help: &str, flag: &str) -> bool {
         .any(|word| word == "json")
 }
 
-// Gemini's yargs help places choices on the declaration or on an
-// indented continuation. Only inspect the output-format option's own block.
-fn gemini_json_output(help: &str) -> bool {
-    let mut lines = help.lines();
-    let Some(line) = lines.find(|line| option_line(line, "--output-format").is_some()) else {
-        return false;
-    };
-    let indent = line.len() - line.trim_start().len();
-    let mut block = line.to_owned();
-    for line in lines {
-        let trimmed = line.trim_start();
-        if trimmed.is_empty() || trimmed.starts_with('-') || line.len() - trimmed.len() <= indent {
-            break;
-        }
-        block.push(' ');
-        block.push_str(trimmed);
-    }
-    block.split_once("[choices:").is_some_and(|(_, tail)| {
-        tail.split_once(']').is_some_and(|(choices, _)| {
-            choices
-                .split(',')
-                .any(|value| value.trim().trim_matches('"') == "json")
-        })
-    })
-}
-
 fn reported_version(worker: WorkerKind, output: &str) -> Option<Version> {
     let output = output.trim();
     let product_names: &[&str] = match worker {
         WorkerKind::Codex => &["codex-cli", "codex"],
         WorkerKind::Pi => &["pi"],
         WorkerKind::OpenCode => &["opencode", "OpenCode"],
-        WorkerKind::Gemini => &["gemini", "Gemini CLI"],
+        WorkerKind::Agy => &["agy", "Antigravity CLI", "Antigravity"],
     };
     let candidate = product_names
         .iter()
@@ -394,7 +376,7 @@ fn probe_text(worker: WorkerKind, bin: &OsStr, args: &[&str]) -> Option<String> 
     let mut output = tempfile::tempfile().ok()?;
     let mut command = match worker {
         WorkerKind::OpenCode => super::opencode::build_command(bin).ok()?,
-        WorkerKind::Gemini => super::build_gemini_command(bin).ok()?,
+        WorkerKind::Agy => super::build_agy_command(bin).ok()?,
         _ => build_probe_command(bin),
     };
     #[cfg(windows)]

@@ -1538,44 +1538,24 @@ fn only_explicit_effort_requires_positive_runtime_advertisement() {
 }
 
 #[test]
-fn retired_workers_are_rejected_while_gemini_remains_enabled() {
+fn retired_workers_are_rejected_while_agy_remains_enabled() {
     use std::ffi::OsString;
 
     let parse = |args: &[&str]| parse_args(args.iter().copied().map(OsString::from).collect());
-    assert!(parse(&["create", "--worker", "agy", "--prompt", "原样任务"]).is_err());
-    assert!(parse(&["doctor", "--worker", "agy"]).is_err());
+    assert!(parse(&["create", "--worker", "gemini", "--prompt", "原样任务"]).is_err());
+    assert!(parse(&["doctor", "--worker", "gemini"]).is_err());
     assert!(matches!(
-        parse(&["create", "--worker", "gemini", "--prompt", "原样任务"]),
+        parse(&["create", "--worker", "agy", "--prompt", "原样任务", "--effort", "low"]),
         Ok(Action::Rpc {
-            request: Request::Create { worker: WorkerKind::Gemini, prompt: Some(prompt), .. },
+            request: Request::Create { worker: WorkerKind::Agy, prompt: Some(prompt), effort: Some(crate::protocol::LaunchEffort::Low), .. },
             ..
         }) if prompt == "原样任务"
     ));
     assert!(matches!(
-        parse(&["doctor", "--worker", "gemini"]),
-        Ok(Action::Doctor(DoctorTarget::Gemini))
+        parse(&["doctor", "--worker", "agy"]),
+        Ok(Action::Doctor(DoctorTarget::Agy))
     ));
     for args in [
-        &["create", "--worker", "gemini"][..],
-        &[
-            "create",
-            "--worker",
-            "gemini",
-            "--prompt",
-            "test",
-            "--pi-policy",
-            "role.json",
-        ],
-        &[
-            "create",
-            "--worker",
-            "gemini",
-            "--prompt",
-            "test",
-            "--always-approve",
-        ],
-        &["terminal", "--worker", "gemini", "--prompt", "test"],
-        &["__hook", "--worker", "gemini"],
         &["create", "--worker", "agy"][..],
         &[
             "create",
@@ -1596,6 +1576,26 @@ fn retired_workers_are_rejected_while_gemini_remains_enabled() {
         ],
         &["terminal", "--worker", "agy", "--prompt", "test"],
         &["__hook", "--worker", "agy"],
+        &["create", "--worker", "gemini"][..],
+        &[
+            "create",
+            "--worker",
+            "gemini",
+            "--prompt",
+            "test",
+            "--pi-policy",
+            "role.json",
+        ],
+        &[
+            "create",
+            "--worker",
+            "gemini",
+            "--prompt",
+            "test",
+            "--always-approve",
+        ],
+        &["terminal", "--worker", "gemini", "--prompt", "test"],
+        &["__hook", "--worker", "gemini"],
     ] {
         assert!(parse(args).is_err(), "{args:?}");
     }

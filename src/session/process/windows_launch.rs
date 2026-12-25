@@ -69,7 +69,7 @@ pub(in crate::session) fn build_windows_launcher_command(
     launcher.env("COLORTERM", "truecolor");
     worker::strip_parent_host_env(&mut launcher);
     match config.worker {
-        WorkerKind::OpenCode | WorkerKind::Gemini => {}
+        WorkerKind::OpenCode | WorkerKind::Agy => {}
         WorkerKind::Codex => {
             launcher.env("AGENT_BRIDGE_SESSION_ID", provider_session_id);
             launcher.env("AGENT_BRIDGE_WORKER", WorkerKind::Codex.as_str());

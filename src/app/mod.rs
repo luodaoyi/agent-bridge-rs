@@ -50,7 +50,7 @@ enum DoctorTarget {
     Codex,
     Pi,
     OpenCode,
-    Gemini,
+    Agy,
 }
 
 impl std::str::FromStr for DoctorTarget {
@@ -62,9 +62,9 @@ impl std::str::FromStr for DoctorTarget {
             "codex" => Ok(Self::Codex),
             "pi" => Ok(Self::Pi),
             "opencode" => Ok(Self::OpenCode),
-            "gemini" => Ok(Self::Gemini),
+            "agy" => Ok(Self::Agy),
             other => bail!(
-                "unsupported doctor worker target: {other}; expected 'all', 'codex', 'pi', 'opencode', or 'gemini'"
+                "unsupported doctor worker target: {other}; expected 'all', 'codex', 'pi', 'opencode', or 'agy'"
             ),
         }
     }
@@ -414,14 +414,14 @@ fn doctor(target: DoctorTarget) -> Result<i32> {
             (probe_worker(WorkerKind::Pi)?, None)
         }
         DoctorTarget::OpenCode => (probe_worker(WorkerKind::OpenCode)?, None),
-        DoctorTarget::Gemini => (probe_worker(WorkerKind::Gemini)?, None),
+        DoctorTarget::Agy => (probe_worker(WorkerKind::Agy)?, None),
         DoctorTarget::All => {
             let codex_ok = probe_worker(WorkerKind::Codex)?;
             let pi_ok = probe_worker(WorkerKind::Pi)?;
             let opencode_ok = probe_worker(WorkerKind::OpenCode)?;
-            let gemini_ok = probe_worker(WorkerKind::Gemini)?;
+            let agy_ok = probe_worker(WorkerKind::Agy)?;
             (
-                codex_ok || pi_ok || opencode_ok || gemini_ok,
+                codex_ok || pi_ok || opencode_ok || agy_ok,
                 Some(HooksTarget::Codex),
             )
         }

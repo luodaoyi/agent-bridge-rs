@@ -13,7 +13,7 @@ export const workerLabels = {
   codex: "Codex",
   pi: "Pi",
   opencode: "OpenCode",
-  gemini: "Gemini",
+  agy: "AGY",
 };
 
 export function activityOf(session) {

@@ -406,3 +406,130 @@ fn builds_pi_command_with_session_extension_and_no_local_state_dir() {
     assert!(ensure_pi_bridge_extension_in(&blocked_dir).is_err());
     let _ = std::fs::remove_dir_all(&temp_root);
 }
+
+#[test]
+fn agy_worker_is_only_available_to_codex_hosts() {
+    use crate::protocol::ClientKind;
+
+    let mut approved = 0;
+    for host in [
+        Some(ClientKind::Codex),
+        Some(ClientKind::Agy),
+        Some(ClientKind::Unknown),
+        None,
+    ] {
+        for worker in [
+            WorkerKind::Codex,
+            WorkerKind::Pi,
+            WorkerKind::Agy,
+            WorkerKind::OpenCode,
+        ] {
+            let expected = match worker {
+                WorkerKind::Agy | WorkerKind::OpenCode => host == Some(ClientKind::Codex),
+                WorkerKind::Codex => host != Some(ClientKind::Codex),
+                WorkerKind::Pi => true,
+            };
+            assert_eq!(validate_host_worker(host, worker).is_ok(), expected);
+            if matches!(host, Some(ClientKind::Agy | ClientKind::Codex)) && expected {
+                approved += 1;
+            }
+        }
+    }
+    assert_eq!(approved, 5);
+    assert!(worker_state_dir(WorkerKind::Agy, Path::new(".")).is_none());
+    assert_eq!(blocked_reason(WorkerKind::Agy, "Approve command"), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn agy_launch_probes_only_capabilities_and_passes_exact_native_prompt_and_options() {
+    use std::os::unix::fs::PermissionsExt;
+
+    use crate::protocol::LaunchEffort;
+
+    let dir = tempfile::tempdir().unwrap();
+    let cli = dir.path().join("agy");
+    fs::write(
+        &cli,
+        r#"#!/bin/sh
+case "$1" in
+--version) printf 'agy 1.4.4\n' ;;
+--help) printf '%s\n' '  -p, --print <prompt>' '  --output-format <mode> (text, json, stream-json)' '  --disable-slash-commands' '  --no-server' '  --settings <json>' '  --model <name>' '  --effort <level> (none|low|medium|high|xhigh|max)' ;;
+*) exit 23 ;;
+esac
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+    let launch = plan_worker_launch(
+        WorkerKind::Agy,
+        cli.as_os_str(),
+        Some("native/model 中文".into()),
+        Some(LaunchEffort::High),
+    )
+    .unwrap();
+    assert_eq!(launch.receipt.applied.effort.as_deref(), Some("high"));
+    assert_eq!(launch.receipt.effective.model, None);
+    let prompt = "/literal & 中文\nsecond line";
+    assert_eq!(
+        agy_launch_args(prompt, &launch),
+        [
+            "--model",
+            "native/model 中文",
+            "--effort",
+            "high",
+            "--output-format",
+            "json",
+            "--disable-slash-commands",
+            "--no-server",
+            "--settings",
+            r#"{"agentMode":""}"#,
+            "--print",
+            prompt,
+        ]
+        .map(OsString::from)
+    );
+    assert!(
+        plan_worker_launch(
+            WorkerKind::Agy,
+            cli.as_os_str(),
+            None,
+            Some(LaunchEffort::Minimal)
+        )
+        .is_err()
+    );
+    let off = plan_worker_launch(
+        WorkerKind::Agy,
+        cli.as_os_str(),
+        None,
+        Some(LaunchEffort::Off),
+    )
+    .unwrap();
+    assert_eq!(off.receipt.applied.effort.as_deref(), Some("none"));
+
+    fs::write(&cli, "#!/bin/sh\nprintf 'agy 1.4.4\\n'\n").unwrap();
+    assert!(plan_worker_launch(WorkerKind::Agy, cli.as_os_str(), None, None).is_err());
+}
+
+#[cfg(windows)]
+#[test]
+fn agy_rejects_unrecognized_cmd_shim_instead_of_cmd_exe() {
+    let dir = tempfile::tempdir().unwrap();
+    let bad = dir.path().join("agy.cmd");
+    fs::write(&bad, "@echo off\r\ncalc.exe %*\r\n").unwrap();
+    assert!(build_agy_command(bad.as_os_str()).is_err());
+
+    let exe = dir.path().join("agy.exe");
+    fs::write(&exe, b"").unwrap();
+    let ok_exe = build_agy_command(exe.as_os_str()).unwrap();
+    assert_eq!(ok_exe.get_program(), exe.as_os_str());
+
+    let good = dir.path().join("agy-shim.cmd");
+    fs::write(
+        &good,
+        "@echo off\r\n\"node.exe\" \"%~dp0\\node_modules\\agy\\bin\\agy.js\" %*\r\n",
+    )
+    .unwrap();
+    let ok_shim = build_agy_command(good.as_os_str()).unwrap();
+    assert_eq!(ok_shim.get_program(), OsString::from("node.exe"));
+}

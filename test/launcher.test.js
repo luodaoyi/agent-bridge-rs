@@ -307,8 +307,7 @@ async function runAll() {
     const trace = join(home, 'worker-trace.jsonl');
     const versionOverride = join(home, 'fixture-version');
     const openCodeHelp = join(home, 'opencode-help');
-    const geminiHelpVariant = join(home, 'gemini-help-variant');
-    const geminiPrivateDiagnostic = 'synthetic-gemini-private-diagnostic';
+    const agyHelpVariant = join(home, 'agy-help-variant');
     const hostKeys = [
       'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_TRAJECTORY_ID', 'ANTIGRAVITY_AGENT',
       'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'AGENT_BRIDGE_CLIENT_KIND', 'AGENT_BRIDGE_CLIENT_SESSION_ID',
@@ -350,13 +349,14 @@ async function runAll() {
         '  console.log("  --model <MODEL>");',
         '  if (' + JSON.stringify(worker) + ' === "codex") console.log("  -c, --config <key=value>");',
         '  if (' + JSON.stringify(worker) + ' === "pi") console.log("  --thinking <level>  Thinking level (off, minimal, low, medium, high, xhigh)");',
-        '  if (' + JSON.stringify(worker) + ' === "gemini") {',
-        '    const fs = require("node:fs"), file = ' + JSON.stringify(geminiHelpVariant) + ';',
-        '    const variant = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";',
-        '    if (variant !== "no-prompt") console.log("  -p, --prompt <prompt>");',
-        '    console.log("  -o, --output-format   The format of the output.");',
-        '    console.log(variant === "no-json" ? \'              [string] [choices: "text", "stream-json"]\' : \'              [string] [choices: "text", "json", "stream-json"]\');',
-        '    console.log(\'  --fixture-other       [choices: "text", "json"]\');',
+        '  if (' + JSON.stringify(worker) + ' === "agy") {',
+        '    const fs = require("node:fs"), variantPath = ' + JSON.stringify(agyHelpVariant) + ';',
+        '    const variant = fs.existsSync(variantPath) ? fs.readFileSync(variantPath, "utf8") : "";',
+        '    console.error("  --input-format                  Input format: it requires --output-format stream-json (default text)");',
+        '    const formats = variant === "no-json" ? "text, stream-json" : "text, json, stream-json";',
+        '    console.error("  --output-format                 Output format for print mode (" + formats + ") (default text)");',
+        '    for (const option of ["-p, --print <prompt>", "--disable-slash-commands", "--no-server", "--effort <level> (none|low|medium|high|xhigh|max)"]) console.error("  " + option);',
+        '    if (variant !== "no-settings") console.error("  --settings <json>");',
         '  }',
         '  process.exit(0);',
         '}',
@@ -380,18 +380,12 @@ async function runAll() {
         '    emit("text", { type: "text", sessionID: prompt === "mixed OpenCode session" ? "ses_other" : sessionID, messageID: "msg_final", id: "prt_final", text });',
         '    if (!reconciled && prompt !== "incomplete OpenCode result") finish();',
         '  }',
-        '} else if (' + JSON.stringify(worker) + ' === "gemini") {',
-        '  const prompt = argv.find(arg => arg.startsWith("--prompt="))?.slice("--prompt=".length);',
-        '  if (prompt === "hold Gemini login fixture") {',
-        '    console.error("Waiting for login");',
-        '    setTimeout(() => {}, 20000);',
-        '  } else {',
-        '    const response = require("node:fs").readFileSync("gemini-sample.txt", "utf8");',
-        '    console.error(JSON.stringify({ response: ' + JSON.stringify(geminiPrivateDiagnostic) + ', stats: {} }));',
-        '    const reply = { response, stats: {} };',
-        '    if (prompt === "Gemini error envelope fixture") reply.error = { message: "fixture error" };',
-        '    console.log(JSON.stringify(reply));',
-        '    if (prompt === "Gemini nonzero exit fixture") process.exitCode = 9;',
+        '} else if (' + JSON.stringify(worker) + ' === "agy") {',
+        '  const prompt = argv[argv.indexOf("--print") + 1];',
+        '  if (prompt === "hold AGY fixture") { setTimeout(() => {}, 20000); } else {',
+        '    const input = require("node:fs").readFileSync("agy-sample.txt", "utf8");',
+        '    console.error(JSON.stringify({ conversation_id: "diagnostic", status: "SUCCESS", response: "stderr only" }));',
+        '    console.log(JSON.stringify({ conversation_id: "fixture-cid", status: prompt === "fail AGY fixture" ? "ERROR" : "SUCCESS", response: input }));',
         '  }',
         '} else { setTimeout(() => {}, 20000); }',
       ].join('\n'));
@@ -404,7 +398,9 @@ async function runAll() {
       return stub;
     };
     for (const worker of ['codex', 'pi', 'opencode']) isoEnv[worker.toUpperCase() + '_BIN'] = makeStub(worker);
-    isoEnv.GEMINI_BIN = makeStub('gemini');
+    makeStub('agy');
+    // Exercise PATH discovery of Windows .cmd stubs without AGY_BIN.
+    delete isoEnv.AGY_BIN;
     for (const worker of ['claude', 'claude-code', 'anthropic', 'anthropic-agent', 'unknown-worker']) makeStub(worker);
     const hostEnv = {
       codex: { CODEX_THREAD_ID: 'fixture-codex-host' },
@@ -508,7 +504,7 @@ async function runAll() {
         const first = readTrace().length;
         const env = { ...isoEnv, ...hostEnv.agy, ...installedFixtureEnv };
         if (override) env[worker.toUpperCase() + '_BIN'] = override;
-        if (Object.hasOwn(env, 'GEMINI_BIN') && env.GEMINI_BIN === undefined) delete env.GEMINI_BIN;
+        if (Object.hasOwn(env, 'AGY_BIN') && env.AGY_BIN === undefined) delete env.AGY_BIN;
         const result = spawnSync(binary, ['doctor', '--worker', worker], {
           cwd: home, env,
           encoding: 'utf8', timeout: 8000, windowsHide: true,
@@ -725,136 +721,124 @@ async function runAll() {
           if (!extra.length) rmSync(openCodeHelp);
         }
       }
-      // Each override applies to the doctor process only; the Runtime below
-      // still has both fixtures. A missing override must not fall back to the
-      // other installed CLI, and probing must never submit a prompt.
-      const missingGemini = join(home, 'missing-gemini');
-      for (const [geminiBin, expectedGemini] of [
-        [undefined, 'available'],
-        [missingGemini, 'not_installed'],
-      ]) {
-        const fixtureEnv = {
-          GEMINI_BIN: geminiBin ?? isoEnv.GEMINI_BIN,
-        };
-        const info = discover(geminiBin, 'gemini', fixtureEnv);
-        assert.equal(info.availability, expectedGemini);
-        if (!geminiBin) {
-          assert.equal(info.headless, 'available');
-          assert.equal(info.model, 'available');
-          assert.equal(info.effort, 'unsupported');
-        }
-      }
-      assert.equal(discover(undefined, 'gemini', { GEMINI_BIN: undefined }).headless, 'available');
-      for (const variant of ['no-prompt', 'no-json']) {
-        writeFileSync(geminiHelpVariant, variant);
+      const agySample = '实测随机内容 ' + require('node:crypto').randomUUID();
+      writeFileSync(join(cwd, 'agy-sample.txt'), agySample);
+      const agyModel = 'fixture/agy-v1';
+      const beginAgy = (prompt) => success(['create', '--worker', 'agy', '--cwd', cwd,
+        '--prompt', prompt, '--model', agyModel, '--effort', 'low'], 'codex');
+      const awaitAgy = (session) => {
+        const state = success(['wait', '--session', session, '--for', 'exit',
+          '--timeout-ms', '5000'], 'codex');
+        assert.strictEqual(state.satisfied, true);
+        assert.strictEqual(state.timed_out, false);
+        assert.ok(Number.isInteger(state.exit_code), 'AGY process exit was not observed');
+        return state;
+      };
+      const agyOutputArgs = (session) => ['output', '--session', session, '--turn', '1'];
+      const agyDoctor = discover(undefined, 'agy');
+      assert.equal(agyDoctor.availability, 'available');
+      assert.equal(agyDoctor.headless, 'available');
+      assert.equal(agyDoctor.effort, 'available');
+      assert.equal(agyDoctor.model, 'available');
+      assert.notEqual(discover(join(home, 'missing-agy'), 'agy').availability, 'available');
+      for (const variant of ['no-settings', 'no-json']) {
+        writeFileSync(agyHelpVariant, variant);
         try {
           const before = readTrace().length;
-          const result = bridge(['create', '--worker', 'gemini', '--cwd', cwd, '--prompt', variant], 'codex');
-          assert.notStrictEqual(result.status, 0);
-          assert.match(result.stderr + result.stdout, /headless|prompt|output-format/i);
-          assert.deepStrictEqual(readTrace().slice(before).map(entry => [entry.worker, entry.argv]),
-            [['gemini', ['--version']], ['gemini', ['--help']]]);
+          const denied = bridge(['create', '--worker', 'agy', '--cwd', cwd, '--prompt', variant], 'codex');
+          assert.strictEqual(denied.error, undefined, String(denied.error));
+          assert.notStrictEqual(denied.status, 0);
+          assert.match(denied.stderr + denied.stdout, /headless JSON launch capability/);
+          assert.deepStrictEqual(readTrace().slice(before).map(entry => entry.argv), [['--version'], ['--help']]);
         } finally {
-          rmSync(geminiHelpVariant);
+          rmSync(agyHelpVariant);
         }
       }
-      const samplePath = join(cwd, 'gemini-sample.txt');
-      const geminiSample = 'Gemini 临时内容 ' + require('node:crypto').randomUUID();
-      writeFileSync(samplePath, geminiSample);
-      const beginGemini = (prompt, model) => success(['create', '--worker', 'gemini', '--cwd', cwd,
-        ...(model ? ['--model', model] : []), '--prompt', prompt], 'codex').session;
-      const waitGemini = (session, timeout = '5000') => success(['wait', '--session', session,
-        '--for', 'exit', '--timeout-ms', timeout], 'codex');
-      const geminiOutput = session => ['output', '--session', session, '--turn', '1'];
-      const assertNoGeminiOutput = session => {
-        const reply = bridge(geminiOutput(session), 'codex');
-        assert.notStrictEqual(reply.status, 0);
-        assert.strictEqual(JSON.parse(reply.stdout).ok, false);
-      };
-      for (const model of [undefined, 'fixture/gemini-v1']) {
-        const prompt = model ? 'Read Gemini file with 中文 spaces & literal' : 'Read Gemini file with default model';
-        const session = beginGemini(prompt, model);
-        try {
-          const proc = await poll(() => readTrace().find(entry => entry.argv.includes('--prompt=' + prompt)),
-            'Gemini CLI was not started');
-          assert.equal(proc.worker, 'gemini');
-          assert.equal(realPath(proc.cwd), expectedCwd);
-          assert.equal(proc.inheritedHost, false);
-          const expected = ['--output-format=json', '--prompt=' + prompt];
-          if (model) expected.push('--model=' + model);
-          assert.deepStrictEqual([...proc.argv].sort(), expected.sort());
-          const state = waitGemini(session);
-          assert(state.satisfied && !state.timed_out && state.exit_code === 0);
-          const report = success(geminiOutput(session), 'codex');
-          assert.equal(report.session, session);
-          assert.equal(report.source, 'gemini_headless_json');
-          assert.equal(report.text, geminiSample);
-          const transcript = success(['read', '--session', session], 'codex');
-          assert(!Buffer.from(transcript.data_base64, 'base64').toString('utf8')
-            .includes(geminiPrivateDiagnostic), 'Gemini diagnostics must not reach the Bridge transcript');
-          assert.equal(report.eof, true);
-          assert.equal(readFileSync(samplePath, 'utf8'), geminiSample);
-          const { launch } = success(['show', '--session', session], 'codex');
-          assert.strictEqual(launch.requested.model ?? null, model ?? null);
-          assert.strictEqual(launch.applied.model ?? null, model ?? null);
-          assert.strictEqual(launch.effective.model ?? null, null);
-        } finally {
-          assert.equal(success(['close', '--session', session], 'codex').accepted, true);
-        }
-      }
-      for (const prompt of ['Gemini error envelope fixture', 'Gemini nonzero exit fixture']) {
-        const session = beginGemini(prompt);
-        try {
-          const state = waitGemini(session);
-          assert(state.satisfied && !state.timed_out && Number.isInteger(state.exit_code) && state.exit_code !== 0);
-          assert.equal(state.outcome, 'process_failed');
-          assertNoGeminiOutput(session);
-        } finally {
-          assert.equal(success(['close', '--session', session], 'codex').accepted, true);
-        }
-      }
-      const loginPrompt = 'hold Gemini login fixture';
-      const loginSession = beginGemini(loginPrompt);
-      let geminiClosed = false;
+      const agyPrompt = 'read local file with 中文 spaces';
+      const agy = beginAgy(agyPrompt);
       try {
-        const proc = await poll(() => readTrace().find(entry => entry.argv.includes('--prompt=' + loginPrompt)),
-          'Gemini login fixture did not start');
-        const state = waitGemini(loginSession, '50');
-        assert(!state.satisfied && state.timed_out, 'login waiting is not a completed result');
-        assertNoGeminiOutput(loginSession);
-        const send = bridge(['send', '--session', loginSession, '--text', 'not a Gemini prompt'], 'codex');
-        assert.notStrictEqual(send.status, 0, 'headless Gemini must not accept PTY input');
-        assert.equal(success(['close', '--session', loginSession], 'codex').accepted, true);
-        geminiClosed = true;
+        const proc = await poll(() => readTrace().find(entry => entry.argv.includes(agyPrompt)),
+          'AGY process did not start');
+        assert.strictEqual(proc.worker, 'agy');
+        assert.strictEqual(realPath(proc.cwd), expectedCwd);
+        assert.strictEqual(proc.inheritedHost, false);
+        assert.deepStrictEqual(proc.argv, ['--model', agyModel, '--effort', 'low',
+          '--output-format', 'json', '--disable-slash-commands', '--no-server',
+          '--settings', '{"agentMode":""}', '--print', agyPrompt]);
+        assert.strictEqual(awaitAgy(agy.session).exit_code, 0);
+        const report = success(agyOutputArgs(agy.session), 'codex');
+        assert.strictEqual(report.session, agy.session);
+        assert.strictEqual(report.source, 'agy_headless_json');
+        assert.strictEqual(report.text, agySample);
+        assert.strictEqual(readFileSync(join(cwd, 'agy-sample.txt'), 'utf8'), agySample);
+        const launch = success(['show', '--session', agy.session], 'codex').launch;
+        assert.equal(launch.requested.effort, 'low');
+        assert.equal(launch.applied.effort, 'low');
+        assert.equal(launch.requested.model, agyModel);
+        assert.equal(launch.applied.model, agyModel);
+        const transcript = success(['read', '--session', agy.session], 'codex');
+        assert(Buffer.from(transcript.data_base64, 'base64').toString('utf8').includes('stderr only'));
+        assert.strictEqual(launch.effective.model ?? null, null);
+        assert.strictEqual(launch.effective.effort ?? null, null);
+      } finally {
+        assert.strictEqual(success(['close', '--session', agy.session], 'codex').accepted, true);
+      }
+
+      const failedAgy = beginAgy('fail AGY fixture');
+      try {
+        const state = awaitAgy(failedAgy.session);
+        assert.notStrictEqual(state.exit_code, 0, 'ERROR envelope cannot pass on vendor exit 0');
+        assert.strictEqual(state.outcome, 'process_failed');
+        const absent = bridge(agyOutputArgs(failedAgy.session), 'codex');
+        assert.notStrictEqual(absent.status, 0);
+        assert.strictEqual(JSON.parse(absent.stdout).ok, false);
+      } finally {
+        success(['close', '--session', failedAgy.session], 'codex');
+      }
+      const canceledAgy = beginAgy('hold AGY fixture');
+      let agyClosed = false;
+      try {
+        const proc = await poll(() => readTrace().find(entry => entry.argv.includes('hold AGY fixture')),
+          'AGY cancellation fixture did not start');
+        assert.strictEqual(success(['close', '--session', canceledAgy.session], 'codex').accepted, true);
+        agyClosed = true;
         await poll(() => {
           try { process.kill(proc.pid, 0); return false; }
           catch (error) { if (error.code === 'ESRCH') return true; throw error; }
-        }, 'Gemini child remained after closing its owning session');
+        }, 'AGY child remained after closing its owning session');
       } finally {
-        if (!geminiClosed) success(['close', '--session', loginSession], 'codex');
+        if (!agyClosed) success(['close', '--session', canceledAgy.session], 'codex');
       }
-      const beforeGeminiDenied = readTrace();
-      for (const host of ['agy', 'gemini', 'manual']) {
-        const denied = bridge(['create', '--worker', 'gemini', '--cwd', cwd, '--prompt', 'denied Gemini'], host);
+      const traceBeforeInvalidModel = readTrace().length;
+      const invalidModel = bridge(['create', '--worker', 'agy', '--cwd', cwd,
+        '--prompt', agyPrompt, '--model', 'fixture agy 中文'], 'codex');
+      assert.notStrictEqual(invalidModel.status, 0);
+      assert.match(JSON.parse(invalidModel.stdout).error.message, /model contains unsupported characters/);
+      assert.strictEqual(readTrace().length, traceBeforeInvalidModel);
+
+      for (const host of ['agy', 'manual']) {
+        const before = readTrace().length;
+        const denied = bridge(['create', '--worker', 'agy', '--cwd', cwd, '--prompt', 'denied AGY'], host);
         assert.notStrictEqual(denied.status, 0);
+        assert.strictEqual(readTrace().length, before);
       }
-      assert.deepStrictEqual(readTrace(), beforeGeminiDenied, 'forbidden hosts must not probe or launch Gemini');
+
+      const beforeAgyDenied = readTrace();
       for (const options of [['--always-approve'], ['--pi-policy', join(home, 'no-policy')]]) {
-        const denied = bridge(['create', '--worker', 'gemini', '--cwd', cwd, '--prompt', 'denied option', ...options], 'codex');
+        const denied = bridge(['create', '--worker', 'agy', '--cwd', cwd, '--prompt', 'denied option', ...options], 'codex');
         assert.notStrictEqual(denied.status, 0);
       }
-      const terminal = bridge(['terminal', '--worker', 'gemini', '--cwd', cwd], 'codex');
-      assert.notStrictEqual(terminal.status, 0);
-      assert.deepStrictEqual(readTrace(), beforeGeminiDenied, 'forbidden Gemini requests must not probe or launch');
-      const noEffort = bridge(['create', '--worker', 'gemini', '--cwd', cwd, '--prompt', 'denied effort', '--effort', 'low'], 'codex');
+      assert.notStrictEqual(bridge(['terminal', '--worker', 'agy', '--cwd', cwd], 'codex').status, 0);
+      assert.deepStrictEqual(readTrace(), beforeAgyDenied, 'forbidden AGY options must not probe or launch');
+      const noEffort = bridge(['create', '--worker', 'agy', '--cwd', cwd, '--prompt', 'denied effort', '--effort', 'minimal'], 'codex');
       assert.notStrictEqual(noEffort.status, 0);
       assert.match(noEffort.stderr + noEffort.stdout, /effort/i);
-      assert.ok(readTrace().slice(beforeGeminiDenied.length).every(entry => entry.worker === 'gemini' &&
+      assert.ok(readTrace().slice(beforeAgyDenied.length).every(entry => entry.worker === 'agy' &&
         entry.argv.length === 1 && ['--version', '--help'].includes(entry.argv[0])), 'unsupported effort must never dispatch');
-      assert.deepStrictEqual(success(['list']).sessions, [], 'Gemini fixture sessions must be cleaned up');
+      assert.deepStrictEqual(success(['list']).sessions, [], 'AGY fixture sessions must be cleaned up');
       const beforeRejected = readTrace();
       for (const [host, worker] of [
-        ['codex', 'codex'], ['codex', 'unknown-worker'], ['agy', 'unknown-worker'],
+        ['codex', 'codex'], ['codex', 'gemini'], ['codex', 'unknown-worker'], ['agy', 'unknown-worker'],
         ['claude', 'pi'], ['anthropic', 'pi'],
         ...['claude', 'claude-code', 'anthropic', 'anthropic-agent', '@anthropic-ai/claude-code']
           .map(worker => ['agy', worker]),

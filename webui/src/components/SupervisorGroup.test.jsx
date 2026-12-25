@@ -511,7 +511,7 @@ describe("SupervisorGroup session tabs", () => {
 
   it.each([
     ["agy", "AGY", ["Codex", "Pi"]],
-    ["codex", "Codex", ["Pi", "OpenCode", "Gemini"]],
+    ["codex", "Codex", ["Pi", "OpenCode", "AGY"]],
   ])("renders worker badges in %s tabs and cards", async (host, label, names) => {
     await renderGroup(names.map((name) => baseSession({
       session: "gbt-" + name,
