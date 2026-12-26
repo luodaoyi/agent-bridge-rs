@@ -19,8 +19,14 @@
   - `--dangerously-bypass` 独占映射 `--dangerously-bypass-approvals-and-sandbox`。
   - Windows 桌面重置与守护进程隔离：当宿主（如 Antigravity 的 `WinSta0\exebox-*` 工具 shell）在非 `Default` 的交互式桌面上拉起 `agent-bridge` 时，`start_detached_server` 与 `run_windows_job_child` 会先确认当前属于 `WinSta0` 且可打开 `Default` 桌面，然后以 `STARTUPINFOW.lpDesktop = "WinSta0\\Default"` 启动后台服务与 gated worker（非交互窗口站或打开失败时回退 `NULL`）；同时在 Windows 下探测到 `codex --help` 支持 `--no-daemon` 时自动注入 `--no-daemon`，防止新会话误连先前在 `exebox-*` 上启动的共享 Codex `app-server` 守护进程，从而根治 `mxc` 下 `0xC0000142` / `-1073741502` 崩溃。
   - 若处于非交互窗口站或旧版 Codex 不支持 `--no-daemon`，可重启用交互桌面启动的 `app-server`，或按需经授权改用 `-c windows.sandbox="unelevated"` / `--sandbox danger-full-access`。
+- **Codex `app-server --listen stdio://` 结构化多轮传输**（`src/worker/codex_app_server.rs`、`src/session/codex_app_server/`）：
+  - `create --worker codex`（默认 `prefer_pty = false`）先探测本机 `codex --help` 是否宣告 `app-server` 以及 `codex app-server --help` 是否宣告 `--listen`/`--stdio`；支持时为每个会话启动独立子进程 `codex app-server --listen stdio://`（Windows 同样经 `__windows-job-child` 注入 `WinSta0\Default` 与 Job Object，Unix 独立 `setsid` 进程组），不复用全局共享 `app-server daemon`，也不读取或修改 `~/.codex/config.toml`。
+  - `create` 与 `send --text` 直接通过 NDJSON `thread/start` / `turn/start` 发送任意长度 UTF-8 提示词（单次上限 512 KiB），彻底规避 ConPTY 括号粘贴、`PasteBurst` 与自定义 `tui.keymap.composer.submit`（如 `ctrl-enter`）导致的 `[Pasted Content]` 超时卡死。
+  - `thread/start` 回执填充 `launch.effective.model` / `launch.effective.effort`；每轮 `turn/completed`（`status = completed`）原子落盘 `turn-<N>.txt`，支持 `output --session <id> --turn <N|latest> [--out <path>]`（来源 `codex_app_server`）；`--interrupt` 发送 `turn/interrupt`；服务端审批/提问请求置 `waiting_for_input` 并通过 `send --text` 回复（`accept`/`session`/`decline`/`cancel` 或回答文本）。
+  - app-server 会话不注入 `AGENT_BRIDGE_SESSION_ID`，且 `is_active_codex_matching_cwd` 返回 `false`，防止外部 `~/.codex/hooks.json` 重复绑定污染状态。
+  - `terminal --worker codex` 传递 `prefer_pty = true` 保留原生交互式 TUI PTY；旧版 Codex CLI（帮助未宣告 `app-server` 或 `--listen`/`--stdio`）透明回退既有 PTY 路径。
 - **TUI 输入与提交时序**（`Session::send`、`Session::enqueue_input`、`spawn_writer`，见 [src/session/io.rs](../../src/session/io.rs)）：
-  - Codex 普通 `send --text` 将括号粘贴体与提交回车放进同一个 `WriterItem`：先写入并 flush `\x1b[200~<input>\x1b[201~`，再等待 `CODEX_PASTE_SUBMIT_DELAY`（200ms），最后单独写入并 flush `\r`。这样避开 Codex 0.172+ TUI 的 PasteBurst 窗口，同时避免其他输入或终端响应插入两次写入之间。
+  - 在 PTY 回退路径下，Codex 普通 `send --text` 将括号粘贴体与提交回车放进同一个 `WriterItem`：先写入并 flush `\x1b[200~<input>\x1b[201~`，再等待 `CODEX_PASTE_SUBMIT_DELAY`（200ms），最后单独写入并 flush `\r`。这样避开 Codex 0.172+ TUI 的 PasteBurst 窗口，同时避免其他输入或终端响应插入两次写入之间。
   - 队列按粘贴体与回车的总字节数一次性准入；完成、写入或 flush 失败、关闭取消时均释放完整预算，停止 writer 时也释放尚未处理的队列项预算。
   - 延迟期间每约 20ms 检查 `shutdown`；关闭会取消后续回车，不记录 writer 错误。
   - 单字节 ASCII 控制输入和所有 `write_raw` 均无后续写入，原始字节不变。
@@ -45,7 +51,7 @@ Codex/Pi 的 `create` 与创建态 `terminal` 可使用 `--effort off|minimal|lo
 
 `wait` 和 `show` 的可选 `outcome` 独立于旧的等待字段。仅 PTY 启发式空闲为 `pty_idle`；结构化 Hook 区分 `turn_completed`、`turn_failed`、`turn_interrupted` 与未确认结束 `settled_unconfirmed`。明确的权限等待为 `permission_waiting`，无法确认类型的输入等待为 `input_waiting`。进程停止、非零退出、停滞和 Runtime 重启也各有结果。旧 `satisfied` 仅表示等待条件达成。完成 Hook 不是完整报告或工程验收；只有 Pi 本轮已落盘时 Wait/Show 才同时给出 `result_turn`。采纳新报告时须用此轮次读取；没有回执不能将历史 `latest` 当作当前结果。 Pi 按实际开始和结束的顺序转发生命周期事件；同会话重叠提交时不声称该轮结果可归属；观察到该轮结束后，新的串行轮次可正常取得回执。需要重试时先核对原会话并确认停止。没有可信结构化额度错误时不报告额度不足，也不切换模型。 `doctor` 的 `worker_capabilities.result` 给出 Worker 类型能提供的证据来源、完整输出通道和额度支持；它不是本次调用的回执，不能覆盖可用性或版本未知。
 
-Pi 的 `output --out` 以首个响应锁定轮次，验证同会话、轮次和连续偏移；若来源或总长度改变，不覆盖现有报告。OpenCode/AGY/DSH 在正常退出且结构化终态验证通过后也可按第 1 轮导出；Codex 未提供完整轮次导出时只能读取终端，不能将屏幕内容等同于完整结果。
+Pi 的 `output --out` 以首个响应锁定轮次，验证同会话、轮次和连续偏移；若来源或总长度改变，不覆盖现有报告。Codex app-server 会话（来源 `codex_app_server`）在每轮 `turn/completed`（`completed`）后同样支持按轮导出；OpenCode/AGY/DSH 在正常退出且结构化终态验证通过后按第 1 轮导出；仅回退 PTY 的旧版 Codex 会话只能读取终端，不能将屏幕内容等同于完整结果。
 
 同一任务给 `create` 自己生成的唯一 `--owner` 标签，记录 Runtime 与返回的会话句柄。丢失响应时先 `list` 对照原 owner，只在与原 Runtime 和唯一会话一致时继续；未取得确定结果不要重发创建、输入或采纳输出。对同一会话 `close --session` 后核实结束，再决定是否启动写入者。owner 标签用于关联，不是认证或跨重启的通用去重令牌。
 

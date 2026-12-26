@@ -48,8 +48,11 @@ agent-bridge create --worker codex --cwd <absolute-worktree-path> --owner "<shor
 
 ```text
 agent-bridge wait --session <session> --for tui-idle
+agent-bridge output --session <session> --turn latest
 agent-bridge read --session <session> --cursor 0 --limit 4096 --wait-ms 5000
 ```
+
+- On `app-server`-capable Codex CLIs (`doctor --worker codex` reports `app_server: "available"`), `create` and `send --text` use a dedicated per-session `codex app-server --listen stdio://` NDJSON transport (immune to custom `tui.keymap.composer.submit` bindings and large `[Pasted Content]` ConPTY hangs) and publish complete per-turn transcripts via `agent-bridge output --session <session> --turn <N|latest> [--out <path>]` (`source: "codex_app_server"`). Legacy Codex CLIs and `agent-bridge terminal --worker codex` continue using PTY.
 
 - Check `blocked_reason`, `stalled`, and `runtime_restarted`:
   - `codex-trust-directory` / `codex-hook-trust` / `codex-approval-prompt`: inspect `agent-bridge show --session <session>` and either reply via `send --text` if authorized or ask the user / open `agent-bridge terminal --session <session>` for takeover.

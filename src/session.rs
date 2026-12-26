@@ -1,3 +1,4 @@
+mod codex_app_server;
 mod dsh;
 mod headless;
 mod io;
@@ -178,6 +179,7 @@ struct Session {
     cleanup_committed: AtomicBool,
     pi_policy: Option<PiPolicy>,
     turns_dir: Option<PathBuf>,
+    codex_app_server: Option<Arc<codex_app_server::CodexAppServerControl>>,
 }
 
 /// Outcome of one close attempt. `Timeout` and `Failed` retain process and PTY
@@ -285,6 +287,14 @@ impl Session {
         config: LaunchConfig,
         host_revision: Arc<HostRevision>,
     ) -> Result<Arc<Self>> {
+        if config.worker == WorkerKind::Codex
+            && config
+                .launch
+                .as_ref()
+                .is_some_and(worker::WorkerLaunch::use_codex_app_server)
+        {
+            return codex_app_server::spawn_session(handle, config, host_revision);
+        }
         let state_dir = if config.worker == WorkerKind::Pi {
             Some(
                 config
@@ -398,6 +408,7 @@ impl Session {
             cleanup_committed: AtomicBool::new(false),
             pi_policy: config.pi_policy,
             turns_dir: config.pi_turns_dir,
+            codex_app_server: None,
         });
 
         // Writer first so ConPTY inherit-cursor CSI 6n replies are not lost if

@@ -97,6 +97,9 @@ impl Session {
     }
 
     pub(super) fn send(&self, input: String) -> Result<()> {
+        if self.codex_app_server.is_some() {
+            return codex_app_server::send_input(self, input);
+        }
         if input.is_empty() {
             bail!("input must not be empty");
         }
@@ -130,6 +133,11 @@ impl Session {
     }
 
     pub(super) fn write_raw(&self, data: Vec<u8>) -> Result<()> {
+        if self.codex_app_server.is_some() {
+            bail!(
+                "Codex app-server sessions do not accept raw PTY writes; use send --text or send --interrupt"
+            );
+        }
         if data.is_empty() {
             bail!("terminal data must not be empty");
         }
@@ -260,6 +268,13 @@ impl Session {
         }
         if inner.process_done || phase_is_terminal(inner.phase) || inner.error.is_some() {
             bail!("session is not resizable");
+        }
+        if self.codex_app_server.is_some() {
+            inner.parser.screen_mut().set_size(rows, cols);
+            inner.updated_at_ms = now_millis();
+            drop(inner);
+            self.signal_changed();
+            return Ok(());
         }
         let master_guard = self
             .master

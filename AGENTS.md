@@ -17,7 +17,7 @@ CLI 与 Runtime 在启动目标进程前拒绝标记为 Codex 宿主的 Codex Wo
 
 | 已有 Worker | 单次启动参数（当前 Runtime） | 当前回执边界 |
 | --- | --- | --- |
-| Codex | 工作目录及 `-C`；`--model` 转为子进程 `-m`；可选首轮提示词 | Codex Hooks、PTY、会话和停止状态；启动模型参数不等于实际模型 |
+| Codex | 优先独立 `codex app-server --listen stdio://`（支持时）；`terminal` 与旧版回退 PTY（`-C`、`-m`、可选首轮提示词） | `app-server` 提供每轮完整文本（`codex_app_server`）、`launch.effective` 与审批/中断；PTY 回退沿用 Hooks 与终端输出 |
 | Pi | 工作目录；`--model` 原样转发；独立会话 ID；可选首轮提示词 | Pi 扩展、PTY、按轮取回结果；权限回执不是模型或档位回执 |
 | OpenCode | 独立 `opencode run --standalone`，单次 JSONL；可传原生模型 | 正常退出且完整终态后读第 1 轮，实际模型未知 |
 | AGY CLI | 独立 `agy`，单次 JSON；本机帮助声明后可传模型与档位 | 正常退出且完整成功信封后读第 1 轮，实际模型和档位未知 |

@@ -51,6 +51,7 @@ mod tests {
                 always_approve: true,
                 sandbox: Some(CodexSandboxMode::WorkspaceWrite),
                 dangerously_bypass: false,
+                prefer_pty: false,
             },
         };
 
@@ -204,6 +205,7 @@ mod tests {
                 always_approve: false,
                 sandbox: None,
                 dangerously_bypass: false,
+                prefer_pty: false,
             },
         };
 
@@ -683,6 +685,7 @@ mod tests {
                 always_approve: true,
                 sandbox: None,
                 dangerously_bypass: false,
+                prefer_pty: false,
             },
         };
         let encoded = encode_frame(&create).unwrap();
@@ -703,6 +706,7 @@ mod tests {
                 always_approve: false,
                 sandbox: Some(CodexSandboxMode::WorkspaceWrite),
                 dangerously_bypass: false,
+                prefer_pty: false,
             },
         };
         assert!(decode_request(&encode_frame(&invalid).unwrap()).is_err());
@@ -907,6 +911,7 @@ mod tests {
             always_approve: false,
             sandbox: None,
             dangerously_bypass: false,
+            prefer_pty: false,
         };
 
         let legacy_wire = serde_json::to_value(create(None)).unwrap();

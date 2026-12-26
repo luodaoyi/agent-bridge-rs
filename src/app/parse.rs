@@ -248,6 +248,7 @@ fn parse_create(arguments: &[OsString]) -> Result<Action> {
             always_approve: options.contains_key("--always-approve"),
             sandbox,
             dangerously_bypass,
+            prefer_pty: false,
         },
         true,
     )

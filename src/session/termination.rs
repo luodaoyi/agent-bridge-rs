@@ -94,6 +94,9 @@ impl Session {
             Err(outcome) => return outcome,
         };
         self.shutdown.store(true, Ordering::Release);
+        if self.codex_app_server.is_some() {
+            self.close_writer();
+        }
         if self.process_is_done_or_terminal() {
             return self.finalize_now();
         }
@@ -435,6 +438,9 @@ impl Session {
     pub(super) fn close_writer(&self) {
         if let Ok(mut writer) = self.writer_tx.lock() {
             writer.take();
+        }
+        if let Some(control) = self.codex_app_server.as_ref() {
+            control.shutdown();
         }
     }
 

@@ -1250,6 +1250,242 @@ setTimeout(() => {
   }
 });
 
+  await test('codex app-server e2e: handles >6000-char send, output turns, approvals, interrupt, failure, hook isolation, and clean close', async () => {
+    const { once } = require('node:events');
+    const { setTimeout: delay } = require('node:timers/promises');
+    const workDir = mkdtempSync(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'ab-cas-'));
+    const repoDir = join(workDir, 'repo');
+    mkdirSync(repoDir, { recursive: true });
+    const tracePath = join(workDir, 'app-server-trace.jsonl');
+    const stubScript = join(workDir, 'codex-app-server-stub.cjs');
+    const stubSource = `
+      const fs = require('node:fs');
+      const readline = require('node:readline');
+      const args = process.argv.slice(2);
+      const trace = ${JSON.stringify(tracePath)};
+      const record = (entry) => fs.appendFileSync(trace, JSON.stringify({ pid: process.pid, ...entry }) + '\\n');
+      if (args.length === 1 && args[0] === '--version') {
+        console.log('codex-cli 0.180.0');
+        process.exit(0);
+      }
+      if (args.length === 1 && args[0] === '--help') {
+        console.log('Commands:\\n  app-server  Run the app server\\nOptions:\\n  -c, --config <key=value>\\n  -m, --model <MODEL>');
+        process.exit(0);
+      }
+      if (args.length === 2 && args[0] === 'app-server' && args[1] === '--help') {
+        console.log('Options:\\n  --listen <URL>\\n  --stdio');
+        process.exit(0);
+      }
+      if (args[0] !== 'app-server' || !args.includes('stdio://')) {
+        record({ unexpectedArgs: args });
+        process.exit(2);
+      }
+      record({ event: 'spawn', args, cwd: process.cwd(), hasSessionEnv: Boolean(process.env.AGENT_BRIDGE_SESSION_ID) });
+      const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\\n');
+      let turnCounter = 0;
+      let heldTurnId = null;
+      let pendingApprovalTurnId = null;
+      const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+      rl.on('line', (line) => {
+        if (!line.trim()) return;
+        const msg = JSON.parse(line);
+        record({ event: 'recv', msg });
+        if (msg.method === 'initialize') {
+          send({ id: msg.id, result: { userAgent: 'codex-stub/0.180.0' } });
+          return;
+        }
+        if (msg.method === 'initialized') return;
+        if (msg.method === 'thread/start') {
+          send({
+            id: msg.id,
+            result: {
+              thread: { id: 'thr-fixture-1' },
+              model: msg.params.model || 'default-effective-model',
+              reasoningEffort: 'high',
+            },
+          });
+          return;
+        }
+        if (msg.method === 'turn/start') {
+          turnCounter += 1;
+          const turnId = 'turn-fixture-' + turnCounter;
+          const prompt = msg.params.input?.[0]?.text || '';
+          send({ id: msg.id, result: { turn: { id: turnId, status: 'inProgress', items: [] } } });
+          send({ method: 'turn/started', params: { threadId: msg.params.threadId, turn: { id: turnId, status: 'inProgress', items: [] } } });
+          if (prompt === 'TRIGGER_APPROVAL') {
+            pendingApprovalTurnId = turnId;
+            send({ id: 900, method: 'item/commandExecution/requestApproval', params: { threadId: msg.params.threadId, turnId, itemId: 'cmd-1', command: 'echo ok' } });
+            return;
+          }
+          if (prompt === 'TRIGGER_HOLD') {
+            heldTurnId = turnId;
+            send({ method: 'item/started', params: { threadId: msg.params.threadId, turnId, item: { type: 'commandExecution', id: 'hold-1', command: 'sleep 999' } } });
+            return;
+          }
+          if (prompt === 'TRIGGER_FAIL') {
+            send({ method: 'turn/completed', params: { threadId: msg.params.threadId, turn: { id: turnId, status: 'failed', items: [], error: { message: 'boom-turn-error' } } } });
+            return;
+          }
+          const reply = 'ACK:' + prompt.length + ':' + prompt.slice(0, 12) + ':' + prompt.slice(-12);
+          send({ method: 'item/started', params: { threadId: msg.params.threadId, turnId, item: { type: 'agentMessage', id: 'msg-' + turnCounter, text: '' } } });
+          send({ method: 'item/agentMessage/delta', params: { threadId: msg.params.threadId, turnId, itemId: 'msg-' + turnCounter, delta: reply } });
+          send({ method: 'item/completed', params: { threadId: msg.params.threadId, turnId, item: { type: 'agentMessage', id: 'msg-' + turnCounter, text: reply } } });
+          send({ method: 'turn/completed', params: { threadId: msg.params.threadId, turn: { id: turnId, status: 'completed', items: [] } } });
+          return;
+        }
+        if (msg.method === 'turn/interrupt') {
+          if (heldTurnId && msg.params.turnId === heldTurnId) {
+            const tid = heldTurnId;
+            heldTurnId = null;
+            send({ id: msg.id, result: {} });
+            send({ method: 'turn/completed', params: { threadId: msg.params.threadId, turn: { id: tid, status: 'interrupted', items: [] } } });
+          } else {
+            send({ id: msg.id, result: {} });
+          }
+          return;
+        }
+        if (msg.id === 900 && pendingApprovalTurnId) {
+          const tid = pendingApprovalTurnId;
+          pendingApprovalTurnId = null;
+          const decision = msg.result?.decision || 'none';
+          const reply = 'APPROVAL_DECISION:' + decision;
+          send({ method: 'item/completed', params: { threadId: 'thr-fixture-1', turnId: tid, item: { type: 'agentMessage', id: 'msg-app', text: reply } } });
+          send({ method: 'turn/completed', params: { threadId: 'thr-fixture-1', turn: { id: tid, status: 'completed', items: [] } } });
+        }
+      });
+      rl.on('close', () => process.exit(0));
+    `;
+    writeFileSync(stubScript, stubSource, 'utf8');
+    const win = process.platform === 'win32';
+    const stubBin = join(workDir, win ? 'codex.cmd' : 'codex');
+    writeFileSync(
+      stubBin,
+      win
+        ? '@echo off\r\n"' + process.execPath + '" "%~dp0codex-app-server-stub.cjs" %*\r\n'
+        : '#!/usr/bin/env sh\nexec "' + process.execPath + '" "' + stubScript + '" "$@"\n',
+      { mode: 0o700 }
+    );
+    const isoEnv = {
+      ...process.env,
+      HOME: workDir,
+      USERPROFILE: workDir,
+      LOCALAPPDATA: workDir,
+      CODEX_HOME: join(workDir, 'codex-state'),
+      AGENT_BRIDGE_HOME: join(workDir, 'bridge'),
+      XDG_RUNTIME_DIR: workDir,
+      USERNAME: 'ab-cas-' + process.pid,
+      USERDOMAIN: 'local',
+      AGENT_BRIDGE_WEB_ADDR: '127.0.0.1:0',
+      CODEX_BIN: stubBin,
+      ANTIGRAVITY_CONVERSATION_ID: 'agy-cas-test',
+    };
+    delete isoEnv.CODEX_THREAD_ID;
+    delete isoEnv.CODEX_SESSION_ID;
+    delete isoEnv.AGENT_BRIDGE_SESSION_ID;
+    const bridge = (args, allowFail = false) => {
+      const res = spawnSync(binary, args, { cwd: repoDir, env: isoEnv, encoding: 'utf8', timeout: 10000, windowsHide: true });
+      if (!allowFail) assert.strictEqual(res.status, 0, res.stdout || res.stderr || String(res.error));
+      return res;
+    };
+    const ok = (args) => JSON.parse(bridge(args).stdout).result.value;
+    const runtime = spawn(binary, ['server', 'run'], { cwd: repoDir, env: isoEnv, stdio: 'ignore', windowsHide: true });
+    const stopped = once(runtime, 'close');
+    try {
+      await poll(() => {
+        const res = bridge(['server', 'status'], true);
+        return res.status === 0 && JSON.parse(res.stdout).result.value.process_id === runtime.pid;
+      }, 'isolated codex app-server runtime did not start');
+
+      const docLines = bridge(['doctor', '--worker', 'codex']).stdout.split('\n').filter((l) => l.trim().startsWith('{')).map((l) => JSON.parse(l));
+      const caps = docLines.find((d) => d.worker_capabilities).worker_capabilities;
+      assert.strictEqual(caps.availability, 'available');
+      assert.strictEqual(caps.app_server, 'available');
+      assert.deepStrictEqual(caps.result, {
+        completion_evidence: 'codex_app_server',
+        output: 'codex_app_server',
+        quota: 'unknown',
+      });
+
+      const created = ok(['create', '--worker', 'codex', '--cwd', repoDir, '--model', 'fixture-codex', '--effort', 'high', '--always-approve', '--prompt', 'START_TURN_1']);
+      const sid = created.session;
+      assert.strictEqual(created.launch.effective.model, 'fixture-codex');
+      assert.strictEqual(created.launch.effective.effort, 'high');
+
+      const w1 = ok(['wait', '--session', sid, '--for', 'tui-idle', '--timeout-ms', '5000']);
+      assert.strictEqual(w1.satisfied, true);
+      assert.strictEqual(w1.outcome, 'turn_completed');
+      assert.strictEqual(w1.result_turn, 1);
+      const out1 = ok(['output', '--session', sid, '--turn', '1']);
+      assert.strictEqual(out1.source, 'codex_app_server');
+      assert.strictEqual(out1.text, 'ACK:' + 'START_TURN_1'.length + ':START_TURN_1:START_TURN_1');
+
+      const largePrompt = 'PREFIX-中文-' + '长'.repeat(6200) + '-"quoted"-\nTAIL-END';
+      assert(largePrompt.length > 6200, 'test prompt must exceed 6200 chars');
+      ok(['send', '--session', sid, '--text', largePrompt]);
+      const w2 = ok(['wait', '--session', sid, '--for', 'tui-idle', '--timeout-ms', '5000']);
+      assert.strictEqual(w2.satisfied, true);
+      assert.strictEqual(w2.outcome, 'turn_completed');
+      assert.strictEqual(w2.result_turn, 2);
+      const out2 = ok(['output', '--session', sid, '--turn', '2']);
+      assert.strictEqual(out2.source, 'codex_app_server');
+      assert.strictEqual(out2.text, 'ACK:' + largePrompt.length + ':' + largePrompt.slice(0, 12) + ':' + largePrompt.slice(-12));
+
+      const traces = readFileSync(tracePath, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+      const spawnRec = traces.find((t) => t.event === 'spawn');
+      assert.strictEqual(spawnRec.hasSessionEnv, false, 'app-server must not inherit hook session env');
+      const turn2Recv = traces.find((t) => t.event === 'recv' && t.msg.method === 'turn/start' && t.msg.params.input[0].text === largePrompt);
+      assert(turn2Recv, 'stub must receive exact >6200-char prompt in turn/start JSON');
+
+      const hookInject = spawnSync(binary, ['__hook', '--worker', 'codex'], {
+        cwd: repoDir,
+        env: isoEnv,
+        input: JSON.stringify({ hookEventName: 'Stop', session_id: '00000000-0000-4000-8000-0000000000aa', cwd: repoDir }),
+        encoding: 'utf8',
+      });
+      assert.strictEqual(hookInject.status, 0);
+      const afterHook = ok(['show', '--session', sid]);
+      assert.strictEqual(afterHook.result_turn, 2, 'external hook must not bind to app-server session');
+
+      // Hold + interrupt
+      ok(['send', '--session', sid, '--text', 'TRIGGER_HOLD']);
+      await poll(() => ok(['show', '--session', sid]).phase === 'running', 'hold turn did not enter running');
+      ok(['send', '--session', sid, '--interrupt']);
+      const wInt = ok(['wait', '--session', sid, '--for', 'tui-idle', '--timeout-ms', '5000']);
+      assert.strictEqual(wInt.outcome, 'turn_interrupted');
+      assert.strictEqual(wInt.result_turn ?? null, null);
+
+      // Failure
+      ok(['send', '--session', sid, '--text', 'TRIGGER_FAIL']);
+      const wFail = ok(['wait', '--session', sid, '--for', 'tui-idle', '--timeout-ms', '5000']);
+      assert.strictEqual(wFail.outcome, 'turn_failed');
+      assert.strictEqual(wFail.result_turn ?? null, null);
+      const readFail = ok(['read', '--session', sid, '--cursor', '0', '--limit', '65536']);
+      assert((readFail.screen || '').includes('boom-turn-error'));
+
+      // Close main session and verify child exited
+      const pid = ok(['show', '--session', sid]).process_id;
+      assert.strictEqual(ok(['close', '--session', sid]).accepted, true);
+      await poll(() => {
+        try { process.kill(pid, 0); return false; } catch (e) { if (e.code === 'ESRCH') return true; throw e; }
+      }, 'codex app-server child did not exit after close');
+
+      // Approval flow on a second session without --always-approve
+      const sApp = ok(['create', '--worker', 'codex', '--cwd', repoDir, '--prompt', 'TRIGGER_APPROVAL']).session;
+      const wWait = ok(['wait', '--session', sApp, '--for', 'tui-idle', '--timeout-ms', '5000']);
+      assert.strictEqual(wWait.wait_reason, 'waiting_for_input');
+      assert.strictEqual(wWait.outcome, 'permission_waiting');
+      ok(['send', '--session', sApp, '--text', 'approve']);
+      const wAppDone = ok(['wait', '--session', sApp, '--for', 'tui-idle', '--timeout-ms', '5000']);
+      assert.strictEqual(wAppDone.outcome, 'turn_completed');
+      assert.strictEqual(ok(['output', '--session', sApp, '--turn', '1']).text, 'APPROVAL_DECISION:accept');
+      assert.strictEqual(ok(['close', '--session', sApp]).accepted, true);
+    } finally {
+      bridge(['server', 'stop'], true);
+      await Promise.race([stopped, delay(5000)]);
+      rmSync(workDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    }
+  });
+
   await test('live policy probe requires explicit opt-in and configured roles before Runtime launch', () => {
     const workDir = mkdtempSync(join(tmpdir(), 'policy-probe-optin-'));
     try {

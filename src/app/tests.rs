@@ -1561,6 +1561,7 @@ fn only_explicit_effort_requires_positive_runtime_advertisement() {
         always_approve: false,
         sandbox: None,
         dangerously_bypass: false,
+        prefer_pty: false,
     };
     assert!(require_launch_effort(&request(None), Some(&legacy)).is_ok());
     let explicit = request(Some(LaunchEffort::High));

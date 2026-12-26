@@ -162,7 +162,7 @@ pub(crate) fn parse_windows_node_cmd_shim(
     None
 }
 
-fn resolve_launch_target(bin: &OsStr) -> (OsString, Vec<OsString>) {
+pub(super) fn resolve_launch_target(bin: &OsStr) -> (OsString, Vec<OsString>) {
     let path = Path::new(bin);
     if !is_windows_cmd_script(path) {
         return (bin.to_os_string(), Vec::new());

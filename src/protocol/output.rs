@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) const DEFAULT_OUTPUT_LIMIT: u32 = 16_384;
 pub(crate) const TURN_OUTPUT_SOURCE_PI: &str = "pi_turn_transcript";
+pub(crate) const TURN_OUTPUT_SOURCE_CODEX_APP_SERVER: &str = "codex_app_server";
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]

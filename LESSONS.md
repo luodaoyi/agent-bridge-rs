@@ -84,3 +84,10 @@
 - **Seen**: 1 (2026-12-07)
 - **Status**: active
 - **Guard**: `webui/src/components/SubagentCard.test.jsx`, `webui/src/attentionQueue.test.js`, `session::tests::plan_web_events_orders_sessions_deterministically_by_created_at_and_session_id`
+
+### 11. Codex `tui.keymap.composer.submit = "ctrl-enter"` 与大文本 ConPTY 括号粘贴导致 `[Pasted Content]` 永久卡死
+- **现象**：用户本机 `~/.codex/config.toml` 将 `[tui.keymap.composer] submit = "ctrl-enter"` 后，通过 `agent-bridge send --text` 发送 5800+ 字文本时，Codex TUI 将粘贴折叠为 `[Pasted Content ... chars]`，随后 `agent-bridge` 补发的普通 `\r` 被当成换行而非提交，会话乐观置 `running` 并卡死到 300 秒 `stalled` 超时。
+- **规则**：`create --worker codex`（非 `terminal`）优先按会话拉起独立 `codex app-server --listen stdio://`（不复用全局共享 `app-server daemon`，保持 `WinSta0\Default` + Job Object 隔离，不改用户 `~/.codex/config.toml`），所有提示词通过 NDJSON `turn/start` 发送并原子落盘 `codex_app_server` 轮次结果；仅 `terminal --worker codex` 或旧版无 `app-server` 的 CLI 回退 PTY。
+- **Seen**: 1 (2026-12-27)
+- **Status**: active
+- **Guard**: `worker::tests::codex_app_server_help_detection_and_policy_mapping`, `session::codex_app_server::tests::builds_handshake_thread_and_large_turn_requests`, `test/launcher.test.js` (`codex app-server e2e`)

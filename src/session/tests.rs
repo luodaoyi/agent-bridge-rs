@@ -291,6 +291,7 @@ fn test_session_with_revision(phase: SessionPhase, host_revision: Arc<HostRevisi
         cleanup_committed: AtomicBool::new(false),
         pi_policy: None,
         turns_dir: None,
+        codex_app_server: None,
     }
 }
 
@@ -3374,7 +3375,7 @@ fn terminal_only_worker_rejects_structured_turn_output_with_clear_message() {
     let session = test_session(SessionPhase::Idle);
     let err = session.read_turn_output(None, 0, 4096).unwrap_err();
     let msg = format!("{err:#}");
-    let supported = "only available for Pi, OpenCode, AGY, and DSH sessions";
+    let supported = "only available for Pi, Codex app-server, OpenCode, AGY, and DSH sessions";
     assert!(msg.contains(supported), "{msg}");
     assert!(msg.contains("read"), "{msg}");
 }
@@ -4021,6 +4022,7 @@ fn runtime_rejects_codex_worker_for_codex_host_before_opening_a_session() {
         Some(ClientKind::Codex),
         Some("codex:matrix-test".to_owned()),
         None,
+        false,
     );
     let Err(error) = result else {
         panic!("Runtime unexpectedly created a Codex session for a Codex host");
