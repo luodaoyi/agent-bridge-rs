@@ -111,6 +111,14 @@ export class MockXTerm {
     };
   }
 
+  attachCustomWheelEventHandler(handler) {
+    this.wheelHandler = handler;
+  }
+
+  handleWheel(event) {
+    return this.wheelHandler ? this.wheelHandler(event) : true;
+  }
+
   onKey(handler) {
     this.handlers.key.push(handler);
     return {

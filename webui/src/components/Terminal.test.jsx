@@ -237,6 +237,112 @@ describe("Terminal (xterm read-only)", () => {
     await rerenderWith({ interactive: value });
   }
 
+  async function pointerDown(
+    target = container.querySelector("[data-terminal-host]"),
+    button = 0,
+  ) {
+    await act(async () => {
+      target.dispatchEvent(
+        new MouseEvent("pointerdown", { bubbles: true, button }),
+      );
+    });
+  }
+
+  function expectTerminalActive(term, host, active) {
+    const shell = host.closest("[data-terminal]");
+    expect(shell.dataset.terminalActive).toBe(String(active));
+    expect(shell.dataset.readonly).toBe(String(!active));
+    expect(term.handleWheel(new WheelEvent("wheel", { deltaY: 10 }))).toBe(active);
+    expect(term.options.disableStdin).toBe(!active);
+    expect(term.options.cursorBlink).toBe(active);
+  }
+
+  it("ignores clicks, wheel and input when the global switch is off", async () => {
+    const host = await renderTerminal();
+    const term = MockXTerm.instances[0];
+    await pointerDown(host);
+    expect(host.tabIndex).toBe(-1);
+    expectTerminalActive(term, host, false);
+    term.emitData("blocked");
+    expect(sendInput).not.toHaveBeenCalled();
+  });
+
+  it("requires activation after enabling Keyboard & Mouse", async () => {
+    const host = await renderTerminal({ interactive: true });
+    const term = MockXTerm.instances[0];
+    expect(host.tabIndex).toBe(0);
+    expectTerminalActive(term, host, false);
+    expect(container.textContent).toContain("Terminal · click to activate");
+    term.emitData("blocked");
+    expect(sendInput).not.toHaveBeenCalled();
+    await pointerDown(host, 2);
+    expectTerminalActive(term, host, false);
+    await pointerDown(host);
+    expectTerminalActive(term, host, true);
+    expect(container.textContent).toContain("Terminal · active");
+    expect(document.activeElement).toBe(host.querySelector("textarea"));
+    term.emitData("allowed");
+    expect(sendInput).toHaveBeenCalledWith("gbt-1", encodeUtf8ToBase64("allowed"));
+  });
+
+  it("deactivates on outside whitespace before stale input handlers can send", async () => {
+    const host = await renderTerminal({ interactive: true });
+    const term = MockXTerm.instances[0];
+    await pointerDown(host);
+    const staleHandler = term.handlers.data[0];
+    const outside = document.createElement("div");
+    container.appendChild(outside);
+    await act(async () => {
+      outside.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      expect(term.handleWheel(new WheelEvent("wheel"))).toBe(false);
+      staleHandler("stale");
+    });
+    expectTerminalActive(term, host, false);
+    expect(document.activeElement).toBe(document.body);
+    term.emitData("blocked");
+    expect(sendInput).not.toHaveBeenCalled();
+  });
+
+  it("activates only the clicked terminal when switching from A to B", async () => {
+    ioState = { ...ioState, interactive: true };
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <TerminalIOContext.Provider value={ioState}>
+            <Terminal id="gbt-a" heightKey="client:test-group" />
+            <Terminal id="gbt-b" heightKey="client:test-group" />
+          </TerminalIOContext.Provider>
+        </I18nProvider>,
+      );
+    });
+    const [hostA, hostB] = container.querySelectorAll("[data-terminal-host]");
+    const [termA, termB] = MockXTerm.instances;
+    await pointerDown(hostA);
+    expectTerminalActive(termA, hostA, true);
+    expectTerminalActive(termB, hostB, false);
+    await pointerDown(hostB);
+    expectTerminalActive(termA, hostA, false);
+    expectTerminalActive(termB, hostB, true);
+    termA.emitData("blocked");
+    termB.emitData("allowed");
+    expect(sendInput).toHaveBeenCalledTimes(1);
+    expect(sendInput).toHaveBeenCalledWith("gbt-b", encodeUtf8ToBase64("allowed"));
+  });
+
+  it("activates via keyboard focus and deactivates when focus moves outside", async () => {
+    const host = await renderTerminal({ interactive: true });
+    const term = MockXTerm.instances[0];
+    await act(async () => host.focus());
+    expectTerminalActive(term, host, true);
+    expect(document.activeElement).toBe(host.querySelector("textarea"));
+    const outside = document.createElement("button");
+    container.appendChild(outside);
+    await act(async () => outside.focus());
+    expectTerminalActive(term, host, false);
+    term.emitData("blocked");
+    expect(sendInput).not.toHaveBeenCalled();
+  });
+
   async function setConnectionState(value) {
     await rerenderWith({ connectionState: value });
   }
@@ -757,6 +863,7 @@ describe("Terminal (xterm read-only)", () => {
     await renderTerminal();
     const term = MockXTerm.instances[0];
     await setInteractive(true);
+    await pointerDown();
     expect(MockXTerm.instances).toHaveLength(1);
     expect(MockXTerm.instances[0]).toBe(term);
     expect(term.options.disableStdin).toBe(false);
@@ -778,13 +885,21 @@ describe("Terminal (xterm read-only)", () => {
   });
 
   it("stops sending immediately after interactive is turned off", async () => {
-    await renderTerminal({ interactive: true });
+    const host = await renderTerminal({ interactive: true });
     const term = MockXTerm.instances[0];
+    await pointerDown(host);
+    const staleHandler = term.handlers.data[0];
     term.emitData("a");
     expect(sendInput).toHaveBeenCalledTimes(1);
     await setInteractive(false);
-    expect(term.options.disableStdin).toBe(true);
+    expectTerminalActive(term, host, false);
+    expect(document.activeElement).toBe(document.body);
+    staleHandler("stale");
     term.emitData("b");
+    expect(sendInput).toHaveBeenCalledTimes(1);
+    await setInteractive(true);
+    expectTerminalActive(term, host, false);
+    term.emitData("still-inactive");
     expect(sendInput).toHaveBeenCalledTimes(1);
   });
 
@@ -955,6 +1070,7 @@ describe("Terminal (xterm read-only)", () => {
 
   it("sends an oversized paste as one terminal_input instead of chunking", async () => {
     await renderTerminal({ interactive: true });
+    await pointerDown();
     const term = MockXTerm.instances[0];
     const big = "y".repeat(80 * 1024);
     term.emitData(big);
@@ -1314,14 +1430,22 @@ describe("Terminal (xterm read-only)", () => {
 
   it("mounted Terminal preserves and restores real DOM focus across reset feed with held write callback", async () => {
     await renderTerminal({ interactive: true });
+    await pointerDown();
     const term = MockXTerm.instances[0];
     term.holdWriteCallbacks = true;
     const host = container.querySelector("[data-terminal-host]");
     const textarea = host.querySelector(".xterm-helper-textarea");
     expect(textarea).not.toBeNull();
 
-    textarea.focus();
+    await act(async () => textarea.focus());
     expect(document.activeElement).toBe(textarea);
+    expectTerminalActive(term, host, true);
+    // A synchronous reset blur has relatedTarget=null, just like xterm #74.
+    const originalReset = term.reset.bind(term);
+    term.reset = () => {
+      originalReset();
+      textarea.blur();
+    };
 
     // Push a real reset feed entry; simulate async DOM focus loss before completion.
     await act(async () => {
@@ -1335,15 +1459,41 @@ describe("Terminal (xterm read-only)", () => {
     });
     expect(term.resetCount).toBe(1);
     expect(document.activeElement).toBe(textarea);
+    expectTerminalActive(term, host, true);
 
-    textarea.blur();
+    await act(async () => textarea.blur());
     expect(document.activeElement).toBe(document.body);
+    expectTerminalActive(term, host, true);
 
     await act(async () => {
       term.flushAllWriteCallbacks();
     });
     expect(term.focusCount).toBeGreaterThanOrEqual(1);
     expect(document.activeElement).toBe(textarea);
+    expectTerminalActive(term, host, true);
+    term.emitData("after-reset");
+    expect(sendInput).toHaveBeenCalledWith("gbt-1", encodeUtf8ToBase64("after-reset"));
+  });
+
+  it.each([false, true])("preserves activation across mounted fit blur (throws=%s)", async (throws) => {
+    const host = await renderTerminal({ interactive: true });
+    const term = MockXTerm.instances[0];
+    await pointerDown(host);
+    const textarea = host.querySelector("textarea");
+    const fit = vi.spyOn(MockFitAddon.instances[0], "fit").mockImplementation(() => {
+      textarea.blur();
+      if (throws) throw new Error("fit failed");
+    });
+    await act(async () => {
+      for (const observer of TestResizeObserver.instances) observer.trigger();
+    });
+    await flushRaf();
+    expect(fit).toHaveBeenCalled();
+    expect(document.activeElement).toBe(textarea);
+    expectTerminalActive(term, host, true);
+    term.emitData("after-fit");
+    expect(sendInput).toHaveBeenCalledWith("gbt-1", encodeUtf8ToBase64("after-fit"));
+    fit.mockRestore();
   });
 
   it("invalidates stale async focus restoration after outside pointerdown to non-focusable element (A -> outside pointerdown -> BODY -> callback)", () => {

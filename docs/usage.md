@@ -87,7 +87,7 @@ AGY supervisors should dispatch Codex tasks via `agent-bridge create --worker co
 
 - **WebUI (`agent-bridge server ui` -> `http://127.0.0.1:47654`)**:
   - Streams live ANSI terminal output and lifecycle hook telemetry (`session_start`, `user_prompt_submit`, `pre_tool_use`, `post_tool_use`, `stop`).
-  - Toggle **Keyboard** in the top bar for direct PTY input. Headless sessions do not accept keyboard takeover.
+  - Enable **Keyboard & Mouse** in the top bar, then click a terminal to activate direct PTY input and wheel/trackpad scrolling inside it. Inactive terminals allow page scrolling; clicking outside deactivates the terminal, and reloading turns the switch off. Headless sessions do not accept keyboard takeover.
   - Displays a **Restart** button when a newer installed binary is available on disk so you can upgrade the Runtime cleanly between tasks.
 - **Native Desktop Terminal (`agent-bridge terminal --session <id>`)**:
   - Opens an `eframe`/`egui` window attached to the live PTY session.

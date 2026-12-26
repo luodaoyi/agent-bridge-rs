@@ -149,7 +149,8 @@ export default {
   "session.lifecycle.collapsedClosing": "Fechando agora",
 
   "terminal.header": "Terminal · somente leitura em tempo real",
-  "terminal.headerInteractive": "Terminal · interativo",
+  "terminal.headerInteractive": "Terminal · clique para ativar",
+  "terminal.headerActive": "Terminal · ativo",
   "terminal.aria": "Terminal de {id}",
   "terminal.resizeAria": "Redimensionar altura do terminal",
   "terminal.resizeTitle": "Arraste para redimensionar a altura do terminal",
@@ -157,15 +158,15 @@ export default {
     "Use as setas para redimensionar; Enter restaura a altura padrão",
   "terminal.resizeValue": "{height} pixels",
 
-  "interactive.label": "Teclado",
+  "interactive.label": "Teclado e mouse",
   "interactive.on": "Ligado",
   "interactive.off": "Desligado",
   "interactive.aria":
-    "Alternar entrada interativa do teclado para todos os terminais",
+    "Ativar ou desativar a interação com teclado e mouse em todos os terminais",
   "interactive.offHint":
-    "Habilitar entrada do teclado para todos os terminais",
+    "Habilitar teclado e mouse nos terminais dos subagentes (clique em um terminal para ativá-lo)",
   "interactive.warning":
-    "Modo interativo ativado: teclas e colagem são enviadas para sessões ativas. O redimensionamento do terminal sempre acompanha a viewport visível. Recarregar restaura o teclado para somente leitura.",
+    "O modo de teclado e mouse está habilitado: clique em um terminal para ativar a entrada pelo teclado e a rolagem com a roda do mouse ou o touchpad dentro dele. Clique fora para desativá-lo e voltar a rolar a página. Recarregar restaura o modo somente leitura.",
   "interactive.disconnected":
     "Canal em tempo real desconectado; a entrada não é enviada nem armazenada em buffer.",
   "interactive.invalidPayload":

@@ -297,7 +297,7 @@ export function fitWithFocusPreservation(
  * terminal_resize follows the visible fit always (viewport sync): read-only
  * terminals still publish their grid so the server-side PTY/vt100 screen stays
  * in step with the local viewport. terminal_input is gated strictly by the
- * global interactive switch.
+ * global interactive switch and local terminal activation.
  */
 export const Terminal = memo(function Terminal({ id, heightKey, rows, cols, label }) {
   const { t } = useI18n();
@@ -316,6 +316,9 @@ export const Terminal = memo(function Terminal({ id, heightKey, rows, cols, labe
   const fitRafRef = useRef(0);
   const dragRef = useRef(null);
   const interactiveRef = useRef(interactive);
+  const activeRef = useRef(false);
+  const [active, setActive] = useState(false);
+  const isTerminalActive = interactive && active;
   const sendInputRef = useRef(sendTerminalInput);
   const sendResizeRef = useRef(sendTerminalResize);
   const onDataDisposableRef = useRef(null);
@@ -343,6 +346,33 @@ export const Terminal = memo(function Terminal({ id, heightKey, rows, cols, labe
   const [height, setHeight] = useState(() =>
     readTerminalHeight(groupHeightKey),
   );
+
+  useEffect(() => {
+    if (interactive) return;
+    activeRef.current = false;
+    setActive(false);
+    if (hostRef.current?.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
+  }, [interactive]);
+
+  useEffect(() => {
+    if (!isTerminalActive) return undefined;
+    const onOutsidePointerDown = (event) => {
+      const host = hostRef.current;
+      if (host && !host.contains(event.target)) {
+        activeRef.current = false;
+        setActive(false);
+        if (host.contains(document.activeElement)) {
+          document.activeElement.blur();
+        }
+      }
+    };
+    document.addEventListener("pointerdown", onOutsidePointerDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", onOutsidePointerDown, true);
+    };
+  }, [isTerminalActive]);
 
   const maybeSendResize = useCallback((term) => {
     if (!term) return;
@@ -448,6 +478,12 @@ export const Terminal = memo(function Terminal({ id, heightKey, rows, cols, labe
       allowProposedApi: false,
     });
 
+    if (typeof term.attachCustomWheelEventHandler === "function") {
+      term.attachCustomWheelEventHandler(() =>
+        Boolean(interactiveRef.current && activeRef.current),
+      );
+    }
+
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
     term.open(host);
@@ -539,16 +575,16 @@ export const Terminal = memo(function Terminal({ id, heightKey, rows, cols, labe
       onDataDisposableRef.current = null;
     }
 
-    term.options.disableStdin = !interactive;
-    term.options.cursorBlink = interactive;
+    term.options.disableStdin = !isTerminalActive;
+    term.options.cursorBlink = isTerminalActive;
 
-    if (!interactive) {
+    if (!isTerminalActive) {
       return undefined;
     }
 
     const disposable = term.onData((data) => {
       // Never buffer: if mode flipped off mid-event, drop immediately.
-      if (!interactiveRef.current) return;
+      if (!interactiveRef.current || !activeRef.current) return;
       // One terminal_input per event/paste (no chunking): an oversized input
       // is rejected whole by sendTerminalInput before any byte is sent.
       const dataBase64 = encodeUtf8ToBase64(data);
@@ -567,7 +603,7 @@ export const Terminal = memo(function Terminal({ id, heightKey, rows, cols, labe
         onDataDisposableRef.current = null;
       }
     };
-  }, [id, interactive]);
+  }, [id, isTerminalActive]);
 
   // Commit resize dedupe only when the server acks this terminal's exact
   // pending resize id; a lost ack (disconnect) leaves it retryable.
@@ -589,7 +625,7 @@ export const Terminal = memo(function Terminal({ id, heightKey, rows, cols, labe
     return unsubscribe;
   }, [id, scheduleFit, subscribeResizeAck]);
 
-  // Any Keyboard mode transition invalidates the previous PTY-size claim.
+  // Any Keyboard & Mouse mode transition invalidates the previous PTY-size claim.
   // Turning the mode back on schedules a fresh idempotent resize; turning it
   // off just clears the claim — the next fit still re-publishes the size.
   const previousInteractiveRef = useRef(interactive);
@@ -713,16 +749,19 @@ export const Terminal = memo(function Terminal({ id, heightKey, rows, cols, labe
 
   const maxHeight = maxTerminalHeight();
   const ptyLabel = `${safeCols(cols)}×${safeRows(rows)}`;
-  const headerLabel = interactive
-    ? t("terminal.headerInteractive")
-    : t("terminal.header");
+  const headerLabel = !interactive
+    ? t("terminal.header")
+    : active
+      ? t("terminal.headerActive")
+      : t("terminal.headerInteractive");
 
   return (
     <div
       ref={shellRef}
       className="terminal-shell"
       data-terminal={id}
-      data-readonly={interactive ? "false" : "true"}
+      data-terminal-active={isTerminalActive ? "true" : "false"}
+      data-readonly={isTerminalActive ? "false" : "true"}
       data-interactive={interactive ? "on" : "off"}
       data-terminal-height={height}
     >
@@ -752,8 +791,36 @@ export const Terminal = memo(function Terminal({ id, heightKey, rows, cols, labe
         role="log"
         aria-label={label || t("terminal.aria", { id })}
         aria-live="off"
-        tabIndex={0}
+        tabIndex={interactive ? 0 : -1}
         data-terminal-host="true"
+        onPointerDown={(event) => {
+          if (
+            !interactiveRef.current ||
+            (event.button != null && event.button !== 0)
+          ) return;
+          activeRef.current = true;
+          setActive(true);
+          termRef.current?.focus();
+        }}
+        onFocus={() => {
+          if (!interactiveRef.current) return;
+          activeRef.current = true;
+          setActive(true);
+          if (document.activeElement === hostRef.current) {
+            termRef.current?.focus();
+          }
+        }}
+        onBlur={(event) => {
+          // reset()/fit() can transiently blur to body; preserve #74 restoration.
+          if (
+            event.relatedTarget &&
+            hostRef.current &&
+            !hostRef.current.contains(event.relatedTarget)
+          ) {
+            activeRef.current = false;
+            setActive(false);
+          }
+        }}
       />
       <div
         className="terminal-resize-handle"

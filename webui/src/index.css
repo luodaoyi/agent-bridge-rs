@@ -770,6 +770,20 @@ summary::-webkit-details-marker {
   outline-offset: 2px;
 }
 
+.terminal-shell[data-terminal-active="false"] .xterm,
+.terminal-shell[data-terminal-active="false"] .xterm * {
+  pointer-events: none !important;
+}
+
+.terminal-shell[data-interactive="on"][data-terminal-active="false"] .terminal-xterm {
+  cursor: pointer;
+}
+
+.terminal-shell[data-terminal-active="true"] {
+  border-color: var(--gb-focus);
+  box-shadow: 0 0 0 1px var(--gb-focus);
+}
+
 .terminal-header {
   display: flex;
   min-width: 0;

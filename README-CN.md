@@ -106,7 +106,7 @@ cargo build --release --locked
 | [`lbc9168/antigravity-codex-worker`](https://github.com/lbc9168/antigravity-codex-worker) | ~194 | PowerShell | 仅 `AGY → Codex` | 脚本封装 `codex exec` | ❌ | ❌ | PowerShell 封装 |
 | [`poliucode/antigravity-codex-mcp`](https://github.com/poliucode/antigravity-codex-mcp) | ~104 | Python | 仅 `AGY → Codex` | MCP Server | MCP App 卡片 | ❌ | Python 子进程 |
 | [`Lyl101010/antigravity-codex-monitor`](https://github.com/Lyl101010/antigravity-codex-monitor) | ~90 | Python | `AGY → Codex / DSH` | MCP App 侧栏面板 | MCP App 面板 | ❌ | Python 子进程 |
-| **🔥 [`luodaoyi/agent-bridge-rs`](https://github.com/luodaoyi/agent-bridge-rs)（本仓库）** | **~66** | **单 Rust 原生二进制** | **双宿主、五个核心 Worker（见准入矩阵）** | **持久化 PTY + Headless JSON/JSONL 守护进程** | **✅ Tabler + xterm.js（15 语言 + RTL，一键键盘接管）** | **✅ `egui` 终端 + 配置 TUI** | **✅ ConPTY + Job Object + `WinSta0\Default` + `--no-daemon` + `PasteBurst`** |
+| **🔥 [`luodaoyi/agent-bridge-rs`](https://github.com/luodaoyi/agent-bridge-rs)（本仓库）** | **~66** | **单 Rust 原生二进制** | **双宿主、五个核心 Worker（见准入矩阵）** | **持久化 PTY + Headless JSON/JSONL 守护进程** | **✅ Tabler + xterm.js（15 语言 + RTL，键鼠开关（需点击终端激活））** | **✅ `egui` 终端 + 配置 TUI** | **✅ ConPTY + Job Object + `WinSta0\Default` + `--no-daemon` + `PasteBurst`** |
 | [`agy-codex/antigravity-codex`](https://github.com/agy-codex/antigravity-codex) | ~55 | Shell / PowerShell | 仅 `AGY → Codex` | `codex exec` / `resume` / `fork` | 侧栏交互卡片 | ❌ | Shell / PowerShell |
 | [`vacuityv/codex-plugin-antigravity`](https://github.com/vacuityv/codex-plugin-antigravity) | ~38 | JavaScript (Node) | 仅 `AGY → Codex` | Review / 任务委派 | ❌ | ❌ | 常规 Node 子进程 |
 
@@ -115,7 +115,7 @@ cargo build --release --locked
 | 核心优势 | 同类方案常见短板 | `agent-bridge` 的工程解法 |
 | --- | --- | --- |
 | **零依赖原生单二进制** | 需要配 Python 虚拟环境、Node 常驻服务、`tmux` 或 WSL | **单一 Rust 二进制**覆盖 6 大平台（`win32`/`linux`/`darwin` × `x64`/`arm64`），WebUI 通过 `include_bytes!` 内嵌 |
-| **真·持久化交互式 PTY** | 仅跑一次性 `codex exec`，运行中难以实时旁观与人工插手 | 守护进程托管**持久化 PTY 会话**，支持 WebSocket 实时推流、WebUI 一键键盘接管与 `egui` 原生弹窗，关窗不杀后台 |
+| **真·持久化交互式 PTY** | 仅跑一次性 `codex exec`，运行中难以实时旁观与人工插手 | 守护进程托管**持久化 PTY 会话**，支持 WebSocket 实时推流、WebUI 键鼠开关（需点击终端激活）与 `egui` 原生弹窗，关窗不杀后台 |
 | **双宿主多 Worker 矩阵** | 多数只支持单一方向（如只做 `AGY → Codex`） | 同时支持 **Antigravity** 与 **Codex** 作为监督者，按下方准入矩阵派发五个核心 Worker |
 | **实战级 Windows 排雷** | 在 AGY `exebox-*` 桌面下 `-1073741502` 崩溃、`.cmd` 乱码或 `PasteBurst` 吞回车 | 内置 `WinSta0\Default` 桌面归位、`--no-daemon` 防护、`.cmd` 解包直启原生 `.exe`、Node 或 Electron `app.asar` 入口、`200ms` 粘贴提交防吞及 Job Object 进程树清理 |
 
@@ -192,7 +192,7 @@ macOS 为 `/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin
 </table>
 
 - **零跳动双宿主分组与 Tab 切换**：按在线监督者（`AGY` / `Codex`）归组展示 Worker 会话（`Codex` / `Pi` / `OpenCode` / `AGY` / `DSH`），创建顺序严格稳定、元数据区固定 7 槽位网格，高频 Hook 刷新绝不抖动。
-- **实时只读流 + 一键安全接管**：默认以只读实时模式还原彩色 ANSI 输出，点击顶栏**键盘输入**开关即可接管交互 PTY；headless Worker 不支持键盘接管；关闭网页或 `egui` 桌面窗仅分离视图，绝不终止后台 Worker。
+- **实时只读流 + 键鼠安全接管**：默认以只读实时模式还原彩色 ANSI 输出，开启顶栏**键鼠开关**后，需点击目标终端激活，才能输入与在终端内使用鼠标滚轮/触摸板滚动；未激活时可正常滚动网页，点击终端外部可退出激活，刷新页面后开关自动关闭。headless Worker 不支持键盘接管；关闭网页或 `egui` 桌面窗仅分离视图，绝不终止后台 Worker。
 - **全链路 Hook 与租约遥测**：直观呈现会话 ID、PID、工作目录、监督者在线租约状态及可用的 Hook 事件（`session_start`、`user_prompt_submit`、`pre_tool_use`、`post_tool_use`、`stop` 等），支持单会话或整组一键清理。
 - **自适应主题与 15 国语言**：支持自动 / 浅色 / 深色主题，内置 `en`、`zh-CN`、`zh-TW`、`ja`、`ko`、`ru`、`es`、`fr`、`de`、`id`、`th`、`vi`、`ar`（RTL 布局）、`pt-BR`、`pt-PT` 共 15 种语言。
 

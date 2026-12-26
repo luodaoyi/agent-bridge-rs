@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Renamed the WebUI switch to **Keyboard & Mouse**. Terminals now accept keyboard input and wheel/trackpad scrolling only after enabling the switch and clicking a terminal to activate it; inactive terminals leave page scrolling available, and clicking outside deactivates the terminal.
 - Updated WebUI copy across all 15 locales for the five core Workers: Codex, Pi, OpenCode, AGY, and DSH.
 - Aligned `agents/openai.yaml` and package manifest descriptions / keywords with the two-host PTY and headless runtime.
 - Overhauled bilingual READMEs, static website copy, and subsystem docs for the seven supported dispatch routes and headless boundaries.

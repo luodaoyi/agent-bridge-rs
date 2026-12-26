@@ -555,7 +555,7 @@ describe("App", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(toggle.dataset.interactive).toBe("off");
     expect(toggle.getAttribute("title")).toBe(
-      "开启所有子代理终端的键盘输入",
+      "开启所有子代理终端的键鼠交互（需点击终端激活）",
     );
     expect(
       [...container.querySelectorAll("[data-readonly]")].every(
@@ -571,12 +571,13 @@ describe("App", () => {
     await settle();
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     expect(toggle.getAttribute("title")).toBe(
-      "开启或关闭所有终端的键盘输入",
+      "开启或关闭所有终端的键鼠交互",
     );
     const warning = container.querySelector("[data-interactive-warning]");
     expect(warning).not.toBeNull();
-    expect(warning.textContent).toContain("交互模式已开启");
-    expect(MockXTerm.instances.every((term) => !term.options.disableStdin)).toBe(
+    expect(warning.textContent).toBe(catalogs["zh-CN"]["interactive.warning"]);
+    expect(toggle.textContent).toContain("键鼠开关");
+    expect(MockXTerm.instances.every((term) => term.options.disableStdin)).toBe(
       true,
     );
     expect(window.localStorage.getItem("agent-bridge-interactive")).toBeNull();
@@ -588,6 +589,15 @@ describe("App", () => {
     await act(async () => toggle.click());
     await settle();
     const term = MockXTerm.instances[0];
+    await act(async () => term.emitData("inactive"));
+    expect(ws.sent.map((item) => JSON.parse(String(item))).some(
+      (msg) => msg.type === "terminal_input",
+    )).toBe(false);
+    await act(async () => {
+      container.querySelector("[data-terminal-host]").dispatchEvent(
+        new MouseEvent("pointerdown", { bubbles: true, button: 0 }),
+      );
+    });
     await act(async () => term.emitData("hello"));
     await settle();
     const sent = ws.sent.map((item) => JSON.parse(String(item)));
@@ -614,6 +624,11 @@ describe("App", () => {
     const toggle = container.querySelector("[data-interactive-toggle]");
     await act(async () => toggle.click());
     await settle();
+    await act(async () => {
+      container.querySelector("[data-terminal-host]").dispatchEvent(
+        new MouseEvent("pointerdown", { bubbles: true, button: 0 }),
+      );
+    });
     await act(async () => ws.close());
     await settle();
     const term = MockXTerm.instances[0];
@@ -629,6 +644,11 @@ describe("App", () => {
     const toggle = container.querySelector("[data-interactive-toggle]");
     await act(async () => toggle.click());
     await settle();
+    await act(async () => {
+      container.querySelector("[data-terminal-host]").dispatchEvent(
+        new MouseEvent("pointerdown", { bubbles: true, button: 0 }),
+      );
+    });
     const term = MockXTerm.instances[0];
     await act(async () => term.emitData("secret"));
     await settle();
@@ -661,6 +681,11 @@ describe("App", () => {
     const toggle = container.querySelector("[data-interactive-toggle]");
     await act(async () => toggle.click());
     await settle();
+    await act(async () => {
+      container.querySelector("[data-terminal-host]").dispatchEvent(
+        new MouseEvent("pointerdown", { bubbles: true, button: 0 }),
+      );
+    });
     const term = MockXTerm.instances[0];
 
     await act(async () => term.emitData("one"));

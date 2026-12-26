@@ -149,7 +149,8 @@ export default {
   "session.lifecycle.collapsedClosing": "A fechar agora",
 
   "terminal.header": "Terminal · só de leitura em tempo real",
-  "terminal.headerInteractive": "Terminal · interativo",
+  "terminal.headerInteractive": "Terminal · clique para ativar",
+  "terminal.headerActive": "Terminal · ativo",
   "terminal.aria": "Terminal de {id}",
   "terminal.resizeAria": "Redimensionar a altura do terminal",
   "terminal.resizeTitle": "Arraste para redimensionar a altura do terminal",
@@ -157,15 +158,15 @@ export default {
     "Use as setas para redimensionar; Enter restaura a altura predefinida",
   "terminal.resizeValue": "{height} píxeis",
 
-  "interactive.label": "Teclado",
+  "interactive.label": "Teclado e rato",
   "interactive.on": "Ligado",
   "interactive.off": "Desligado",
   "interactive.aria":
-    "Alternar entrada interativa do teclado para todos os terminais",
+    "Ativar ou desativar a interação com teclado e rato em todos os terminais",
   "interactive.offHint":
-    "Ativar entrada do teclado para todos os terminais",
+    "Permitir teclado e rato nos terminais dos subagentes (clique num terminal para o ativar)",
   "interactive.warning":
-    "Modo interativo ativo: teclas e colagem são enviadas para sessões ativas. O redimensionamento do terminal acompanha sempre a área visível. Recarregar restaura o teclado para só de leitura.",
+    "O modo de teclado e rato está ligado: clique num terminal para ativar a introdução pelo teclado e o deslocamento com a roda do rato ou o painel tátil no seu interior. Clique fora para o desativar e voltar a deslocar a página. Recarregar repõe o modo só de leitura.",
   "interactive.disconnected":
     "Canal em tempo real desligado; a entrada não é enviada nem guardada temporariamente.",
   "interactive.invalidPayload":
