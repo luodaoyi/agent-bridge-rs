@@ -1,6 +1,6 @@
 [package]
 name = "agent-bridge-rs"
-version = "0.14.0"
+version = "0.14.1"
 edition = "2024"
 description = "Local Rust PTY and headless runtime bridge for Antigravity and Codex multi-agent workflows"
 license = "MIT"
