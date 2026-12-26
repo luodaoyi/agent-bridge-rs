@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.15.0 - 2026-12-26
+
 - Switched `create --worker codex` to a dedicated per-session `codex app-server --listen stdio://` NDJSON JSON-RPC transport whenever the installed Codex CLI advertises `app-server` with `--listen`/`--stdio`, eliminating ConPTY `[Pasted Content]` / `ctrl-enter` keymap / `PasteBurst` submission hangs on large follow-up prompts (`send --text`).
 - Added atomic per-turn Codex transcript persistence (`agent-bridge output --session <id> --turn <N|latest> [--out <path>]`, `source = "codex_app_server"`), `launch.effective.{model,effort}` receipts from `thread/start`, structured approval/user-input reply handling, `turn/interrupt` support, external `~/.codex/hooks.json` isolation for app-server sessions, and clean `prefer_pty` / legacy-CLI fallback (`terminal --worker codex` stays on native interactive PTY).
 

@@ -1,6 +1,6 @@
 {
   "name": "@asural/agent-bridge",
-  "version": "0.14.1",
+  "version": "0.15.0",
   "description": "Local Rust PTY and headless runtime bridge for Antigravity and Codex multi-agent workflows",
   "license": "MIT",
   "publishConfig": {
@@ -24,12 +24,12 @@
     "test": "cargo test --all-targets && cargo build && node test/launcher.test.js"
   },
   "optionalDependencies": {
-    "@asural/agent-bridge-win32-x64": "0.14.1",
-    "@asural/agent-bridge-win32-arm64": "0.14.1",
-    "@asural/agent-bridge-linux-x64": "0.14.1",
-    "@asural/agent-bridge-linux-arm64": "0.14.1",
-    "@asural/agent-bridge-darwin-x64": "0.14.1",
-    "@asural/agent-bridge-darwin-arm64": "0.14.1"
+    "@asural/agent-bridge-win32-x64": "0.15.0",
+    "@asural/agent-bridge-win32-arm64": "0.15.0",
+    "@asural/agent-bridge-linux-x64": "0.15.0",
+    "@asural/agent-bridge-linux-arm64": "0.15.0",
+    "@asural/agent-bridge-darwin-x64": "0.15.0",
+    "@asural/agent-bridge-darwin-arm64": "0.15.0"
   },
   "repository": {
     "type": "git",
