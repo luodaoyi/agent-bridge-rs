@@ -273,6 +273,7 @@ impl SessionHost {
         client_kind: Option<ClientKind>,
         client_session_id: Option<String>,
         pi_policy: Option<String>,
+        prefer_pty: bool,
     ) -> Result<SessionState> {
         crate::worker::validate_host_worker(client_kind, worker)?;
         let cwd = canonical_directory(Path::new(cwd))?;
@@ -300,7 +301,8 @@ impl SessionHost {
         if worker == WorkerKind::Pi && !crate::worker::worker_bin_exists_for_launch(&bin) {
             bail!("{}", crate::worker::pi_missing_install_hint(&bin));
         }
-        let launch = crate::worker::plan_worker_launch(worker, &bin, model.clone(), effort)?;
+        let launch =
+            crate::worker::plan_worker_launch(worker, &bin, model.clone(), effort, prefer_pty)?;
         let pi_extension_path = if worker == WorkerKind::Pi {
             Some(crate::worker::ensure_pi_bridge_extension()?)
         } else {
@@ -337,11 +339,12 @@ impl SessionHost {
         let pi_policy = pi_policy_path
             .map(|path| PiPolicy::load(&path, &cwd, &provider_session_id))
             .transpose()?;
-        let pi_turns_dir = if worker == WorkerKind::Pi || worker.is_headless() {
-            Some(turns::create_session_turns_dir(&provider_session_id)?)
-        } else {
-            None
-        };
+        let pi_turns_dir =
+            if worker == WorkerKind::Pi || worker.is_headless() || launch.use_codex_app_server() {
+                Some(turns::create_session_turns_dir(&provider_session_id)?)
+            } else {
+                None
+            };
         let session = match Session::spawn(
             handle.clone(),
             &provider_session_id,

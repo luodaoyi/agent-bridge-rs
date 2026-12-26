@@ -12,7 +12,10 @@ use serde::Serialize;
 
 use super::{build_probe_command, worker_bin_exists_for_launch};
 use crate::{
-    protocol::{LaunchEffort, LaunchReceipt, LaunchSelection, WorkerKind},
+    protocol::{
+        LaunchEffort, LaunchReceipt, LaunchSelection, TURN_OUTPUT_SOURCE_CODEX_APP_SERVER,
+        WorkerKind,
+    },
     version_check::wait_for_probe,
 };
 
@@ -40,6 +43,8 @@ pub(crate) struct WorkerCapabilities {
     effort_levels: Vec<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) headless: Option<CapabilityStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) app_server: Option<CapabilityStatus>,
     result: WorkerResultCapabilities,
     #[serde(skip)]
     effort_flag: Option<&'static str>,
@@ -55,11 +60,20 @@ struct WorkerResultCapabilities {
 pub(crate) struct WorkerLaunch {
     pub(crate) receipt: LaunchReceipt,
     effort_args: Option<(&'static str, String)>,
+    use_codex_app_server: bool,
 }
 
 impl WorkerLaunch {
     pub(crate) fn model(&self) -> Option<&str> {
         self.receipt.applied.model.as_deref()
+    }
+
+    pub(crate) fn applied_effort_native(&self) -> Option<&str> {
+        self.receipt.applied.effort.as_deref()
+    }
+
+    pub(crate) fn use_codex_app_server(&self) -> bool {
+        self.use_codex_app_server
     }
 
     pub(crate) fn apply(&self, command: &mut CommandBuilder) {
@@ -77,6 +91,7 @@ pub(crate) fn plan_worker_launch(
     bin: &OsStr,
     model: Option<String>,
     effort: Option<LaunchEffort>,
+    prefer_pty: bool,
 ) -> Result<WorkerLaunch> {
     if worker == WorkerKind::Dsh {
         super::dsh::validate_selection(model.as_deref(), effort.is_some())?;
@@ -93,10 +108,14 @@ pub(crate) fn plan_worker_launch(
     if worker == WorkerKind::OpenCode {
         super::opencode::validate_selection(model.as_deref(), effort.is_some())?;
     }
-    let headless = worker
-        .is_headless()
-        .then(|| probe_worker_capabilities(worker, bin));
-    if let Some(capabilities) = &headless {
+    let probed = if worker.is_headless() || (worker == WorkerKind::Codex && !prefer_pty) {
+        Some(probe_worker_capabilities(worker, bin))
+    } else {
+        None
+    };
+    if worker.is_headless()
+        && let Some(capabilities) = &probed
+    {
         if capabilities.headless != Some(CapabilityStatus::Available) {
             bail!(
                 "{worker} headless JSON launch capability is unavailable or could not be verified; run doctor --worker {worker}"
@@ -108,6 +127,11 @@ pub(crate) fn plan_worker_launch(
             );
         }
     }
+    let use_codex_app_server = worker == WorkerKind::Codex
+        && !prefer_pty
+        && probed
+            .as_ref()
+            .is_some_and(|caps| caps.app_server == Some(CapabilityStatus::Available));
     let mut applied_effort = existing.map(str::to_owned);
     let mut effort_args = None;
     if let Some(level) = requested {
@@ -116,7 +140,7 @@ pub(crate) fn plan_worker_launch(
         {
             bail!("Pi model thinking suffix {suffix} conflicts with requested effort {level}");
         }
-        let capabilities = headless.unwrap_or_else(|| probe_worker_capabilities(worker, bin));
+        let capabilities = probed.unwrap_or_else(|| probe_worker_capabilities(worker, bin));
         let Some(flag) = capabilities.effort_flag else {
             bail!(
                 "{} reasoning effort capability is unavailable or could not be verified; run doctor",
@@ -158,6 +182,7 @@ pub(crate) fn plan_worker_launch(
             effective: LaunchSelection::default(),
         },
         effort_args,
+        use_codex_app_server,
     })
 }
 
@@ -170,6 +195,7 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         effort: Unknown,
         effort_levels: Vec::new(),
         headless: worker.is_headless().then_some(Unknown),
+        app_server: (worker == WorkerKind::Codex).then_some(Unknown),
         result: match worker {
             WorkerKind::OpenCode | WorkerKind::Agy | WorkerKind::Dsh => WorkerResultCapabilities {
                 completion_evidence: "unverified",
@@ -196,6 +222,9 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
         if worker.is_headless() {
             result.headless = Some(NotInstalled);
         }
+        if worker == WorkerKind::Codex {
+            result.app_server = Some(NotInstalled);
+        }
         return result;
     }
     let Some(version_text) = probe_text(worker, bin, &["--version"]) else {
@@ -216,6 +245,19 @@ pub(crate) fn probe_worker_capabilities(worker: WorkerKind, bin: &OsStr) -> Work
     let Some(help) = probe_text(worker, bin, help_args) else {
         return result;
     };
+    if worker == WorkerKind::Codex {
+        let supported = super::codex_app_server::codex_help_declares_app_server(&help)
+            && probe_text(worker, bin, &["app-server", "--help"]).is_some_and(|sub_help| {
+                super::codex_app_server::codex_app_server_help_supported(&sub_help)
+            });
+        if supported {
+            result.app_server = Some(Available);
+            result.result.completion_evidence = TURN_OUTPUT_SOURCE_CODEX_APP_SERVER;
+            result.result.output = TURN_OUTPUT_SOURCE_CODEX_APP_SERVER;
+        } else {
+            result.app_server = Some(Unsupported);
+        }
+    }
     if let Some(source) = worker.headless_result_source() {
         let headless = if worker == WorkerKind::Agy {
             [
@@ -319,7 +361,7 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
         .filter(|word| !word.is_empty())
 }
 
-fn option_line<'a>(text: &'a str, flag: &str) -> Option<&'a str> {
+pub(super) fn option_line<'a>(text: &'a str, flag: &str) -> Option<&'a str> {
     text.lines().map(str::trim_start).find(|line| {
         let mut declaration = *line;
         while declaration.starts_with('-') {

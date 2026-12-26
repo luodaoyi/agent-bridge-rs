@@ -140,6 +140,7 @@ pub(super) fn dispatch(
             always_approve,
             sandbox,
             dangerously_bypass,
+            prefer_pty,
         } => ResponseResult::Session(Box::new(state.host.create(
             worker,
             &cwd,
@@ -153,6 +154,7 @@ pub(super) fn dispatch(
             client_kind,
             client_session_id.map(str::to_owned),
             pi_policy,
+            prefer_pty,
         )?)),
         Request::List => ResponseResult::Sessions {
             sessions: state.host.list()?,

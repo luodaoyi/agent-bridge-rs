@@ -33,8 +33,8 @@ fn dsh_admission_selection_and_protocol_contract() {
     assert!(dsh::validate_selection(Some(""), false).is_err());
     assert!(dsh::validate_selection(None, true).is_err());
     let absent = std::ffi::OsStr::new("must-not-probe-dsh");
-    assert!(plan_worker_launch(worker, absent, Some("model".into()), None).is_err());
-    assert!(plan_worker_launch(worker, absent, None, Some(LaunchEffort::Low)).is_err());
+    assert!(plan_worker_launch(worker, absent, Some("model".into()), None, false).is_err());
+    assert!(plan_worker_launch(worker, absent, None, Some(LaunchEffort::Low), false).is_err());
     assert_eq!(dsh::launch_args(), ["--profile", "headless", "--json", "-"]);
 }
 
@@ -546,6 +546,7 @@ esac
         cli.as_os_str(),
         Some("native/model 中文".into()),
         Some(LaunchEffort::High),
+        false,
     )
     .unwrap();
     assert_eq!(launch.receipt.applied.effort.as_deref(), Some("high"));
@@ -574,7 +575,8 @@ esac
             WorkerKind::Agy,
             cli.as_os_str(),
             None,
-            Some(LaunchEffort::Minimal)
+            Some(LaunchEffort::Minimal),
+            false,
         )
         .is_err()
     );
@@ -583,12 +585,13 @@ esac
         cli.as_os_str(),
         None,
         Some(LaunchEffort::Off),
+        false,
     )
     .unwrap();
     assert_eq!(off.receipt.applied.effort.as_deref(), Some("none"));
 
     fs::write(&cli, "#!/bin/sh\nprintf 'agy 1.4.4\\n'\n").unwrap();
-    assert!(plan_worker_launch(WorkerKind::Agy, cli.as_os_str(), None, None).is_err());
+    assert!(plan_worker_launch(WorkerKind::Agy, cli.as_os_str(), None, None, false).is_err());
 }
 
 #[cfg(windows)]
@@ -612,4 +615,76 @@ fn agy_rejects_unrecognized_cmd_shim_instead_of_cmd_exe() {
     .unwrap();
     let ok_shim = build_agy_command(good.as_os_str()).unwrap();
     assert_eq!(ok_shim.get_program(), OsString::from("node.exe"));
+}
+
+#[test]
+fn codex_app_server_help_detection_and_policy_mapping() {
+    use super::codex_app_server::*;
+
+    let modern_help = "Usage: codex [OPTIONS]\n\nCommands:\n  exec              Run Codex\n  app-server        [experimental] Run the app server\n  help              Print help\n";
+    assert!(codex_help_declares_app_server(modern_help));
+    assert!(!codex_help_declares_app_server(
+        "  --model <MODEL>\n  -c, --config <key=value>\n"
+    ));
+    assert!(!codex_help_declares_app_server(
+        "  app-server-legacy  nope\n"
+    ));
+
+    assert!(codex_app_server_help_supported(
+        "Options:\n      --listen <URL>\n      --stdio\n"
+    ));
+    assert!(codex_app_server_help_supported("  --listen <URL>\n"));
+    assert!(codex_app_server_help_supported("  --stdio\n"));
+    assert!(!codex_app_server_help_supported("Options:\n  -h, --help\n"));
+
+    assert_eq!(approval_policy_for(false, false), None);
+    assert_eq!(approval_policy_for(true, false), Some("never"));
+    assert_eq!(approval_policy_for(false, true), Some("never"));
+    assert_eq!(approval_policy_for(true, true), Some("never"));
+
+    assert_eq!(sandbox_mode_for(false, None, false), None);
+    assert_eq!(sandbox_mode_for(true, None, false), Some("workspace-write"));
+    assert_eq!(
+        sandbox_mode_for(true, Some(CodexSandboxMode::ReadOnly), false),
+        Some("read-only")
+    );
+    assert_eq!(
+        sandbox_mode_for(true, Some(CodexSandboxMode::ReadOnly), true),
+        Some("danger-full-access")
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn codex_app_server_argv_unwraps_windows_cmd_shim() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin_dir = dir.path().join("bin");
+    let pkg_dir = dir.path().join("node_modules/@openai/codex/bin");
+    fs::create_dir_all(&bin_dir).unwrap();
+    fs::create_dir_all(&pkg_dir).unwrap();
+    fs::write(pkg_dir.join("codex.js"), "").unwrap();
+    let shim = bin_dir.join("codex.cmd");
+    fs::write(
+        &shim,
+        "@echo off\r\n\"node.exe\" \"%~dp0\\..\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n",
+    )
+    .unwrap();
+    let (program, args) =
+        super::codex_app_server::build_app_server_argv(shim.as_os_str(), Some("high"));
+    assert_eq!(program, OsString::from("node.exe"));
+    let strings: Vec<String> = args
+        .iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    assert!(strings[0].ends_with("codex.js"));
+    assert_eq!(
+        &strings[1..],
+        [
+            "app-server",
+            "--listen",
+            "stdio://",
+            "-c",
+            "model_reasoning_effort=\"high\""
+        ]
+    );
 }

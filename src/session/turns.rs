@@ -207,6 +207,9 @@ impl Session {
     }
 
     pub(super) fn is_active_codex_matching_cwd(&self, expected_cwd: &Path) -> bool {
+        if self.codex_app_server.is_some() {
+            return false;
+        }
         let Ok(inner) = self.inner.lock() else {
             return false;
         };
@@ -257,9 +260,9 @@ impl Session {
                 .map_err(|_| anyhow::anyhow!("session state lock was poisoned"))?;
             (inner.session.clone(), inner.worker)
         };
-        if worker != WorkerKind::Pi && !worker.is_headless() {
+        if worker != WorkerKind::Pi && !worker.is_headless() && self.codex_app_server.is_none() {
             bail!(
-                "structured turn output is only available for Pi, OpenCode, AGY, and DSH sessions (session {handle} is {worker}; show only captures the current screen, use read for raw terminal output)"
+                "structured turn output is only available for Pi, Codex app-server, OpenCode, AGY, and DSH sessions (session {handle} is {worker}; show only captures the current screen, use read for raw terminal output)"
             );
         }
         let Some(dir) = self.turns_dir.as_deref() else {
@@ -268,7 +271,9 @@ impl Session {
             );
         };
         let mut output = read_turn_output_from_dir(dir, &handle, turn, offset, limit)?;
-        if let Some(source) = worker.headless_result_source() {
+        if self.codex_app_server.is_some() {
+            output.source = crate::protocol::TURN_OUTPUT_SOURCE_CODEX_APP_SERVER.to_owned();
+        } else if let Some(source) = worker.headless_result_source() {
             output.source = source.to_owned();
         }
         Ok(output)

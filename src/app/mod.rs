@@ -327,6 +327,7 @@ fn terminal_session(options: TerminalOptions) -> Result<String> {
         always_approve: options.always_approve,
         sandbox: options.sandbox,
         dangerously_bypass: options.dangerously_bypass,
+        prefer_pty: true,
     })?;
     ensure_success(&response)?;
     match response.result {

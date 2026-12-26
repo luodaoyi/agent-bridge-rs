@@ -18,8 +18,8 @@ include!("protocol/tests.rs");
 
 pub(crate) use launch::{LaunchEffort, LaunchReceipt, LaunchSelection, ServerInfo};
 pub(crate) use output::{
-    DEFAULT_OUTPUT_LIMIT, ProgressKind, SessionOutcome, TURN_OUTPUT_SOURCE_PI,
-    TurnOutputExportResult, TurnOutputResult, WaitReason,
+    DEFAULT_OUTPUT_LIMIT, ProgressKind, SessionOutcome, TURN_OUTPUT_SOURCE_CODEX_APP_SERVER,
+    TURN_OUTPUT_SOURCE_PI, TurnOutputExportResult, TurnOutputResult, WaitReason,
 };
 #[cfg(test)]
 pub(crate) use validation::decode_request;
@@ -173,6 +173,8 @@ pub(crate) enum Request {
         sandbox: Option<CodexSandboxMode>,
         #[serde(default)]
         dangerously_bypass: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        prefer_pty: bool,
     },
     List,
     Show {
